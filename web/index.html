@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COSMAC VDP emulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE hobby bench: a working trainer, explained by using it
+   IDEA an 1802 trainer on the bench: monitor on the left, the Elf's front panel beside it, the listing below
+   PICTURE the card's live 640 x 480 output in a dark bezel, 55% of the first screen
+   COLOUR enclosure grey ground, charcoal panel, red TIL311-style LEDs, RCA red for the run key
+   TYPE Archivo for labels and titles, IBM Plex Mono for code, registers and the listing
+   LAYOUT laptop: screen left, panel right, editor and listing below; phone: title, screen, panel, editor */
+:root{color-scheme:light dark;--bg:light-dark(#dedbd3,#121314);--ink:light-dark(#1b1c1e,#e7e4dc);--soft:light-dark(#55565a,#a3a19b);--card:light-dark(#f4f2ed,#1b1c1f);--line:light-dark(#c3bfb5,#2d2f33);--panel:#1d1f22;--silk:#ece6d6;--led:#ff3b22;--ledoff:#3a1612;--red:#c8231c;--focus:#2f7cf6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(16px,3vw,36px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;font-weight:800;margin:0 0 6px;text-wrap:balance}
+.lede{margin:0;color:var(--soft);max-width:70ch}
+.bench{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(290px,1fr);gap:20px;margin-top:18px;align-items:stretch}
+.bezel{background:#0b0c0d;border-radius:14px;padding:clamp(8px,1.6vw,18px);box-shadow:inset 0 0 0 1px #2a2c30,0 10px 24px -14px #000}
+canvas{display:block;width:100%;aspect-ratio:4/3;image-rendering:pixelated;background:#000;border-radius:4px}
+.under{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;color:#9a978f;font:13px/1.4 "IBM Plex Mono",monospace}
+.under b{color:#d8d3c6;font-weight:600}
+.panel{background:var(--panel);color:var(--silk);border-radius:14px;padding:18px;display:grid;gap:16px;align-content:space-between;box-shadow:inset 0 1px 0 #34373c,0 10px 24px -14px #000}
+.panel h2{font-size:15px;font-weight:600;margin:0 0 8px;color:#bdb6a5}
+.leds{display:flex;align-items:center;gap:14px}
+.digits{display:flex;gap:6px;background:#0d0e0f;padding:8px 10px;border-radius:6px}
+.digits svg{width:42px;height:66px}
+.seg{fill:var(--ledoff)}.seg.on{fill:var(--led);filter:drop-shadow(0 0 3px #ff3b2299)}
+.q{display:grid;justify-items:center;gap:4px;font-size:13px}
+.q i{width:16px;height:16px;border-radius:50%;background:var(--ledoff);box-shadow:inset 0 0 0 2px #00000055}
+.q i.on{background:var(--led);box-shadow:0 0 10px var(--led)}
+.switches{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+.sw{appearance:none;border:0;background:#2a2d31;border-radius:6px;height:58px;cursor:pointer;position:relative;color:var(--silk);font:600 12px Archivo,sans-serif;padding:0}
+.sw::before{content:"";position:absolute;left:50%;top:8px;width:10px;height:26px;margin-left:-5px;border-radius:5px;background:linear-gradient(#d9d4c8,#8d897f);transform-origin:50% 100%;transition:transform .12s}
+.sw[aria-pressed=false]::before{top:18px;background:linear-gradient(#8d897f,#5d5a54)}
+.sw span{position:absolute;bottom:4px;left:0;right:0}
+.sw:focus-visible,.key:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.swval{font:13px "IBM Plex Mono",monospace;color:#bdb6a5;margin-top:6px}
+.keys{display:flex;flex-wrap:wrap;gap:8px}
+.key{appearance:none;border:0;border-radius:8px;min-height:44px;padding:0 16px;font:600 15px Archivo,sans-serif;cursor:pointer;background:#34373c;color:var(--silk);box-shadow:inset 0 -3px 0 #00000066}
+.key:active,.key.held{transform:translateY(1px);box-shadow:inset 0 -1px 0 #00000066}
+.key.in{background:#ece6d6;color:#1d1f22;min-width:84px}
+.key.run{background:var(--red);color:#fff}
+select{font:15px Archivo,sans-serif;min-height:44px;border-radius:8px;border:1px solid #44474c;background:#2a2d31;color:var(--silk);padding:0 10px}
+.regs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 10px;font:13px/1.3 "IBM Plex Mono",monospace;margin:0}
+.regs div{display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid #2e3135;padding-bottom:2px}
+.regs dt{color:#8f8a7e}.regs dd{margin:0;color:var(--silk);white-space:nowrap}
+.code{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.bar select,.bar button{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.bar .key.run{border:0}
+.bar label{font-size:14px;color:var(--soft)}
+textarea{width:100%;height:clamp(340px,52vh,560px);resize:vertical;font:14px/1.45 "IBM Plex Mono",monospace;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;tab-size:8;white-space:pre;overflow:auto}
+.out{background:var(--card);border:1px solid var(--line);border-radius:10px;height:clamp(340px,52vh,560px);overflow:auto;margin:0;padding:12px;font:13px/1.45 "IBM Plex Mono",monospace;white-space:pre}
+.msg{font:14px/1.4 Archivo,sans-serif;margin:0 0 10px;min-height:1.4em}
+.msg.err{color:#d3291e}.msg.ok{color:var(--soft)}
+.tabs{display:flex;gap:6px}
+.tabs button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:14px Archivo,sans-serif;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.notes{color:var(--soft);font-size:14px;max-width:78ch}
+.notes p{margin:.4em 0}
+code{font-family:"IBM Plex Mono",monospace;font-size:.92em;overflow-wrap:anywhere}
+@media(max-width:900px){.bench{grid-template-columns:minmax(0,1fr)}.code{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.regs{grid-template-columns:repeat(2,minmax(0,1fr))}.sw{height:52px}}
+@media(prefers-reduced-motion:reduce){.sw::before{transition:none}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+  <h1>COSMAC VDP emulator</h1>
+  <p class="lede">An 1802 with the card on ports 2 and 3, running the reference model of SPEC v0.2 in your browser. Pick an example, or write a program below and press Assemble and run.</p>
+
+  <div class="bench">
+    <div>
+      <div class="bezel">
+        <canvas id="screen" width="640" height="480" aria-label="The card's 640 by 480 video output"></canvas>
+        <div class="under" aria-live="off">
+          <span>frame <b id="st-frame">0</b></span><span>line <b id="st-line">0</b></span>
+          <span>/INT <b id="st-int">high</b></span><span>/FLAG <b id="st-flag">high</b></span>
+          <span>speed <b id="st-speed">1.79 MHz</b></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" aria-label="Elf front panel">
+      <div>
+        <h2>Display (OUT 4) and Q</h2>
+        <div class="leds">
+          <div class="digits" id="digits"></div>
+          <div class="q"><i id="qled"></i>Q</div>
+        </div>
+      </div>
+      <div>
+        <h2>Switches (INP 4)</h2>
+        <div class="switches" id="switches"></div>
+        <div class="swval">switches = <span id="swhex">00</span></div>
+      </div>
+      <div class="keys">
+        <button class="key in" id="in" title="Hold: EF4 reads 1">IN</button>
+        <button class="key run" id="run">Pause</button>
+        <button class="key" id="step">Step</button>
+        <button class="key" id="reset">Reset</button>
+        <select id="clock" aria-label="Clock speed">
+          <option value="1789773">1.79 MHz (Elf)</option>
+          <option value="3200000">3.2 MHz</option>
+          <option value="6400000">6.4 MHz</option>
+          <option value="0">As fast as it goes</option>
+        </select>
+      </div>
+      <dl class="regs" id="regs"></dl>
+    </div>
+  </div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+  <div class="code">
+    <div>
+      <div class="bar">
+        <label for="example">Example</label>
+        <select id="example"></select>
+        <button class="key run" id="go">Assemble and run</button>
+      </div>
+      <textarea id="src" spellcheck="false" aria-label="1802 assembly source"></textarea>
+    </div>
+    <div>
+      <div class="bar tabs" role="tablist">
+        <button role="tab" id="tab-about" aria-selected="true">About this program</button>
+        <button role="tab" id="tab-list" aria-selected="false">Listing</button>
+      </div>
+      <p class="msg ok" id="msg" aria-live="polite"></p>
+      <pre class="out" id="out"></pre>
+    </div>
+  </div>
+  <div class="notes">
+    <p>Ports: <code>OUT 3</code> selects a card register, <code>OUT 2</code> / <code>INP 2</code> write or read it, <code>INP 3</code> reads STATUS. The card's /FLAG is on EF2 and its /INT on INTERRUPT; the Elf's switches, hex display and IN button are port 4 and EF4. Programs load at 0000 with 64 KiB of RAM; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> assembles and runs.</p>
+    <p>The conformance examples are the suite every implementation must pass (each with its expected RAM bytes in the header); the demos are interactive.</p>
+  </div>
+</div></div>
+
+<script type="module">
+import { Machine } from './model/machine.js';
+import { W, H, LINE_DOTS } from './model/vdp.js';
+import { assemble, listingText } from './model/asm1802.js';
+{
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
+
+// ---- front panel ----
+const SEG = { a: 'M8 4h26l-4 5H12z', b: 'M35 6l4 4v22l-4 3-4-3V11z', c: 'M35 37l4 3v22l-4 4-4-4V40z',
+  d: 'M8 68h26l-4-5H12z', e: 'M7 37l4 3v22l-4 4-4-4V40z', f: 'M7 6l4 5v21l-4 3-4-3V10z', g: 'M10 36l4-3h14l4 3-4 3H14z' };
+const HEX = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg',
+  'abcefg', 'cdefg', 'adef', 'bcdeg', 'adefg', 'aefg'];
+$('digits').innerHTML = [0, 1].map(i => `<svg viewBox="0 0 42 72" id="dig${i}" aria-hidden="true">${
+  Object.entries(SEG).map(([k, d]) => `<path class="seg" data-s="${k}" d="${d}"/>`).join('')}</svg>`).join('');
+let hexOut = 0;
+function showHex(v) {
+  hexOut = v;
+  [v >> 4, v & 15].forEach((n, i) => {
+    for (const p of document.querySelectorAll(`#dig${i} .seg`)) p.classList.toggle('on', HEX[n].includes(p.dataset.s));
+  });
+  $('digits').setAttribute('aria-label', `Display ${v.toString(16).padStart(2, '0').toUpperCase()}`);
+}
+let switches = +(store.get('vdp.switches') || 0) & 0xFF;
+$('switches').innerHTML = [7, 6, 5, 4, 3, 2, 1, 0].map(b =>
+  `<button class="sw" role="switch" id="sw${b}" data-b="${b}" aria-pressed="false" aria-label="Switch ${b}"><span>${b}</span></button>`).join('');
+function showSwitches() {
+  for (let b = 0; b < 8; b++) $(`sw${b}`).setAttribute('aria-pressed', String(!!(switches >> b & 1)));
+  $('swhex').textContent = switches.toString(16).padStart(2, '0').toUpperCase();
+}
+$('switches').addEventListener('click', e => {
+  const sw = e.target.closest('.sw'); if (!sw) return;
+  switches ^= 1 << +sw.dataset.b; showSwitches(); store.set('vdp.switches', String(switches));
+});
+let inHeld = false;
+const inKey = $('in');
+const press = v => { inHeld = v; inKey.classList.toggle('held', v); };
+inKey.addEventListener('pointerdown', e => { try { inKey.setPointerCapture(e.pointerId); } catch { /* synthetic */ } press(true); });
+for (const ev of ['pointerup', 'pointercancel']) inKey.addEventListener(ev, () => press(false));
+inKey.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); press(true); } });
+inKey.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') press(false); });
+
+// ---- machine ----
+const host = { out: (n, v) => { if (n === 4) showHex(v); }, inp: n => (n === 4 ? switches : undefined), ef: n => n === 4 && inHeld };
+const ctx = $('screen').getContext('2d');
+const shown = new ImageData(W, H);
+let m = null, image = null, running = true, clockHz = 1789773;
+
+function boot() {
+  m = new Machine({ host, clockHz: clockHz || 1789773 });
+  if (image) for (const [a, b] of image) m.mem[a & 0xFFFF] = b;
+  m.vdp.onFrame = f => shown.data.set(f);
+  shown.data.set(m.vdp.frame);
+  showHex(0);
+  draw();
+}
+const h2 = v => v.toString(16).toUpperCase().padStart(2, '0'), h4 = v => v.toString(16).toUpperCase().padStart(4, '0');
+function draw() {
+  ctx.putImageData(shown, 0, 0);
+  const c = m.cpu, v = m.vdp;
+  $('st-frame').textContent = v.frames;
+  $('st-line').textContent = Math.floor(v.dot / LINE_DOTS);
+  $('st-int').textContent = v.irq() ? 'low' : 'high';
+  $('st-flag').textContent = v.flag() ? 'low' : 'high';
+  $('qled').classList.toggle('on', !!c.q);
+  const rows = [['P', c.p.toString(16).toUpperCase()], ['X', c.x.toString(16).toUpperCase()], ['D', h2(c.d)], ['DF', c.df],
+    ['IE', c.ie], ['Q', c.q], ['T', h2(c.t)], ['idle', c.idle ? 'yes' : 'no'],
+    ...Array.from(c.r, (r, i) => [`R${i.toString(16).toUpperCase()}`, h4(r)])];
+  $('regs').innerHTML = rows.map(([k, val]) => `<div><dt>${k}</dt><dd>${val}</dd></div>`).join('');
+}
+
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(now - last, 50); last = now;
+  if (running && m) {
+    if (clockHz) m.run(Math.round(clockHz / 8 * dt / 1000));
+    else { const until = performance.now() + 12; while (performance.now() < until) m.run(2000); }
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+function setRunning(v) { running = v; $('run').textContent = v ? 'Pause' : 'Run'; }
+$('run').addEventListener('click', () => setRunning(!running));
+$('step').addEventListener('click', () => { setRunning(false); m.step(); draw(); });
+$('reset').addEventListener('click', () => { boot(); setRunning(true); });
+$('clock').addEventListener('change', e => {
+  clockHz = +e.target.value;
+  $('st-speed').textContent = clockHz ? `${(clockHz / 1e6).toFixed(2)} MHz` : 'max';
+  if (m && clockHz) m.clockHz = clockHz;
+  store.set('vdp.clock', String(clockHz));
+});
+
+// ---- source, examples, listing ----
+const src = $('src'), out = $('out'), msg = $('msg');
+let view = 'about', lastListing = '';
+function header(text) { return text.split('\n').filter(l => l.startsWith(';')).map(l => l.replace(/^;\s?/, '')).join('\n').trim(); }
+function showView() {
+  $('tab-about').setAttribute('aria-selected', String(view === 'about'));
+  $('tab-list').setAttribute('aria-selected', String(view === 'list'));
+  out.textContent = view === 'about' ? (header(src.value) || 'No header comment.') : lastListing;
+}
+$('tab-about').addEventListener('click', () => { view = 'about'; showView(); });
+$('tab-list').addEventListener('click', () => { view = 'list'; showView(); });
+
+function go() {
+  store.set('vdp.src', src.value);
+  try {
+    const r = assemble(src.value);
+    image = r.out; lastListing = listingText(r.listing);
+    msg.className = 'msg ok';
+    msg.textContent = `Assembled ${r.out.size} bytes. Running from 0000.`;
+    boot(); setRunning(true);
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e.message;
+    const n = +(e.message.match(/^line (\d+)/) || [])[1];
+    if (n) {
+      const lines = src.value.split('\n'), start = lines.slice(0, n - 1).join('\n').length + (n > 1 ? 1 : 0);
+      src.focus(); src.setSelectionRange(start, start + lines[n - 1].length);
+    }
+  }
+  showView();
+}
+$('go').addEventListener('click', go);
+src.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+  else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); src.setRangeText('        ', src.selectionStart, src.selectionEnd, 'end'); }
+});
+src.addEventListener('input', () => store.set('vdp.src', src.value));
+
+async function loadExample(file) {
+  msg.className = 'msg ok'; msg.textContent = `Loading ${file}…`;
+  try {
+    const r = await fetch(`examples/${file}`);
+    if (!r.ok) throw new Error(`${file}: ${r.status}`);
+    src.value = await r.text();
+    store.set('vdp.example', file);
+    go();
+  } catch (e) { msg.className = 'msg err'; msg.textContent = `Could not load ${file}: ${e.message}`; }
+}
+$('example').addEventListener('change', e => loadExample(e.target.value));
+
+async function start() {
+  showSwitches(); setRunning(true);
+  const savedClock = store.get('vdp.clock');
+  if (savedClock !== null) { $('clock').value = savedClock; $('clock').dispatchEvent(new Event('change')); }
+  boot();
+  requestAnimationFrame(tick);
+  let list = [];
+  try { list = await (await fetch('examples/index.json')).json(); } catch { list = []; }
+  const groups = [...new Set(list.map(x => x.group))];
+  $('example').innerHTML = groups.map(g => `<optgroup label="${esc(g)}">${list.filter(x => x.group === g)
+    .map(x => `<option value="${esc(x.file)}">${esc(x.title)}</option>`).join('')}</optgroup>`).join('');
+  const saved = store.get('vdp.src'), ex = store.get('vdp.example');
+  if (ex && list.some(x => x.file === ex)) $('example').value = ex;
+  if (saved) { src.value = saved; go(); }
+  else if (list.length) loadExample($('example').value || list[0].file);
+}
+start();
+}
+</script>
+</body>
+</html>
