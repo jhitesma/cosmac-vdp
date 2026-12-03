@@ -203,3 +203,7 @@ artifact "COSMAC VDP emulator"
 (https://claude.ai/artifact/LxP89XkP7qy7cNzUTzU64T). The Pages site itself
 (spec, firmware downloads) still waits for working hardware; `dist/` is
 ready to be its emulator section.
+**Decided 2026-12-03 (user):** the emulator goes live now on GitHub Pages
+(source: GitHub Actions), at https://jhitesma.github.io/cosmac-vdp/, deployed
+by `.github/workflows/pages.yml` on every push to main after `make test`.
+The fuller site (spec, firmware downloads) still comes with hardware.

@@ -15,9 +15,10 @@ module); the spec is the contract and hardware conforms to it.
   from the model: only after a deliberate spec + model change, and look at the
   PNGs in `build/conformance/` first.
 - `make site` builds the browser emulator (`web/` + `model/` + examples) into
-  `dist/`; `make serve` serves it on port 8000. Published privately as a
-  claude.ai artifact ("COSMAC VDP emulator"); republish from `dist/` after
-  changes.
+  `dist/`; `make serve` serves it on port 8000. Every push to main deploys
+  it to https://jhitesma.github.io/cosmac-vdp/ (`.github/workflows/pages.yml`,
+  after `make test`). Also a private claude.ai artifact ("COSMAC VDP
+  emulator"), republished from `dist/` by hand.
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
