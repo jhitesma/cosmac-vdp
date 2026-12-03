@@ -115,6 +115,16 @@ confirm it.
 ### Q-05 · Spec v0.1 review
 `SPEC.md` is a draft. **Action:** user review; settle anything that changes
 the register map before the reference model is built against it.
+**2026-12-03:** starting `model/vdp.js` turned up 26 places where v0.1 leaves
+the model to guess (register readback, VRAM wrap, layer anchoring and
+scroll wrap, transparency, exact palette, fonts and banner, reset scope,
+frame timing, interrupt latching, blitter timing). Each has a recommended
+answer in `plans/spec-review-v0.1.md`; awaiting the user's decisions, which
+then go into SPEC.md v0.2.
+**Decided 2026-12-03 (user):** all recommendations accepted, unscii fonts;
+scroll wrap (B2) decided as full wrap with a new `ROWS` layer register (see
+the review file for why). SPEC.md is now v0.2. A font of the card's own may
+replace unscii later (SPEC §7).
 
 ### Q-06 · JavaScript reference model and conformance tests
 Next job. A model of the spec that runs 1802 test programs (assembled with
@@ -153,6 +163,24 @@ MARK, EF polarity) were each caught. One allowed accounting difference: Emma
 counts IDL as 3 cycles (it books the first idle S1 at once), the model as 2
 then 1 per idle cycle. Next: `model/vdp.js` (the card per SPEC.md) and the
 conformance programs, after the spec review (Q-05).
+**2026-12-03 progress:** the card model is done against SPEC v0.2:
+`model/vdp.js` (registers, pointers, palette, layers with wrap, window,
+shadow/commit, CEA timing, IRQ latching, /FLAG, blitter), `model/machine.js`
+(CPU + 64 KiB + card on ports 2/3, exact cycle-to-dot conversion),
+`model/fonts.js` (unscii, generated). 23 card unit tests plus the 13 CPU
+ones. `conformance/` holds five 1802 programs (hello, chip8, console, regs,
+irq) with hand-written RAM expectations and recorded frame hashes; all run in
+`make test` and their frames were checked by eye. Planted card bugs (text
+nibbles, vblank a line late, natural ROWS, unsigned STEP, default window)
+are each caught; two needed new tests to be caught.
+**2026-12-03 progress:** conformance now 10 programs: added tiles, layers
+(transparency, scroll, explicit STRIDE/ROWS, window), commit (AUTO off,
+COMMIT and STATUS bits), lineirq (line interrupt; IRQ bits latch while
+disabled) and blit (2-D copy, overlap, copy-skip). Writing lineirq exposed a
+programming hazard, now a note in SPEC §4: the register selection is shared
+with interrupt routines, and stale IRQ_STATUS bits must be cleared before
+enabling. Still open for Q-06: a way to run the suite against the firmware
+(frame capture), when hardware exists.
 
 ### Q-07 · v0.2 features
 Sprites (0x80-0xBF), sound, keyboard input: reserved in the register map, not
@@ -167,3 +195,11 @@ implementation.
 ### Q-09 · Project page
 A GitHub Pages site with the spec, the reference model running in the browser
 and firmware downloads, once the card works (user, 2026-12-03).
+**2026-12-03 progress:** the browser emulator exists (user asked for it
+ahead of the site): `web/index.html` + `model/`, built by `make site`, with an
+Elf front panel (switches INP 4, hex display OUT 4, IN on EF4, Q), the
+conformance programs and two demos. Published privately as the claude.ai
+artifact "COSMAC VDP emulator"
+(https://claude.ai/artifact/LxP89XkP7qy7cNzUTzU64T). The Pages site itself
+(spec, firmware downloads) still waits for working hardware; `dist/` is
+ready to be its emulator section.

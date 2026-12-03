@@ -1,6 +1,6 @@
 # COSMAC VDP — specification
 
-**Version 0.1 (draft, 2026-12-02).** A modern video display processor for
+**Version 0.2 (draft, 2026-12-03).** A modern video display processor for
 CDP1802 systems: digital video out, switchable resolutions, text, tiles and
 bitmaps, connected to any 1802 through a generic header. This document is
 the contract; the JavaScript emulator model is the reference implementation,
@@ -18,13 +18,18 @@ and hardware implementations (RP2350 first, FPGA possibly later) conform to it.
 - **Fits the 1802's habits.** An unrolled run of `OUT` instructions streams
   memory to video RAM at one byte per two machine cycles.
 
-Non-goals for v0.1: sprites, sound, keyboard input (reserved for later).
+Non-goals for v0.2: sprites, sound, keyboard input (reserved for later).
+
+Changes from v0.1 (the review in `plans/spec-review-v0.1.md`): exact video
+timing, layer placement, natural sizes and wrap-around (new `ROWS` register),
+transparency on both layers, register readback, VRAM address wrap, interrupt
+latching, blitter rules, and the exact power-on palette, fonts and banner.
 
 ## 2. Video output
 
 | Property | Value |
 |---|---|
-| Timing | 640 × 480 at 59.94 Hz (25.175 MHz pixel clock), fixed |
+| Timing | 640 × 480 at 59.94 Hz (25.175 MHz pixel clock), fixed; see §2.3 |
 | Output | DVI (digital, HDMI connector). Implementations may add VGA |
 | Picture | A **window** (default: the whole 640 × 480) showing two layers over a backdrop; outside the window, the backdrop colour (a border) |
 | Colour | 256-entry palette, 24-bit RGB entries (implementations may quantise to no less than 12 bits) |
@@ -33,8 +38,15 @@ Non-goals for v0.1: sprites, sound, keyboard input (reserved for later).
 ### 2.1 Layers and modes
 
 Two layers, **L0** (back) and **L1** (front), each with its own type,
-scale, colour depth and VRAM base. Colour index 0 of L1 can be transparent,
-showing L0, then the backdrop.
+scale, colour depth and VRAM base. Each output pixel inside the window shows
+L1, or where L1 is off or transparent, L0, or where L0 is also off or
+transparent, the backdrop (`BACKDROP`). Outside the window, and everywhere
+when `CTRL.DISPLAY` is 0, the backdrop shows. The window is clipped to the
+screen; a window with W or H of 0 shows only the backdrop.
+
+A layer is anchored to the window: layer pixel (0, 0), before scrolling, is
+the window's top-left output pixel, and each layer pixel covers scale H ×
+scale V output pixels.
 
 | Type | Scale | Resolution at scale ×1 / ×2 / ×4 / ×8 / ×16 | Colours |
 |---|---|---|---|
@@ -44,7 +56,10 @@ showing L0, then the backdrop.
 
 Horizontal and vertical scales are independent, so for example 320 × 480
 or 160 × 60 are both valid. A bitmap layer with 8 bpp at ×4 gives 160 × 120
-"cells", each with its own colour: the shape a Life program wants.
+"cells", each with its own colour: the shape a Life program wants. Other
+sizes come from the window: a CHIP-8 style 64 × 32 screen is a 1 bpp bitmap
+at ×8 in a 512 × 256 window at (64, 112), a 256-byte frame with a border
+round it.
 
 **Memory needed for one bitmap page** (KiB):
 
@@ -59,17 +74,54 @@ or 160 × 60 are both valid. A bitmap layer with 8 bpp at ×4 gives 160 × 120
 
 ### 2.2 Pixel formats
 
-- **Bitmap:** row-major from the layer's `BASE`, `STRIDE` bytes per row (0
-  means the natural width). Pixels are packed most-significant bits first.
-  For bpp < 8, the layer's `PAL_OFFSET` is added to each pixel value.
+- **Bitmap:** row-major from the layer's `BASE`, `STRIDE` bytes per row.
+  Pixels are packed most-significant bits first. For bpp < 8, the layer's
+  `PAL_OFFSET` is added to each pixel value (modulo 256).
 - **Text:** the map at `BASE` holds 2 bytes per character: the character code,
   then an attribute with the foreground in the low nibble and the background
-  in the high nibble (palette `PAL_OFFSET` + nibble). Glyphs are 8 pixels
-  wide, 1 bpp, 8 or 16 rows, at `PATTERN` + code × rows.
+  in the high nibble (palette `PAL_OFFSET` + nibble, modulo 256). Glyphs are
+  8 pixels wide, 1 bpp, 8 or 16 rows (bit 7 of each byte is the leftmost
+  pixel), at `PATTERN` + code × rows.
 - **Tile:** the map at `BASE` holds 2 bytes per tile, little-endian: bits
   0–9 tile number, bit 10 horizontal flip, bit 11 vertical flip, bits 12–15
-  palette bank (added as bank × 16 for 4 bpp, bank × 4 for 2 bpp). Tiles are
-  8 × 8 at the layer's bpp, at `PATTERN` + tile × (8 × bpp) bytes.
+  palette bank, added as bank × 16 at 4 bpp, bank × 4 at 2 bpp, bank × 2 at
+  1 bpp, and ignored at 8 bpp (then `PAL_OFFSET` is added for bpp < 8, modulo
+  256). Tiles are 8 × 8 at the layer's bpp, rows of bpp bytes, pixels most
+  significant bits first, at `PATTERN` + tile × (8 × bpp) bytes.
+
+**Size, wrap-around and scrolling.** A layer's data is a rectangle that
+repeats in both directions:
+
+- Width: `STRIDE` bytes per row, which is `STRIDE` × 8 / bpp pixels for a
+  bitmap, and `STRIDE` / 2 columns (rounded down) for a text or tile map.
+- Height: `ROWS` pixel rows for a bitmap, `ROWS` character or tile rows for a
+  map.
+- `STRIDE` = 0 and `ROWS` = 0 mean the **natural** size, just enough to cover
+  the window as written: natural width nw = ceil(W / scale H) layer pixels
+  and natural height nh = ceil(H / scale V). A bitmap's natural `STRIDE` is
+  ceil(nw × bpp / 8) and its natural `ROWS` is nh; a map's natural `STRIDE` is
+  2 × ceil(nw / 8) and its natural `ROWS` is ceil(nh / glyph or tile height).
+- The layer pixel (x, y) shown at window pixel (wx, wy) is
+  x = (floor(wx / scale H) + `SCROLL_X`) mod width in pixels and
+  y = (floor(wy / scale V) + `SCROLL_Y`) mod height in pixels.
+
+A layer whose width or height works out to 0 (for example a map with
+`STRIDE` = 1) shows nothing, as if it were off.
+
+So a text console scrolls by adding one row's height to `SCROLL_Y` and
+clearing one map row, about 160 `OUT`s at 80 columns, and a tile or bitmap
+playfield scrolls in any direction.
+
+**Transparency.** With `TYPE` bit 5 set, a layer pixel whose raw value is 0
+is transparent: a bitmap or tile pixel value of 0 before any `PAL_OFFSET` or
+bank is added, or a text pixel whose foreground or background nibble is 0.
+
+### 2.3 Video timing
+
+CEA-861 640 × 480p: 800 pixel clocks per line (640 visible), 525 lines per
+frame. Lines 0–479 are visible; lines 480–524 are vertical blanking
+(`STATUS.VBLANK` = 1). "Vertical blank" as an event means the start of line
+480. VRAM and palette writes reach the screen no later than the next frame.
 
 ## 3. Host connection
 
@@ -92,7 +144,9 @@ or 160 × 60 are both valid. A bitmap layer with 8 bpp at ×4 gives 160 × 120
   only during its own `INP` cycles, at 5 V CMOS levels (the 1802 needs about
   3.5 V for a high).
 - **/INT and /FLAG** are open drain, each with a jumper to disconnect it and a
-  jumper for an on-card 10 kΩ pull-up. The host's adapter cable routes /FLAG
+  jumper for an on-card 10 kΩ pull-up. Each is pulled low while its condition
+  is true (§4.5), so the 1802 reads the EF input as 1 then: `B2` branches
+  while /FLAG on EF2 is active. The host's adapter cable routes /FLAG
   to whichever EF input is free, and /INT to the 1802's INTERRUPT if wanted.
 - **/CLEAR** (optional) resets the card's registers to their defaults with
   the host. Leave it unconnected to keep the picture through a host reset.
@@ -145,8 +199,14 @@ designed yet; the table records what is known.
 - **Write the control port:** select a register (0–255).
 - **Read the control port:** `STATUS` (below), at any time.
 - **Write or read the data port:** write or read the selected register. After
-  each data-port access the selection advances by one, except on the
-  **stream registers** (`VDATA0`, `VDATA1`, `PAL_DATA`), which stay selected.
+  each data-port access the selection advances by one (from 0xFF to 0x00),
+  except on the **stream registers** (`VDATA0`, `VDATA1`, `PAL_DATA`), which
+  stay selected.
+- **Reading registers back:** every writable register reads back the value
+  last written to it. For shadowed registers that is the pending value, not
+  necessarily the one on screen. `ADDR0`, `ADDR1` and `PAL_INDEX` read
+  their current value, which streaming advances. `CTRL`, `IRQ_STATUS` and
+  the read-only registers read as described in the map.
 
 So one select followed by several data writes fills consecutive registers,
 and one select of `VDATA0` followed by an unrolled run of `OUT P`
@@ -165,14 +225,21 @@ instructions (with X pointing at the source) copies memory to VRAM:
         ...            ; each OUT: 2 machine cycles per byte
 ```
 
+There is one selection, shared by everything that talks to the card. An
+interrupt routine that uses the card changes it, so a program that uses the
+card both in and outside an interrupt routine either selects again after any
+point where the routine may have run, or disables interrupts (`DIS`) around
+each select-and-access sequence. Likewise clear stale `IRQ_STATUS` bits before
+enabling an interrupt: they latch even while disabled (§4.5).
+
 ### 4.1 STATUS (read the control port)
 
 | Bit | Name | Meaning |
 |---|---|---|
-| 7 | VBLANK | 1 during vertical blanking |
+| 7 | VBLANK | 1 during vertical blanking (lines 480–524) |
 | 6 | BUSY | Blitter running |
-| 5 | IRQ | An enabled interrupt is pending |
-| 4 | LINE | The raster has passed `IRQ_LINE` this frame |
+| 5 | IRQ | An enabled interrupt is pending: (`IRQ_STATUS` & `IRQ_ENABLE`) ≠ 0 |
+| 4 | LINE | Set at the start of line `IRQ_LINE`, cleared at the start of line 0 |
 | 3 | COMMIT | A commit is waiting for the next vertical blank |
 | 2–0 | — | Reads 0 |
 
@@ -185,16 +252,16 @@ reserved: reads return 0, writes are ignored.
 | Addr | Name | Notes |
 |---|---|---|
 | 00–03 | `ID` | Read only: `C`, `V`, `D`, `P` |
-| 04 | `VERSION` | Read only: major × 16 + minor (0x01 for v0.1) |
+| 04 | `VERSION` | Read only: major × 16 + minor (0x02 for v0.2) |
 | 05 | `VRAM_SIZE` | Read only: size in 64 KiB units (4 = 256 KiB) |
 | 06 | `CAPS` | Read only: bit 0 blitter, bit 1 DVI, bit 2 VGA, bit 3 sprites |
 | 07 | `PORT` | Read only: the data port number P |
-| 08 | `CTRL` | Bit 0 `COMMIT` (write 1: apply shadow registers at the next vertical blank; reads 1 until done). Bit 1 `AUTO` (default 1: apply them every vertical blank). Bit 2 `DISPLAY` (default 1; 0 shows the backdrop only). Bit 7 `RESET` (write 1: restore all defaults) |
+| 08 | `CTRL` | Bit 0 `COMMIT` (write 1: apply shadow registers at the next vertical blank; reads 1 until done). Bit 1 `AUTO` (default 1: apply them every vertical blank). Bit 2 `DISPLAY` (default 1; 0 shows the backdrop only). Bit 7 `RESET` (write 1: restore register defaults, §5; reads 0) |
 | 09 | `IRQ_ENABLE` | Bit 0 vertical blank, bit 1 line match, bit 2 blitter done |
-| 0A | `IRQ_STATUS` | Same bits; write 1 to clear |
-| 0B–0C | `IRQ_LINE` | Raster line for the line match, 0–524 (0–479 visible) |
-| 0D | `FLAG_SRC` | What drives /FLAG: 0 vertical blank (default), 1 IRQ pending, 2 blitter busy, 3 line match |
-| 0E | `BACKDROP` | **S** Palette index for the border and behind both layers |
+| 0A | `IRQ_STATUS` | Same bits, latched on their events whether enabled or not; write 1 to clear |
+| 0B–0C | `IRQ_LINE` | Raster line for the line match, 0–524 (0–479 visible; larger values never match) |
+| 0D | `FLAG_SRC` | What pulls /FLAG low: 0 `STATUS.VBLANK` (default), 1 `STATUS.IRQ`, 2 `STATUS.BUSY`, 3 `STATUS.LINE`; 4–255 never |
+| 0E | `BACKDROP` | **S** Palette index for the border and behind both layers (default 4) |
 | 10–12 | `ADDR0` | VRAM pointer 0, little-endian, 24 bits |
 | 13–14 | `STEP0` | Signed 16-bit step added after each `VDATA0` access (default 1) |
 | 15 | `VDATA0` | Stream: read or write VRAM at `ADDR0`, then step |
@@ -202,7 +269,7 @@ reserved: reads return 0, writes are ignored.
 | 1B–1C | `STEP1` | Step for pointer 1 |
 | 1D | `VDATA1` | Stream: as `VDATA0` with pointer 1 |
 | 20 | `PAL_INDEX` | Palette entry for `PAL_DATA` |
-| 21 | `PAL_DATA` | Stream: R, G, B; after B the index advances |
+| 21 | `PAL_DATA` | Stream: R, G, B; after B the index advances (from 255 to 0). Writing `PAL_INDEX` restarts at R. Reads stream the stored 24-bit values the same way. Not shadowed: changes show at once |
 | 28–2F | `WINDOW` | **S** X, Y, W, H of the window in output pixels, 16 bits each (default 0, 0, 640, 480) |
 | 30–3F | `L0` | **S** Layer 0, layout below |
 | 40–4F | `L1` | **S** Layer 1, layout below |
@@ -213,30 +280,35 @@ reserved: reads return 0, writes are ignored.
 | 6A–6B | `BLT_SSTRIDE` | Source stride in bytes |
 | 6C–6D | `BLT_DSTRIDE` | Destination stride in bytes |
 | 6E | `BLT_VALUE` | Fill value, or the transparent value for op 2 |
-| 6F | `BLT_OP` | Writing starts the operation: 0 fill, 1 copy, 2 copy skipping `BLT_VALUE`. Copies handle overlap |
+| 6F | `BLT_OP` | Writing starts the operation: 0 fill, 1 copy, 2 copy skipping `BLT_VALUE`; 3–255 do nothing. Copies handle overlap. See §4.6 |
 | 80–FF | — | Reserved for sprites, sound and input |
 
 **Layer registers** (offset from 0x30 for L0, 0x40 for L1):
 
 | Off | Name | Notes |
 |---|---|---|
-| +0 | `TYPE` | Bits 1–0: 0 off, 1 bitmap, 2 text, 3 tile. Bits 3–2: bpp 1, 2, 4, 8 (bitmap and tile). Bit 4: text glyphs 8 × 16 (else 8 × 8). Bit 5: colour 0 transparent (L1) |
-| +1 | `SCALE` | Bits 2–0 horizontal, bits 6–4 vertical: 0 ×1, 1 ×2, 2 ×4, 3 ×8, 4 ×16 |
+| +0 | `TYPE` | Bits 1–0: 0 off, 1 bitmap, 2 text, 3 tile. Bits 3–2: bpp 1, 2, 4, 8 (bitmap and tile). Bit 4: text glyphs 8 × 16 (else 8 × 8). Bit 5: raw value 0 transparent (§2.2) |
+| +1 | `SCALE` | Bits 2–0 horizontal, bits 6–4 vertical: 0 ×1, 1 ×2, 2 ×4, 3 ×8, 4–7 ×16 |
 | +2–+4 | `BASE` | Bitmap data, or the text/tile map |
 | +5–+6 | `PATTERN` | Font or tile patterns, address bits 8–23 (256-byte aligned) |
-| +7–+8 | `STRIDE` | Bytes per row (0 = natural width) |
-| +9–+A | `SCROLL_X` | Pixels, at the layer's own scale |
-| +B–+C | `SCROLL_Y` | Pixels |
+| +7–+8 | `STRIDE` | Bytes per row (0 = natural, §2.2) |
+| +9–+A | `SCROLL_X` | Layer pixels, at the layer's own scale; wraps at the layer's width |
+| +B–+C | `SCROLL_Y` | Layer pixels; wraps at the layer's height |
 | +D | `PAL_OFFSET` | Added to colour indices for bpp < 8 and text attributes |
-| +E–+F | — | Reserved |
+| +E–+F | `ROWS` | Rows before the layer wraps: pixel rows (bitmap) or map rows (text, tile); 0 = natural (§2.2) |
 
 ### 4.3 VRAM access
 
+- **Addresses wrap.** Every VRAM address, whether from a pointer, a layer, a
+  pattern or the blitter, is taken modulo `VRAM_SIZE` (a power of two), so
+  nothing can reach outside VRAM. Pointers step with 24-bit wrap-around;
+  `STEP` is signed, so 0xFFFF steps backwards.
 - Writing any byte of `ADDR0` restarts pointer 0 and prefetches the byte at
-  the new address; each `VDATA0` read returns the prefetched byte, steps, and
+  the new address (a three-byte write prefetches three times; the last one
+  counts); each `VDATA0` read returns the prefetched byte, steps, and
   prefetches again. Pointer 1 works the same way, independently.
 - `VDATA` accesses are allowed while the blitter runs; the card serialises
-  them in order. Blitter registers must not be written while `BUSY` is set.
+  them in order.
 - Writes reach the screen no later than the next frame.
 
 ### 4.4 Double buffering and mode switches
@@ -247,21 +319,77 @@ or multi-register mode changes, clear `AUTO`, write the new `BASE`,
 `TYPE`, `SCALE` and so on, then set `COMMIT`: everything changes together at
 the next vertical blank, and `STATUS.COMMIT` clears when it has.
 
+### 4.5 Interrupts and /FLAG
+
+`IRQ_STATUS` bits latch on their events, enabled or not: bit 0 at the start
+of line 480 (vertical blank), bit 1 at the start of line `IRQ_LINE`, bit 2
+when a blitter operation finishes. /INT is pulled low while
+(`IRQ_STATUS` & `IRQ_ENABLE`) ≠ 0, the same condition as `STATUS.IRQ`; the
+host clears it by writing 1s to `IRQ_STATUS`. /FLAG is pulled low while the
+`STATUS` bit chosen by `FLAG_SRC` is 1.
+
+### 4.6 Blitter
+
+All blitter units are bytes and all addresses wrap as in §4.3, so a blit
+cannot reach outside VRAM. Fill writes `BLT_VALUE` to `BLT_H` rows of
+`BLT_W` bytes from `BLT_DST`, `BLT_DSTRIDE` apart; copies read rows from
+`BLT_SRC`, `BLT_SSTRIDE` apart, and give the same result as if the whole
+source were read before anything was written. Writes to blitter registers
+while `BUSY` is set are ignored. The specification sets no speed: programs
+poll `STATUS.BUSY` or wait for the blitter-done interrupt, and must not rely
+on how long an operation takes. (The reference model finishes each
+operation at once.)
+
 ## 5. Power-on and reset state
 
-- L1: text, 80 × 30 with 8 × 16 glyphs, light grey on dark blue, map at
-  0x00000; L0 off; window full screen; `AUTO` and `DISPLAY` on.
-- Palette: entries 0–15 a classic 16-colour set, 16–231 a 6 × 6 × 6 RGB cube,
-  232–255 a grey ramp (the xterm 256-colour layout).
-- Fonts in VRAM: 8 × 8 at `VRAM_SIZE` − 6 KiB, 8 × 16 at `VRAM_SIZE` −
-  4 KiB (both overwritable).
-- The screen shows a one-line banner with the version and VRAM size; the
-  host clears it by writing the map.
+**Registers** (at power-on, on `CTRL.RESET` and on /CLEAR): everything 0
+except as listed. Active and shadow copies both take these values, any
+pending commit is dropped and the selected register is 0x00.
+
+| Register | Default |
+|---|---|
+| `CTRL` | `AUTO` and `DISPLAY` on (0x06) |
+| `BACKDROP` | 4 |
+| `STEP0`, `STEP1` | 1 |
+| `WINDOW` | 0, 0, 640, 480 |
+| L1 `TYPE` | 0x12: text, 8 × 16 glyphs |
+| L1 `PATTERN` | (`VRAM_SIZE` − 4 KiB) / 256: the 8 × 16 font (0x03F0 at 256 KiB) |
+| L0 `TYPE` | 0: off |
+
+So L1 is an 80 × 30 text screen with its map at 0x00000 (natural `STRIDE`
+160, natural `ROWS` 30), `PAL_OFFSET` 0.
+
+**Palette** (restored with the registers), the xterm 256-colour layout with
+xterm's default values (`XTerm-col.ad` and `256colres.pl` in xterm's sources):
+
+- 0–15: 000000 cd0000 00cd00 cdcd00 0000ee cd00cd 00cdcd e5e5e5,
+  7f7f7f ff0000 00ff00 ffff00 5c5cff ff00ff 00ffff ffffff.
+- 16–231: a 6 × 6 × 6 cube, index 16 + 36r + 6g + b, each level 0 → 00 and
+  n → 55 + 40n (00 5f 87 af d7 ff).
+- 232–255: greys 8 + 10i (08 to ee).
+
+**VRAM** is written only at power-on; `CTRL.RESET` and /CLEAR leave it
+alone, so a host reset keeps the picture and any font it loaded.
+
+- Fonts: unscii 2.1 (public domain; viznut/unscii on GitHub), 256 glyphs
+  each: 8 × 8 (unscii-8) at `VRAM_SIZE` − 6 KiB and 8 × 16 (unscii-16) at
+  `VRAM_SIZE` − 4 KiB. Codes 32–126 are ASCII; 0–31, 127 and 128–255 are
+  the IBM PC code page 437 shapes (smileys, box drawing, blocks, accented
+  letters), blank where unscii has no glyph of that size. The bitmaps are in
+  `model/fonts.js`, generated by `tools/mkfont.py`; firmware uses the same
+  bytes.
+- Text map at 0x00000, 80 × 30 cells: every cell a space (0x20) with
+  attribute 0x47 (light grey 7 on blue 4), except row 0, which starts with
+  the banner `COSMAC VDP v0.2  256K` (the version, then `VRAM_SIZE` in KiB).
+  The host clears it by writing the map.
+- All other VRAM bytes are 0.
 
 ## 6. Implementations
 
-- **Reference:** a JavaScript model of this spec, with conformance tests, so
-  host software can be written and checked before hardware exists.
+- **Reference:** a JavaScript model of this spec (`model/`), so host software
+  can be written and checked before hardware exists. The conformance suite
+  (`conformance/`: 1802 programs, the RAM bytes they must store and the frame
+  each must produce) is what an implementation must pass.
 - **v1 hardware:** RP2350B on a Waveshare Core2350B module (48 GPIO on
   0.1 in headers, 2 or 8 MB PSRAM): HSTX for DVI, PIO state machines to catch
   the 1802's bus cycles, 74LVC245 on inputs and 74AHCT245 for the data bus
@@ -270,10 +398,12 @@ the next vertical blank, and `STATUS.COMMIT` clears when it has.
 - **Possible v2:** an FPGA (for example a Tang Nano 20K with HDMI and
   64 Mbit SDRAM), with more VRAM bandwidth than QSPI PSRAM.
 
-## 7. Open for v0.2
+## 7. Open for later versions
 
 - Sprites (count, size, priority) in 0x80–0xBF.
 - Whether to add a simple sound generator and a PS/2 or USB keyboard port,
   making the card a complete terminal.
 - Line-by-line effects (per-line scroll or palette changes via the line match).
+- A COSMAC VDP font of its own, replacing unscii (changes the power-on
+  picture and conformance hashes).
 - Exact pin timing for 1802 clocks above 3.2 MHz (5 V parts) once measured.

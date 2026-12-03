@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Small two-pass CDP1802 assembler.
 Syntax:  LABEL: MNEM operand ; comment
-Directives: .org EXPR  .page  .db a,b,...  NAME = EXPR
+Directives: .org EXPR  .page  .db a,"text",...  NAME = EXPR
 Expressions: Python syntax with symbols, HIGH(x), LOW(x).
 Short branches are checked for same-page targets."""
 import sys, re, json
@@ -35,7 +35,7 @@ def assemble(src):
         return int(eval(e, {'__builtins__':{}}, {**env, **syms}))
     parsed = []
     for n, raw in enumerate(lines, 1):
-        line = raw.split(';')[0].rstrip()
+        line = re.match(r'(?:"[^"]*"|[^;"])*', raw).group(0).rstrip()   # drop ; comment, not inside "..." 
         if not line.strip(): parsed.append((n, raw, None, None, None)); continue
         m = re.match(r'^\s*([A-Za-z_]\w*)\s*=\s*(.+)$', line)
         if m: parsed.append((n, raw, 'EQU', m.group(1), m.group(2))); continue
@@ -49,51 +49,59 @@ def assemble(src):
     for pas in (1, 2):
         pc = 0; out = {}; listing = []
         for n, raw, mn, label, op in parsed:
-            start = pc
-            if mn == 'EQU':
-                try: syms[label] = ev(op)
-                except Exception:
-                    if pas == 2: raise
-                listing.append((None, [], raw)); continue
-            if label: syms[label] = pc
-            if mn is None: listing.append((None if not label else pc, [], raw)); continue
-            bytes_ = []
-            if mn == '.ORG': pc = ev(op); listing.append((None, [], raw)); continue
-            if mn == '.PAGE': pc = (pc + 255) & ~255; listing.append((None, [], raw)); continue
-            if mn == '.DB':
-                for t in op.split(','):
-                    bytes_.append(ev(t) & 0xFF if pas == 2 else 0)
-            else:
-                def val(e):
-                    if pas == 1:
-                        try: return ev(e)
-                        except Exception: return 0
-                    return ev(e)
-                if mn in REGOPS:
-                    r = val(op)
-                    if mn == 'LDN' and r == 0 and pas == 2: raise ValueError(f'line {n}: LDN R0 is IDL')
-                    bytes_ = [REGOPS[mn] | (r & 15)]
-                elif mn in IMPL: bytes_ = [IMPL[mn]]
-                elif mn in IMM: bytes_ = [IMM[mn], val(op) & 0xFF]
-                elif mn in ('OUT', 'INP'):
-                    port = val(op)
-                    if pas == 2 and not 1 <= port <= 7:   # OUT 0 would be IRX (60), INP 0 the undefined 68
-                        raise ValueError(f'line {n}: {mn} port {port} outside 1-7')
-                    bytes_ = [(0x60 if mn == 'OUT' else 0x68) | (port & 7)]
-                elif mn in SBR:
-                    t = val(op)
-                    if pas == 2 and ((pc + 1) >> 8) != (t >> 8):
-                        raise ValueError(f'line {n}: short branch {mn} {op} from {pc:04X} to {t:04X} crosses page')
-                    bytes_ = [SBR[mn], t & 0xFF]
-                elif mn in LBR:
-                    t = val(op); bytes_ = [LBR[mn], (t >> 8) & 0xFF, t & 0xFF]
-                else: raise ValueError(f'line {n}: unknown {mn}')
-            for i, b in enumerate(bytes_):
-                if pas == 2:
-                    if pc + i in out: raise ValueError(f'line {n}: overlap at {pc+i:04X}')
-                    out[pc + i] = b
-            listing.append((start, bytes_, raw))
-            pc += len(bytes_)
+            try:
+                start = pc
+                if mn == 'EQU':
+                    try: syms[label] = ev(op)
+                    except Exception:
+                        if pas == 2: raise
+                    listing.append((None, [], raw)); continue
+                if label: syms[label] = pc
+                if mn is None: listing.append((None if not label else pc, [], raw)); continue
+                bytes_ = []
+                if mn == '.ORG': pc = ev(op); listing.append((None, [], raw)); continue
+                if mn == '.PAGE': pc = (pc + 255) & ~255; listing.append((None, [], raw)); continue
+                if mn == '.DB':
+                    for t in re.findall(r'\s*("[^"]*"|[^,]+)', op):
+                        t = t.strip()
+                        if t.startswith('"'):
+                            bytes_ += [ord(c) & 0xFF for c in t[1:-1]]
+                        else:
+                            bytes_.append(ev(t) & 0xFF if pas == 2 else 0)
+                else:
+                    def val(e):
+                        if pas == 1:
+                            try: return ev(e)
+                            except Exception: return 0
+                        return ev(e)
+                    if mn in REGOPS:
+                        r = val(op)
+                        if mn == 'LDN' and r == 0 and pas == 2: raise ValueError(f'line {n}: LDN R0 is IDL')
+                        bytes_ = [REGOPS[mn] | (r & 15)]
+                    elif mn in IMPL: bytes_ = [IMPL[mn]]
+                    elif mn in IMM: bytes_ = [IMM[mn], val(op) & 0xFF]
+                    elif mn in ('OUT', 'INP'):
+                        port = val(op)
+                        if pas == 2 and not 1 <= port <= 7:   # OUT 0 would be IRX (60), INP 0 the undefined 68
+                            raise ValueError(f'line {n}: {mn} port {port} outside 1-7')
+                        bytes_ = [(0x60 if mn == 'OUT' else 0x68) | (port & 7)]
+                    elif mn in SBR:
+                        t = val(op)
+                        if pas == 2 and ((pc + 1) >> 8) != (t >> 8):
+                            raise ValueError(f'line {n}: short branch {mn} {op} from {pc:04X} to {t:04X} crosses page')
+                        bytes_ = [SBR[mn], t & 0xFF]
+                    elif mn in LBR:
+                        t = val(op); bytes_ = [LBR[mn], (t >> 8) & 0xFF, t & 0xFF]
+                    else: raise ValueError(f'line {n}: unknown {mn}')
+                for i, b in enumerate(bytes_):
+                    if pas == 2:
+                        if pc + i in out: raise ValueError(f'line {n}: overlap at {pc+i:04X}')
+                        out[pc + i] = b
+                listing.append((start, bytes_, raw))
+                pc += len(bytes_)
+            except Exception as e:
+                if str(e).startswith('line '): raise
+                raise ValueError(f'line {n}: {e}')
     return out, syms, listing
 
 if __name__ == '__main__':

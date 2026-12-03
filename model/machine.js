@@ -1,0 +1,67 @@
+// An 1802 host with the COSMAC VDP on its I/O ports: the reference model's test bench.
+//
+// 64 KiB of RAM, the CPU from cpu1802.js and the card from vdp.js. The card's /FLAG
+// goes to one EF input and /INT (optionally) to the 1802's INTERRUPT, as a host
+// adapter would wire them (SPEC.md §3.3). Time: each machine cycle is 8 clocks of
+// the host's crystal, converted exactly (integer arithmetic) to the card's 25.175 MHz
+// pixel clocks, so video timing and CPU timing never drift apart.
+
+import { CPU1802 } from './cpu1802.js';
+import { VDP } from './vdp.js';
+
+export const DOT_HZ = 25_175_000;
+
+export class Machine {
+  // host: optional other devices, { out(n, v), inp(n) -> byte or undefined, ef(n) -> bool },
+  // for ports the card does not use and EF lines other than flagEF (an Elf's switches,
+  // hex display and IN button, say).
+  constructor({ clockHz = 1_789_773, flagEF = 2, intWired = true, vdp = {}, host = null } = {}) {
+    this.host = host;
+    this.clockHz = clockHz;
+    this.flagEF = flagEF;
+    this.intWired = intWired;
+    this.mem = new Uint8Array(65536);
+    this.vdp = new VDP(vdp);
+    this.acc = 0;                               // dot remainder, in units of 1 / clockHz
+    this.io = null;                             // optional (kind, n, value) hook for traces
+    const vdpRef = this.vdp, mem = this.mem;
+    this.cpu = new CPU1802({
+      read: a => mem[a],
+      write: (a, v) => { mem[a] = v; },
+      out: (n, v) => {
+        vdpRef.out(n, v);
+        if (this.host?.out) this.host.out(n, v);
+        if (this.io) this.io('out', n, v);
+      },
+      inp: n => {
+        let v = vdpRef.inp(n);
+        if (v === undefined && this.host?.inp) v = this.host.inp(n);
+        const b = v === undefined ? 0xFF : v;   // nothing else on the bus: it floats high here
+        if (this.io) this.io('inp', n, b);
+        return b;
+      },
+      ef: n => (n === this.flagEF ? vdpRef.flag() : !!this.host?.ef?.(n)),
+    });
+  }
+
+  load(bytes, at = 0) { this.mem.set(bytes, at); }
+
+  // One CPU step, then the card catches up by the same time.
+  step() {
+    this.cpu.int = this.intWired && this.vdp.irq();
+    const c = this.cpu.step();
+    this.acc += c * 8 * DOT_HZ;
+    const dots = Math.floor(this.acc / this.clockHz);
+    this.acc -= dots * this.clockHz;
+    this.vdp.advance(dots);
+    return c;
+  }
+
+  run(cycles) { let n = 0; while (n < cycles) n += this.step(); }
+
+  // Run until `count` more frames have finished (each at the start of vertical blank).
+  runFrames(count = 1) {
+    const target = this.vdp.frames + count;
+    while (this.vdp.frames < target) this.step();
+  }
+}

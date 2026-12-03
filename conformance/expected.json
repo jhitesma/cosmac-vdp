@@ -1,0 +1,42 @@
+{
+  "blit": {
+    "frames": 3,
+    "sha256": "6f0f138e6951d4e24f1f4695bb34c08a3130212c38eb58e7436267e986fab79e"
+  },
+  "chip8": {
+    "frames": 3,
+    "sha256": "d93550b478a212e813c2bd59473a78272e161208adf7e9a831ef8dcf9a40039f"
+  },
+  "commit": {
+    "frames": 6,
+    "sha256": "cda70828c68ef0d1b274c997c2988dc94d142732d85d94667bed71f4b870fae5"
+  },
+  "console": {
+    "frames": 4,
+    "sha256": "6e3ecb91d39e66cb15e0f3d7c88019cf3ff499f50fdfffc832713f8d393507b0"
+  },
+  "hello": {
+    "frames": 3,
+    "sha256": "9449001ee2d585fc455eaaa1e5fdffa7c66a727345f17e64997e328692e7ba51"
+  },
+  "irq": {
+    "frames": 6,
+    "sha256": "1dad1d709248eb1029395508eb09976e21da430d8fbb1f73630b9c839d550028"
+  },
+  "layers": {
+    "frames": 3,
+    "sha256": "5858c57a226c35ec675dc5e9ade85ff5f8c4fd7554280b2d41ebd10d03f0b8c8"
+  },
+  "lineirq": {
+    "frames": 5,
+    "sha256": "1dad1d709248eb1029395508eb09976e21da430d8fbb1f73630b9c839d550028"
+  },
+  "regs": {
+    "frames": 2,
+    "sha256": "1dad1d709248eb1029395508eb09976e21da430d8fbb1f73630b9c839d550028"
+  },
+  "tiles": {
+    "frames": 3,
+    "sha256": "70918b957b05d62e725589a1d78d853bd721509fbb6fc3a51d21689de32d2d76"
+  }
+}

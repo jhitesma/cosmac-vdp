@@ -8,9 +8,17 @@ module); the spec is the contract and hardware conforms to it.
 ## Commands
 
 - `make test` builds and runs the host tests (test pattern, bring-up wiring
-  netlist check, that `bringup/wiring.svg` is current, and the reference
-  model's unit tests). Run it before every commit; CI runs the same thing and
+  netlist check, that `bringup/wiring.svg` is current, the reference model's
+  unit tests, and the conformance suite). Run it before every commit; CI runs the same thing and
   also builds the firmware.
+- `make conformance` re-records `conformance/expected.json` (frame hashes)
+  from the model: only after a deliberate spec + model change, and look at the
+  PNGs in `build/conformance/` first.
+- `make site` builds the browser emulator (`web/` + `model/` + examples) into
+  `dist/`; `make serve` serves it on port 8000. Published privately as a
+  claude.ai artifact ("COSMAC VDP emulator"); republish from `dist/` after
+  changes.
+- `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
   change; CI runs it.
@@ -31,10 +39,20 @@ module); the spec is the contract and hardware conforms to it.
 - `firmware/` Pico SDK project (`PICO_BOARD=waveshare_core2350b`):
   `src/dvi.c` HSTX DVI, `src/pattern.c` test pattern, `test/` host tests.
 - `model/` the JavaScript reference model (ES modules, no dependencies):
-  `cpu1802.js` the CPU, `test/` unit tests, `emma/` the Emma 02 comparison
+  `vdp.js` the card (SPEC.md v0.2), `machine.js` an 1802 host with the card
+  on ports 2/3, `fonts.js` generated power-on fonts, `cpu1802.js` the CPU,
+  `test/` unit tests, `emma/` the Emma 02 comparison
   (`shim.cpp` stubs Emma's GUI; `extract.py` copies its CPU code at build
   time; Emma 02 is never committed, its licence is non-commercial).
-- `tools/asm1802.py` two-pass 1802 assembler, copied from cosmac-color-life.
+- `web/` the emulator page (`index.html`, ES modules from `model/`) and
+  interactive demos in `web/examples/`; `tools/mksite.py` assembles `dist/`.
+  `model/asm1802.js` is a JS port of `tools/asm1802.py` for the page; a test
+  keeps them byte-identical, so change both together.
+- `conformance/` 1802 programs that drive the card (`; frames:` and
+  `; expect ADDR:` header lines), `expected.json` frame hashes, `run.mjs`.
+  The suite every implementation must pass.
+- `tools/asm1802.py` two-pass 1802 assembler, copied from cosmac-color-life
+  (since extended: `.db "strings"`, I/O ports checked 1-7).
   Short branches must stay in their 256-byte page; the assembler errors if one
   crosses.
 
