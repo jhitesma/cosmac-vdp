@@ -104,10 +104,21 @@ or 160 × 60 are both valid. A bitmap layer with 8 bpp at ×4 gives 160 × 120
 ### 3.2 Ports and bus cycles
 
 The card uses two consecutive I/O ports: **data port P** and **control port
-P + 1**. P is set by switches on the card, 1 to 6; the default is **5**
-(ports 5 and 6), clear of the usual Elf/VIP ports (1 for an 1861, 2 for the
-VIP keypad, 4 for the Elf display and switches). On a machine that also has
-a CDP1864, avoid N = 5 and 7 (N0 with N2 is illegal for the 1864).
+P + 1**. P is set by switches on the card, 1 to 6; the default is **2**
+(ports 2 and 3). The card itself decodes all three N lines, but many hosts
+do not, so the default keeps N2 low:
+
+- The original Popular Electronics Elf decodes its port 4 switches and
+  display from N2 alone, so every port from 4 to 7 also reaches them.
+- Early Membership Cards use OUT 5 or 7 (N0 with N2) for the LEDs; later
+  revisions decode port 4. Either way N2 is involved.
+- Port 1 is the usual CDP1861 port. Port 3 sets N0, so on a host whose 1861
+  is selected by N0 alone, move the card (P = 5 or 6 where N2 is fully
+  decoded) or fully decode the 1861.
+- On a machine that also has a CDP1864, avoid N = 5 and 7 (N0 with N2 is
+  illegal for the 1864).
+
+The adapter for each host (cable or bus card) is listed in §3.3.
 
 - **`OUT p`** (MRD low): the card latches D0–D7 on TPB.
 - **`INP p`** (MRD high): the card drives D0–D7 from no later than 200 ns
@@ -116,6 +127,18 @@ a CDP1864, avoid N = 5 and 7 (N0 with N2 is illegal for the 1864).
   in its own cycle. A card must accept back-to-back accesses at the fastest
   1802 rate: one per two machine cycles, 2.5 µs at a 6.4 MHz clock. Reads
   are answered from a prefetch buffer (see `VDATA`).
+
+### 3.3 Host adapters
+
+J1 carries raw 1802 bus signals, so each host needs an adapter that brings
+out D0–D7, N0–N2, MRD, TPB, /CLEAR, an EF input and +5 V. None of these is
+designed yet; the table records what is known.
+
+| Host | Adapter | /FLAG to | Notes |
+|---|---|---|---|
+| Original PE Elf | Wired to the 1802 (or a 40-pin clip on its socket) | EF2 or EF3 (EF4 is the IN button; EF1 if no 1861) | Port 4 decoded by N2 alone |
+| AVI Elf II reproduction | Card for the 86-pin bus | EF2 or EF3 (EF4 is IN; EF1 is the 1861) | Ports 1 and 4 in use; check its decoding |
+| 1802 Membership Card | Cable to the 30-pin header, if it carries the bus; otherwise to the 1802 | EF1 or EF2 (EF3 is serial, EF4 is IN) | Header pin assignments to confirm from the schematic |
 
 ## 4. Programming model
 
@@ -130,15 +153,15 @@ and one select of `VDATA0` followed by an unrolled run of `OUT P`
 instructions (with X pointing at the source) copies memory to VRAM:
 
 ```
-; ports 5 (data) and 6 (control); R2 is the stack, RF points at the source
+; ports 2 (data) and 3 (control); R2 is the stack, RF points at the source
         SEX  R2
         LDI  0x15      ; VDATA0
         STR  R2
-        OUT  6         ; select VDATA0 (OUT sends M(R2), then R2 + 1)
+        OUT  3         ; select VDATA0 (OUT sends M(R2), then R2 + 1)
         DEC  R2
         SEX  RF        ; X -> source bytes in 1802 memory
-        OUT  5         ; byte 1 -> VRAM at ADDR0; RF advances
-        OUT  5         ; byte 2
+        OUT  2         ; byte 1 -> VRAM at ADDR0; RF advances
+        OUT  2         ; byte 2
         ...            ; each OUT: 2 machine cycles per byte
 ```
 
