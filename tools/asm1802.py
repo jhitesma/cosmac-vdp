@@ -75,8 +75,11 @@ def assemble(src):
                     bytes_ = [REGOPS[mn] | (r & 15)]
                 elif mn in IMPL: bytes_ = [IMPL[mn]]
                 elif mn in IMM: bytes_ = [IMM[mn], val(op) & 0xFF]
-                elif mn == 'OUT': bytes_ = [0x60 | val(op)]
-                elif mn == 'INP': bytes_ = [0x68 | val(op)]
+                elif mn in ('OUT', 'INP'):
+                    port = val(op)
+                    if pas == 2 and not 1 <= port <= 7:   # OUT 0 would be IRX (60), INP 0 the undefined 68
+                        raise ValueError(f'line {n}: {mn} port {port} outside 1-7')
+                    bytes_ = [(0x60 if mn == 'OUT' else 0x68) | (port & 7)]
                 elif mn in SBR:
                     t = val(op)
                     if pas == 2 and ((pc + 1) >> 8) != (t >> 8):

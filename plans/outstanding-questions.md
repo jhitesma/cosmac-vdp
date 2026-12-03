@@ -44,6 +44,12 @@ jimtcl submodule, `./bootstrap nosubmodule`) built, and `make test` and
 **Action:** open the repo in VS Code, let the container build, run
 `make tools`; fix anything that fails.
 **Until resolved:** treat the firmware toolchain in the container as unverified.
+**Resolved 2026-12-03:** the container built and this session runs in it.
+`make tools` lists every tool (arm-none-eabi-gcc 13.2.1, Pico SDK at
+/opt/pico-sdk, picotool 2.3.1, OpenOCD 0.12.0+dev, kicad-cli 10.0.8,
+Freerouting, Playwright 1.65.2, Claude Code); `make test` passes and a clean
+`make fw` builds `cosmac_vdp.uf2`. The container wrote
+`.devcontainer/devcontainer-lock.json` (pinned feature digests).
 
 ## 🟠 Before building hardware
 
@@ -74,6 +80,38 @@ bandwidth against the 8 bpp full-screen mode.
 
 ## 🟡 Open decisions
 
+### Q-10 · Opcode 0x68 on an 1802, and the assembler's port check
+0x68 would be `INP 0`. The CDP1802A data sheet (Intersil file 1305.2, 1999;
+checked in the user's copy, 2026-12-03,
+Tables 1 and 2) lists 60 (`IRX`), 61-67 and 69-6F, and omits 68 entirely; the
+1804/1805/1806 use it as the prefix for extended opcodes. RCA's original
+data sheet (CDP1802/CDP1802C, File No. 1023; user's scan, 2026-12-03) agrees:
+p. 9 names "output instructions 61 through 67; input instructions 69 through
+6F", Table I (p. 13) skips 68, and the input-cycle timing diagram (Fig. 17)
+is labelled N = 9-F. Its p. 14 gives the mechanism: during an I/O
+instruction the N lines copy the N register's low bits, and "the direction
+of data flow is defined in the I/O instruction by bit N3 (internally) and is
+indicated by the level of the MRD signal". Neither sheet says 68 executes as
+an I/O instruction. Secondary sources
+disagree on what an 1802 does with it: Emma 02 falls through to its generic
+input path (bus to M(R(X)) and D, N = 0); a Hackaday FPGA 1802 log calls it a
+NOP; formicapeak.com's 1802 notes say "destroying D" is probable. Table 2's
+bus pattern for `IRX` (memory read, N = 0, like an `OUT`) suggests 68 runs as
+an input cycle with N = 0, writing a floating bus to M(R(X)) and D, but that
+is inference. The cosmac-color-life core's no-op was an unflagged choice.
+Related: `tools/asm1802.py` emits `0x60 | n` / `0x68 | n` without a range
+check, so `OUT 0` assembles to `IRX`, `INP 0` to 68, and ports > 7 to other
+opcodes.
+**Decided 2026-12-03 (user):** follow Emma 02: on an 1802, 68 executes as
+`INP 0`, an input cycle with N = 000; the undriven bus goes to M(R(X)) and D.
+The reference model does this (the host's `inp(0)` supplies the bus value),
+the Emma differential includes 68, and `asm1802.py` rejects ports outside
+1-7 (write `.db 0x68` to emit it on purpose). The same fix goes to
+cosmac-color-life's four cores and assembler (where the
+assembler came from): jhitesma/cosmac-color-life#1. Measuring a real 1802
+(known byte at M(R(X)) and in D, execute 68, read both back) would still
+confirm it.
+
 ### Q-05 · Spec v0.1 review
 `SPEC.md` is a draft. **Action:** user review; settle anything that changes
 the register map before the reference model is built against it.
@@ -84,6 +122,26 @@ Next job. A model of the spec that runs 1802 test programs (assembled with
 becomes the conformance suite the firmware must pass. The cycle-counted 1802
 cores in cosmac-color-life are machine-specific; extract a standalone CPU
 from one of them.
+**2026-12-03 (user):** verify the 1802 emulation against Emma 02
+(https://www.emma02.hobby-site.com/, source github.com/etxmato/emma_02).
+**2026-12-03 spike:** Emma 02's CPU (`src/cdp1802.cpp`) is tied to its
+wxWidgets GUI, but its execute functions compile headless when extracted by
+name and built against a ~120-line stub (fake wxString, no-op GUI calls, flat
+64 KiB memory). Emma's licence allows use but not commercial use without
+permission, and this repo will be MIT, so Emma is fetched at a pinned commit
+and built at test time, never committed. Differential run: the
+cosmac-color-life CPU (the tms9918 variant) matched Emma on 1000 random 64 KiB
+images, 1.34 M instructions (D, DF, X, P, T, Q, IE, R0-RF and I/O every
+instruction, memory at the end), once opcode 0x68 was excluded: Emma runs 68
+on an 1802 as `INP 0` (D and M(R(X)) take the floating bus); the color-life
+core treats it as a no-op. See Q-10 (decided: follow Emma). Not yet covered: interrupts, DMA, EF inputs,
+varying INP data, cycle counts, short branches at a page's last byte.
+**2026-12-03:** RCA File No. 1023, p. 13 note 2, settles the last of those:
+a short branch loads the low byte of the program counter, "a branch within
+the current 256-byte page of the memory, i.e., the page which holds the
+branching address" (an address byte at xxFF branches within page xx). The
+color-life core, Emma 02 and `asm1802.py`'s page check all agree; it needs a
+directed test, not a decision.
 
 ### Q-07 · v0.2 features
 Sprites (0x80-0xBF), sound, keyboard input: reserved in the register map, not
