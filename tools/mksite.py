@@ -24,7 +24,7 @@ shutil.copy(root / 'web' / 'index.html', out / 'index.html')
 for f in sorted((root / 'model').glob('*.js')):
     shutil.copy(f, out / 'model' / f.name)
 
-order = {'bounce.asm': 0, 'elf-panel.asm': 1}
+order = {'out2.asm': 0, 'out2-pe-copper.asm': 1, 'out2-pe.asm': 2, 'bounce.asm': 3, 'elf-panel.asm': 4}
 examples = []
 for group, folder in (('Demos', root / 'web' / 'examples'), ('Conformance suite', root / 'conformance')):
     files = sorted(folder.glob('*.asm'), key=lambda f: (order.get(f.name, 9), f.name))

@@ -3,7 +3,8 @@
 Syntax:  LABEL: MNEM operand ; comment
 Directives: .org EXPR  .page  .db a,"text",...  NAME = EXPR
 Expressions: Python syntax with symbols, HIGH(x), LOW(x).
-Short branches are checked for same-page targets."""
+Short branches are checked for same-page targets.
+usage: asm1802.py SRC OUT.json (a 2 KiB ROM image) or SRC OUT.hex (Intel HEX, any size)"""
 import sys, re, json
 
 REG = {'IDL':None}
@@ -104,10 +105,26 @@ def assemble(src):
                 raise ValueError(f'line {n}: {e}')
     return out, syms, listing
 
+def intel_hex(out):
+    """Intel HEX of the assembled bytes: 16-byte records over each run, then EOF."""
+    lines, addrs = [], sorted(out)
+    i = 0
+    while i < len(addrs):
+        start = addrs[i]; data = [out[start]]; i += 1
+        while i < len(addrs) and addrs[i] == start + len(data) and len(data) < 16:
+            data.append(out[addrs[i]]); i += 1
+        rec = [len(data), start >> 8, start & 0xFF, 0] + data
+        lines.append(':' + ''.join(f'{b:02X}' for b in rec) + f'{-sum(rec) & 0xFF:02X}')
+    lines.append(':00000001FF')
+    return '\n'.join(lines) + '\n'
+
 if __name__ == '__main__':
     src = open(sys.argv[1]).read()
     out, syms, listing = assemble(src)
     top = max(out) + 1
+    if sys.argv[2].endswith('.hex'):            # for loaders (cosmac-loader): any size, gaps skipped
+        open(sys.argv[2], 'w').write(intel_hex(out))
+        print('assembled', len(out), 'bytes; top', hex(top)); sys.exit(0)
     rom = [out.get(i, 0xFF) for i in range(2048)]
     if top > 2048: raise SystemExit('ROM overflow')
     lst = []

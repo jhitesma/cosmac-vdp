@@ -11,6 +11,9 @@
 #   make tools   print toolchain versions
 #   make flash   load build/fw/cosmac_vdp.uf2 with picotool (board in BOOTSEL
 #                mode and visible to this machine)
+#   make demo    the OUT 2 demos as Intel HEX for cosmac-loader: build/out2.hex
+#                (Elf II, 32K), build/out2-pe.hex and build/out2-pe-copper.hex
+#                (PE Elf, 256 bytes)
 #   make site    build the browser emulator into dist/ (make serve: on port 8000)
 #   make fonts   regenerate model/fonts.js from unscii (network)
 #   make emma    check model/cpu1802.js against Emma 02's CPU, fetched at a
@@ -34,7 +37,7 @@ UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f77
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve
+.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo
 all: test fw
 
 test:
@@ -56,6 +59,12 @@ emma: $(EMMA)/emma1802
 
 conformance:
 	$(NODE) conformance/run.mjs --update $(BUILD)/conformance
+
+demo:
+	mkdir -p $(BUILD)
+	$(PY) tools/asm1802.py web/examples/out2.asm $(BUILD)/out2.hex
+	$(PY) tools/asm1802.py web/examples/out2-pe.asm $(BUILD)/out2-pe.hex
+	$(PY) tools/asm1802.py web/examples/out2-pe-copper.asm $(BUILD)/out2-pe-copper.hex
 
 site:
 	$(PY) tools/mksite.py dist

@@ -127,7 +127,10 @@ the review file for why). SPEC.md is now v0.2. A font of the card's own may
 replace unscii later (SPEC §7).
 
 ### Q-06 · JavaScript reference model and conformance tests
-Next job. A model of the spec that runs 1802 test programs (assembled with
+**Resolved 2026-12-03:** done. CPU checked against Emma 02 (`make emma`),
+card model per SPEC v0.2, 10 conformance programs in `make test`, browser
+emulator live (Q-09). Running the suite against the firmware is Q-11.
+Original note: A model of the spec that runs 1802 test programs (assembled with
 `tools/asm1802.py`) against a standalone 1802 core, renders frames, and
 becomes the conformance suite the firmware must pass. The cycle-counted 1802
 cores in cosmac-color-life are machine-specific; extract a standalone CPU
@@ -185,6 +188,39 @@ enabling. Still open for Q-06: a way to run the suite against the firmware
 ### Q-07 · v0.2 features
 Sprites (0x80-0xBF), sound, keyboard input: reserved in the register map, not
 designed.
+**2026-12-03:** SPEC v0.2 shipped without them; they are "later versions"
+(SPEC §7), along with a COSMAC VDP font of its own to replace unscii.
+
+### Q-11 · Running the conformance suite against the firmware
+The suite (`conformance/`) checks RAM bytes the 1802 program stores and a
+SHA-256 of the final 640 x 480 frame. On hardware, something must play the
+1802's part and something must read the frame back: e.g. a host-test mode in
+the firmware that takes OUT/INP traffic over USB and returns RAM-equivalent
+reads plus a framebuffer hash, or an HDMI capture. Note the model renders
+each line at the start of that line; firmware rendering ahead of the beam
+could differ only for VRAM/palette writes during the frame being checked,
+and every conformance program has finished writing frames before that.
+**Action:** decide with the firmware's bus-capture design (Q-04); the
+RAM-expectation half needs a real or emulated 1802 on the header.
+**2026-12-03 (user):** the OUT 2 demo (`web/examples/out2.asm`) is the final
+torture test for the firmware, after the suite: COMMIT timing, same-frame
+palette writes (Q-12), a fast blitter (64 blits per vector-balls pass),
+VDATA reads, tiles, STEP 8 streams, the IRQ_STATUS vertical-blank latch, and
+cosmac-loader feeding 26.6 KB through back-to-back cycles.
+
+### Q-12 · Palette writes during the frame ("racing the beam")
+The OUT 2 demo (`web/examples/out2.asm`) rewrites the floor's 128 palette
+entries each frame between vertical blank and about line 110, while the beam
+is still drawing the sky. The floor (lines 240-479) then never tears. The
+model renders each line at its start, so this works there. SPEC §2.3 only
+promises that palette writes "reach the screen no later than the next frame",
+so firmware that renders far ahead of the beam (or buffers whole frames) could
+show some floor lines a frame late. That is harmless (a one-frame-old colour)
+but not identical to the model. The demo's other effects use COMMIT or
+double-buffered palette halves, and need nothing beyond the spec.
+**Action:** when the firmware's rendering pipeline is designed (Q-04), decide
+how far ahead of the beam it renders, and whether SPEC §2.3 should promise
+palette writes show from the next line (SPEC §7 already lists line effects).
 
 ## ⚪ Minor
 
