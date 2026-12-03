@@ -1,0 +1,6 @@
+{
+  "name": "cosmac-vdp",
+  "private": true,
+  "type": "module",
+  "description": "Reference model and tests for the COSMAC VDP; no dependencies"
+}

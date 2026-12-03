@@ -8,8 +8,12 @@ module); the spec is the contract and hardware conforms to it.
 ## Commands
 
 - `make test` builds and runs the host tests (test pattern, bring-up wiring
-  netlist check, and that `bringup/wiring.svg` is current). Run it before
-  every commit; CI runs the same thing and also builds the firmware.
+  netlist check, that `bringup/wiring.svg` is current, and the reference
+  model's unit tests). Run it before every commit; CI runs the same thing and
+  also builds the firmware.
+- `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
+  fetched at a pinned commit (network on first run). Run it after any CPU
+  change; CI runs it.
 - `make fw` builds the RP2350 firmware to `build/fw/cosmac_vdp.uf2` (ARM
   toolchain + `PICO_SDK_PATH`, both in the dev container).
 - `make docs` regenerates `bringup/wiring.svg` and `bringup/testpattern.png`.
@@ -26,6 +30,10 @@ module); the spec is the contract and hardware conforms to it.
   `wiring.svg`), `BRINGUP.md`, `testpattern.png`.
 - `firmware/` Pico SDK project (`PICO_BOARD=waveshare_core2350b`):
   `src/dvi.c` HSTX DVI, `src/pattern.c` test pattern, `test/` host tests.
+- `model/` the JavaScript reference model (ES modules, no dependencies):
+  `cpu1802.js` the CPU, `test/` unit tests, `emma/` the Emma 02 comparison
+  (`shim.cpp` stubs Emma's GUI; `extract.py` copies its CPU code at build
+  time; Emma 02 is never committed, its licence is non-commercial).
 - `tools/asm1802.py` two-pass 1802 assembler, copied from cosmac-color-life.
   Short branches must stay in their 256-byte page; the assembler errors if one
   crosses.

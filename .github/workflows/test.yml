@@ -20,8 +20,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Host tests (pattern, wiring)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Host tests (pattern, wiring, model)
         run: make test
+
+  emma:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: CPU model against Emma 02
+        run: make emma
 
   firmware:
     runs-on: ubuntu-24.04

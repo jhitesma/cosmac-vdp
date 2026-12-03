@@ -142,6 +142,17 @@ the current 256-byte page of the memory, i.e., the page which holds the
 branching address" (an address byte at xxFF branches within page xx). The
 color-life core, Emma 02 and `asm1802.py`'s page check all agree; it needs a
 directed test, not a decision.
+**2026-12-03 progress:** the CPU is done. `model/cpu1802.js` (standalone, bus
+callbacks, INT line, cycle counts, 68 as INP 0; no DMA, which the card does
+not use) passes 13 data-sheet unit tests in `make test`, and `make emma`
+matches Emma 02 step by step (registers, flags, cycles, every OUT/INP/memory
+write) over 1000 random images plus a directed interrupt program: 4 M steps,
+all 256 opcodes, ~1270 interrupts (~520 waking IDL), page-edge short branches.
+Seven planted bugs (borrow, Cx cycles, IE on interrupt, page-edge branch, 68,
+MARK, EF polarity) were each caught. One allowed accounting difference: Emma
+counts IDL as 3 cycles (it books the first idle S1 at once), the model as 2
+then 1 per idle cycle. Next: `model/vdp.js` (the card per SPEC.md) and the
+conformance programs, after the spec review (Q-05).
 
 ### Q-07 · v0.2 features
 Sprites (0x80-0xBF), sound, keyboard input: reserved in the register map, not
