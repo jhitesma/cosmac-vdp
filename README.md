@@ -1,0 +1,47 @@
+# COSMAC VDP
+
+A modern video card for CDP1802 computers: the COSMAC Elf, Elf II, 1802
+Membership Card, or anything else with an 1802 and a few spare I/O ports.
+
+- **DVI/HDMI output**, always 640 × 480 at 60 Hz, so switching modes is
+  instant.
+- **Resolution versus speed, chosen at run time.** Two layers, each a bitmap,
+  a text screen or a tile map, scaled ×1 to ×16 horizontally and vertically,
+  1 to 8 bits per pixel, from a 256-colour palette.
+- **Fits the 1802.** Two I/O ports, auto-stepping video-RAM pointers, and an
+  unrolled run of `OUT` instructions streams one byte every two machine
+  cycles. No DMA, interrupts or wait states required.
+- **Generic 20-pin header**, with an adapter per host machine.
+
+Status: **spec draft v0.1, breadboard bring-up in progress.** Nothing has run
+on hardware yet.
+
+| | |
+|---|---|
+| [`SPEC.md`](SPEC.md) | The specification: header, ports, registers, modes |
+| [`bringup/BRINGUP.md`](bringup/BRINGUP.md) | Breadboard bring-up on a Waveshare Core2350B |
+| [`firmware/`](firmware/) | RP2350 firmware (Pico SDK) |
+| [`plans/outstanding-questions.md`](plans/outstanding-questions.md) | What's open |
+
+## Building
+
+Open the repo in VS Code and reopen it in the dev container. It has the ARM
+toolchain, Pico SDK, picotool, OpenOCD, KiCad and Claude Code.
+
+```
+make test    # host tests
+make fw      # firmware -> build/fw/cosmac_vdp.uf2
+make tools   # toolchain versions
+```
+
+To load the firmware, hold BOOTSEL and press RESET; the board appears as a USB
+drive. Copy `cosmac_vdp.uf2` onto it.
+
+## History
+
+The card began in [cosmac-color-life](https://github.com/jhitesma/cosmac-color-life),
+Conway's Life on theoretical 1802 machines, and moved here with its history.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

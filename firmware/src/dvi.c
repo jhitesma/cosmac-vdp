@@ -5,7 +5,7 @@
 // Derived from Raspberry Pi's pico-examples hstx/dvi_out_hstx_encoder
 // (BSD-3-Clause, (c) 2024 Raspberry Pi (Trading) Ltd.).
 //
-// Pinout (Pico DVI Sock order, see bringup/WIRING.md):
+// Pinout (Pico DVI Sock order, see bringup/BRINGUP.md):
 //   GPIO12 D0+  GPIO13 D0-  GPIO14 CK+  GPIO15 CK-
 //   GPIO16 D2+  GPIO17 D2-  GPIO18 D1+  GPIO19 D1-
 

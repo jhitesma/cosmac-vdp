@@ -1,0 +1,44 @@
+{
+  "name": "cosmac-vdp",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "20" },
+    "ghcr.io/devcontainers/features/java:1": { "version": "25", "jdkDistro": "tem" },
+    "ghcr.io/devcontainers/features/desktop-lite:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "remoteUser": "vscode",
+  "mounts": [
+    "source=claude-code-config,target=/home/vscode/.claude,type=volume"
+  ],
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+  },
+  "remoteEnv": {
+    "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}"
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "forwardPorts": [8000, 6080],
+  "portsAttributes": {
+    "8000": { "label": "Reference model / site preview (make serve)" },
+    "6080": { "label": "Desktop for KiCad (password: vscode)", "onAutoForward": "silent" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "ms-python.python",
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools",
+        "marus25.cortex-debug"
+      ],
+      "settings": {
+        "cmake.sourceDirectory": "${workspaceFolder}/firmware",
+        "cmake.buildDirectory": "${workspaceFolder}/build/fw",
+        "cmake.generator": "Ninja",
+        "cortex-debug.gdbPath": "gdb-multiarch",
+        "cortex-debug.openocdPath": "/usr/local/bin/openocd"
+      }
+    }
+  }
+}

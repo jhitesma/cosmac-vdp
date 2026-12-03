@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """COSMAC VDP breadboard bring-up: netlist -> wiring.svg and a connectivity check.
 
-Net-label style like the Life units' schematics: pins with the same net name
+Net-label style: pins with the same net name
 are connected. The Core2350B is a module, so its pins are named by their
 silkscreen labels (P1-P4 headers) rather than numbered here; HDMI type A pin
 numbers are from the HDMI 1.4 connector pinout.
 
-Run: python3 cards/cosmac-vdp/bringup/wiring.py [out.svg]
+Run: python3 bringup/wiring.py [out.svg]
 Exit status 1 on a net with fewer than two pins or a pin on two nets."""
 import collections, html, os, sys
 

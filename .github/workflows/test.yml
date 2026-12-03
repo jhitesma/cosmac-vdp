@@ -1,0 +1,53 @@
+name: Test and build firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PICO_SDK_TAG: "2.3.1"
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Host tests (pattern, wiring)
+        run: make test
+
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: ARM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
+      - name: Cache Pico SDK
+        id: sdk
+        uses: actions/cache@v4
+        with:
+          path: pico-sdk
+          key: pico-sdk-${{ env.PICO_SDK_TAG }}-tinyusb
+      - name: Pico SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 -b "$PICO_SDK_TAG" https://github.com/raspberrypi/pico-sdk.git pico-sdk
+          git -C pico-sdk submodule update --init --depth 1 lib/tinyusb
+      - name: Build firmware
+        run: PICO_SDK_PATH="$PWD/pico-sdk" make fw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cosmac_vdp-firmware
+          path: |
+            build/fw/cosmac_vdp.uf2
+            build/fw/cosmac_vdp.elf

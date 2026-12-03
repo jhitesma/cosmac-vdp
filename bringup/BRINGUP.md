@@ -53,7 +53,7 @@ header **P2**; GPIO 0–14 on **P1**; GPIO 15–29 on **P3**.
 From the repo root in the dev container:
 
 ```
-make vdp-fw          # -> build/vdp/fw/cosmac_vdp.uf2
+make fw              # -> build/fw/cosmac_vdp.uf2
 ```
 
 To load it, hold **BOOTSEL**, press and release **RESET**, then release

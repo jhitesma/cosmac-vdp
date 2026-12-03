@@ -1,6 +1,6 @@
 # COSMAC VDP firmware for the Waveshare Core2350B (RP2350B).
 # Needs the Pico SDK 2.3.1 or later (first with the waveshare_core2350b board)
-# in PICO_SDK_PATH and arm-none-eabi-gcc. Build: `make vdp-fw` from the repo root.
+# in PICO_SDK_PATH and arm-none-eabi-gcc. Build: `make fw` from the repo root.
 cmake_minimum_required(VERSION 3.13)
 
 set(PICO_BOARD waveshare_core2350b CACHE STRING "Board type")
