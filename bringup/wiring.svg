@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1380 704" width="1380" height="704" font-family="DejaVu Sans, Arial, sans-serif">
+<style>.b{fill:#fffdf6;stroke:#333;stroke-width:1.2}.w{stroke:#333;stroke-width:1.2}.t{font-size:15px;font-weight:bold}.r{font-size:12px;font-weight:bold}.s{font-size:11px;fill:#444}.p{font-size:11.5px}.n{font-size:11.5px;fill:#a03010;font-weight:bold}</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="20" y="28" class="t">COSMAC VDP breadboard bring-up: pins with the same net name are connected</text>
+<rect x="40" y="50" width="300" height="358" class="b"/>
+<text x="48" y="66" class="r">U1</text>
+<text x="84" y="66" class="s">Waveshare Core2350B1 (RP2350B, 2 MB PSRAM)</text>
+<text x="48" y="86" class="p">P2 VBUS</text>
+<line x1="340" y1="82" x2="370" y2="82" class="w"/>
+<text x="374" y="86" class="n">+5V</text>
+<text x="48" y="104" class="p">P2 GND</text>
+<line x1="340" y1="100" x2="370" y2="100" class="w"/>
+<text x="374" y="104" class="n">GND</text>
+<text x="48" y="122" class="p">P2 USBD_P</text>
+<line x1="340" y1="118" x2="370" y2="118" class="w"/>
+<text x="374" y="122" class="n">USB_DP</text>
+<text x="48" y="140" class="p">P2 USBD_N</text>
+<line x1="340" y1="136" x2="370" y2="136" class="w"/>
+<text x="374" y="140" class="n">USB_DN</text>
+<text x="48" y="158" class="p">P2 BOOTSEL</text>
+<line x1="340" y1="154" x2="370" y2="154" class="w"/>
+<text x="374" y="158" class="n">BOOTSEL</text>
+<text x="48" y="176" class="p">P2 RUN</text>
+<line x1="340" y1="172" x2="370" y2="172" class="w"/>
+<text x="374" y="176" class="n">RUN</text>
+<text x="48" y="194" class="p">P2 SWCLK</text>
+<line x1="340" y1="190" x2="370" y2="190" class="w"/>
+<text x="374" y="194" class="n">SWCLK</text>
+<text x="48" y="212" class="p">P2 SWD</text>
+<line x1="340" y1="208" x2="370" y2="208" class="w"/>
+<text x="374" y="212" class="n">SWDIO</text>
+<text x="48" y="230" class="p">P1 GPIO0</text>
+<line x1="340" y1="226" x2="370" y2="226" class="w"/>
+<text x="374" y="230" class="n">UART_TX</text>
+<text x="48" y="248" class="p">P1 GPIO1</text>
+<line x1="340" y1="244" x2="370" y2="244" class="w"/>
+<text x="374" y="248" class="n">UART_RX</text>
+<text x="48" y="266" class="p">P1 GPIO12</text>
+<line x1="340" y1="262" x2="370" y2="262" class="w"/>
+<text x="374" y="266" class="n">HSTX0</text>
+<text x="48" y="284" class="p">P1 GPIO13</text>
+<line x1="340" y1="280" x2="370" y2="280" class="w"/>
+<text x="374" y="284" class="n">HSTX1</text>
+<text x="48" y="302" class="p">P1 GPIO14</text>
+<line x1="340" y1="298" x2="370" y2="298" class="w"/>
+<text x="374" y="302" class="n">HSTX2</text>
+<text x="48" y="320" class="p">P3 GPIO15</text>
+<line x1="340" y1="316" x2="370" y2="316" class="w"/>
+<text x="374" y="320" class="n">HSTX3</text>
+<text x="48" y="338" class="p">P3 GPIO16</text>
+<line x1="340" y1="334" x2="370" y2="334" class="w"/>
+<text x="374" y="338" class="n">HSTX4</text>
+<text x="48" y="356" class="p">P3 GPIO17</text>
+<line x1="340" y1="352" x2="370" y2="352" class="w"/>
+<text x="374" y="356" class="n">HSTX5</text>
+<text x="48" y="374" class="p">P3 GPIO18</text>
+<line x1="340" y1="370" x2="370" y2="370" class="w"/>
+<text x="374" y="374" class="n">HSTX6</text>
+<text x="48" y="392" class="p">P3 GPIO19</text>
+<line x1="340" y1="388" x2="370" y2="388" class="w"/>
+<text x="374" y="392" class="n">HSTX7</text>
+<rect x="560" y="50" width="280" height="106" class="b"/>
+<text x="568" y="66" class="r">J1</text>
+<text x="604" y="66" class="s">USB breakout (USB-C or micro-B)</text>
+<text x="832" y="86" class="p" text-anchor="end"> VBUS</text>
+<line x1="530" y1="82" x2="560" y2="82" class="w"/>
+<text x="526" y="86" class="n" text-anchor="end">+5V</text>
+<text x="832" y="104" class="p" text-anchor="end"> D+</text>
+<line x1="530" y1="100" x2="560" y2="100" class="w"/>
+<text x="526" y="104" class="n" text-anchor="end">USB_DP</text>
+<text x="832" y="122" class="p" text-anchor="end"> D-</text>
+<line x1="530" y1="118" x2="560" y2="118" class="w"/>
+<text x="526" y="122" class="n" text-anchor="end">USB_DN</text>
+<text x="832" y="140" class="p" text-anchor="end"> GND</text>
+<line x1="530" y1="136" x2="560" y2="136" class="w"/>
+<text x="526" y="140" class="n" text-anchor="end">GND</text>
+<rect x="560" y="180" width="280" height="70" class="b"/>
+<text x="568" y="196" class="r">SW1</text>
+<text x="604" y="196" class="s">BOOTSEL pushbutton</text>
+<text x="832" y="216" class="p" text-anchor="end">1</text>
+<line x1="530" y1="212" x2="560" y2="212" class="w"/>
+<text x="526" y="216" class="n" text-anchor="end">BOOTSEL</text>
+<text x="832" y="234" class="p" text-anchor="end">2</text>
+<line x1="530" y1="230" x2="560" y2="230" class="w"/>
+<text x="526" y="234" class="n" text-anchor="end">GND</text>
+<rect x="560" y="274" width="280" height="70" class="b"/>
+<text x="568" y="290" class="r">SW2</text>
+<text x="604" y="290" class="s">RESET pushbutton</text>
+<text x="832" y="310" class="p" text-anchor="end">1</text>
+<line x1="530" y1="306" x2="560" y2="306" class="w"/>
+<text x="526" y="310" class="n" text-anchor="end">RUN</text>
+<text x="832" y="328" class="p" text-anchor="end">2</text>
+<line x1="530" y1="324" x2="560" y2="324" class="w"/>
+<text x="526" y="328" class="n" text-anchor="end">GND</text>
+<rect x="560" y="368" width="280" height="88" class="b"/>
+<text x="568" y="384" class="r">J3</text>
+<text x="604" y="384" class="s">SWD to debug probe (optional)</text>
+<text x="832" y="404" class="p" text-anchor="end">1 SWCLK</text>
+<line x1="530" y1="400" x2="560" y2="400" class="w"/>
+<text x="526" y="404" class="n" text-anchor="end">SWCLK</text>
+<text x="832" y="422" class="p" text-anchor="end">2 SWDIO</text>
+<line x1="530" y1="418" x2="560" y2="418" class="w"/>
+<text x="526" y="422" class="n" text-anchor="end">SWDIO</text>
+<text x="832" y="440" class="p" text-anchor="end">3 GND</text>
+<line x1="530" y1="436" x2="560" y2="436" class="w"/>
+<text x="526" y="440" class="n" text-anchor="end">GND</text>
+<rect x="560" y="480" width="280" height="88" class="b"/>
+<text x="568" y="496" class="r">J4</text>
+<text x="604" y="496" class="s">3.3 V USB-serial adapter (optional)</text>
+<text x="832" y="516" class="p" text-anchor="end">1 RX</text>
+<line x1="530" y1="512" x2="560" y2="512" class="w"/>
+<text x="526" y="516" class="n" text-anchor="end">UART_TX</text>
+<text x="832" y="534" class="p" text-anchor="end">2 TX</text>
+<line x1="530" y1="530" x2="560" y2="530" class="w"/>
+<text x="526" y="534" class="n" text-anchor="end">UART_RX</text>
+<text x="832" y="552" class="p" text-anchor="end">3 GND</text>
+<line x1="530" y1="548" x2="560" y2="548" class="w"/>
+<text x="526" y="552" class="n" text-anchor="end">GND</text>
+<rect x="1060" y="50" width="280" height="286" class="b"/>
+<text x="1068" y="66" class="r">J2</text>
+<text x="1104" y="66" class="s">HDMI type A breakout</text>
+<text x="1332" y="86" class="p" text-anchor="end">1 TMDS D2+</text>
+<line x1="1030" y1="82" x2="1060" y2="82" class="w"/>
+<text x="1026" y="86" class="n" text-anchor="end">TMDS_D2P</text>
+<text x="1332" y="104" class="p" text-anchor="end">2 D2 shield</text>
+<line x1="1030" y1="100" x2="1060" y2="100" class="w"/>
+<text x="1026" y="104" class="n" text-anchor="end">GND</text>
+<text x="1332" y="122" class="p" text-anchor="end">3 TMDS D2-</text>
+<line x1="1030" y1="118" x2="1060" y2="118" class="w"/>
+<text x="1026" y="122" class="n" text-anchor="end">TMDS_D2N</text>
+<text x="1332" y="140" class="p" text-anchor="end">4 TMDS D1+</text>
+<line x1="1030" y1="136" x2="1060" y2="136" class="w"/>
+<text x="1026" y="140" class="n" text-anchor="end">TMDS_D1P</text>
+<text x="1332" y="158" class="p" text-anchor="end">5 D1 shield</text>
+<line x1="1030" y1="154" x2="1060" y2="154" class="w"/>
+<text x="1026" y="158" class="n" text-anchor="end">GND</text>
+<text x="1332" y="176" class="p" text-anchor="end">6 TMDS D1-</text>
+<line x1="1030" y1="172" x2="1060" y2="172" class="w"/>
+<text x="1026" y="176" class="n" text-anchor="end">TMDS_D1N</text>
+<text x="1332" y="194" class="p" text-anchor="end">7 TMDS D0+</text>
+<line x1="1030" y1="190" x2="1060" y2="190" class="w"/>
+<text x="1026" y="194" class="n" text-anchor="end">TMDS_D0P</text>
+<text x="1332" y="212" class="p" text-anchor="end">8 D0 shield</text>
+<line x1="1030" y1="208" x2="1060" y2="208" class="w"/>
+<text x="1026" y="212" class="n" text-anchor="end">GND</text>
+<text x="1332" y="230" class="p" text-anchor="end">9 TMDS D0-</text>
+<line x1="1030" y1="226" x2="1060" y2="226" class="w"/>
+<text x="1026" y="230" class="n" text-anchor="end">TMDS_D0N</text>
+<text x="1332" y="248" class="p" text-anchor="end">10 TMDS CK+</text>
+<line x1="1030" y1="244" x2="1060" y2="244" class="w"/>
+<text x="1026" y="248" class="n" text-anchor="end">TMDS_CKP</text>
+<text x="1332" y="266" class="p" text-anchor="end">11 CK shield</text>
+<line x1="1030" y1="262" x2="1060" y2="262" class="w"/>
+<text x="1026" y="266" class="n" text-anchor="end">GND</text>
+<text x="1332" y="284" class="p" text-anchor="end">12 TMDS CK-</text>
+<line x1="1030" y1="280" x2="1060" y2="280" class="w"/>
+<text x="1026" y="284" class="n" text-anchor="end">TMDS_CKN</text>
+<text x="1332" y="302" class="p" text-anchor="end">17 DDC GND</text>
+<line x1="1030" y1="298" x2="1060" y2="298" class="w"/>
+<text x="1026" y="302" class="n" text-anchor="end">GND</text>
+<text x="1332" y="320" class="p" text-anchor="end">18 +5 V</text>
+<line x1="1030" y1="316" x2="1060" y2="316" class="w"/>
+<text x="1026" y="320" class="n" text-anchor="end">+5V</text>
+<text x="1068" y="350" class="s">not connected: 13, 14, 15 SCL, 16 SDA, 19 HPD</text>
+<text x="1026" y="388" class="n" text-anchor="end">HSTX0</text>
+<line x1="1030" y1="384" x2="1060" y2="384" class="w"/>
+<rect x="1060" y="376" width="60" height="16" class="b"/>
+<text x="1066" y="388" class="r">R1</text>
+<line x1="1120" y1="384" x2="1150" y2="384" class="w"/>
+<text x="1154" y="388" class="n">TMDS_D0P</text>
+<text x="1026" y="412" class="n" text-anchor="end">HSTX1</text>
+<line x1="1030" y1="408" x2="1060" y2="408" class="w"/>
+<rect x="1060" y="400" width="60" height="16" class="b"/>
+<text x="1066" y="412" class="r">R2</text>
+<line x1="1120" y1="408" x2="1150" y2="408" class="w"/>
+<text x="1154" y="412" class="n">TMDS_D0N</text>
+<text x="1026" y="436" class="n" text-anchor="end">HSTX2</text>
+<line x1="1030" y1="432" x2="1060" y2="432" class="w"/>
+<rect x="1060" y="424" width="60" height="16" class="b"/>
+<text x="1066" y="436" class="r">R3</text>
+<line x1="1120" y1="432" x2="1150" y2="432" class="w"/>
+<text x="1154" y="436" class="n">TMDS_CKP</text>
+<text x="1026" y="460" class="n" text-anchor="end">HSTX3</text>
+<line x1="1030" y1="456" x2="1060" y2="456" class="w"/>
+<rect x="1060" y="448" width="60" height="16" class="b"/>
+<text x="1066" y="460" class="r">R4</text>
+<line x1="1120" y1="456" x2="1150" y2="456" class="w"/>
+<text x="1154" y="460" class="n">TMDS_CKN</text>
+<text x="1026" y="484" class="n" text-anchor="end">HSTX4</text>
+<line x1="1030" y1="480" x2="1060" y2="480" class="w"/>
+<rect x="1060" y="472" width="60" height="16" class="b"/>
+<text x="1066" y="484" class="r">R5</text>
+<line x1="1120" y1="480" x2="1150" y2="480" class="w"/>
+<text x="1154" y="484" class="n">TMDS_D2P</text>
+<text x="1026" y="508" class="n" text-anchor="end">HSTX5</text>
+<line x1="1030" y1="504" x2="1060" y2="504" class="w"/>
+<rect x="1060" y="496" width="60" height="16" class="b"/>
+<text x="1066" y="508" class="r">R6</text>
+<line x1="1120" y1="504" x2="1150" y2="504" class="w"/>
+<text x="1154" y="508" class="n">TMDS_D2N</text>
+<text x="1026" y="532" class="n" text-anchor="end">HSTX6</text>
+<line x1="1030" y1="528" x2="1060" y2="528" class="w"/>
+<rect x="1060" y="520" width="60" height="16" class="b"/>
+<text x="1066" y="532" class="r">R7</text>
+<line x1="1120" y1="528" x2="1150" y2="528" class="w"/>
+<text x="1154" y="532" class="n">TMDS_D1P</text>
+<text x="1026" y="556" class="n" text-anchor="end">HSTX7</text>
+<line x1="1030" y1="552" x2="1060" y2="552" class="w"/>
+<rect x="1060" y="544" width="60" height="16" class="b"/>
+<text x="1066" y="556" class="r">R8</text>
+<line x1="1120" y1="552" x2="1150" y2="552" class="w"/>
+<text x="1154" y="556" class="n">TMDS_D1N</text>
+<text x="900" y="578" class="s">R1-R8: 270 Ω, at the GPIO end, wires under 10 cm</text>
+<text x="20" y="622" class="s">J1: a USB-C breakout needs 5.1 kΩ pull-downs on CC1 and CC2 (most have them). Power: USB VBUS (5 V) feeds the Core2350B and HDMI pin 18. No other supply while bring-up runs from USB.</text>
+<text x="20" y="640" class="s">Load firmware: hold BOOTSEL, press and release RESET, release BOOTSEL; the board appears as a USB drive; copy cosmac_vdp.uf2.</text>
+<text x="20" y="658" class="s">HDMI lanes: keep each +/- pair twisted or side by side and the same length; ground the four shield pins and DDC ground.</text>
+<text x="20" y="676" class="s">J4 is a 3.3 V logic adapter only. The 1802 bus and its 74LVC245 / 74AHCT245 buffers come after the picture works.</text>
+</svg>

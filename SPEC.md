@@ -262,11 +262,13 @@ the next vertical blank, and `STATUS.COMMIT` clears when it has.
 
 - **Reference:** a JavaScript model of this spec, with conformance tests, so
   host software can be written and checked before hardware exists.
-- **v1 hardware:** RP2350B (48 GPIO, for example on a Pimoroni Pico Plus 2):
-  HSTX for DVI, PIO state machines to catch the 1802's bus cycles,
-  74LVC245 on inputs and 74AHCT245 for the data bus back to the host.
+- **v1 hardware:** RP2350B on a Waveshare Core2350B module (48 GPIO on
+  0.1 in headers, 2 or 8 MB PSRAM): HSTX for DVI, PIO state machines to catch
+  the 1802's bus cycles, 74LVC245 on inputs and 74AHCT245 for the data bus
+  back to the host. Breadboard bring-up and the first firmware (a DVI test
+  pattern) are in `bringup/` and `firmware/`.
 - **Possible v2:** an FPGA (for example a Tang Nano 20K with HDMI and
-  64 Mbit SDRAM), which would lift the 256 KiB limit.
+  64 Mbit SDRAM), with more VRAM bandwidth than QSPI PSRAM.
 
 ## 7. Open for v0.2
 
