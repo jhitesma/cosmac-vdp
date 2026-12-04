@@ -89,6 +89,7 @@ STOCK = {
     ('R0603', '5.1k'): ('C23186', 'UNI-ROYAL', '0603WAF5101T5E'),
     ('R0603', '27'): ('C25190', 'UNI-ROYAL', '0603WAF270JT5E'),
     ('R0402', '1k'): ('C11702', 'UNI-ROYAL', '0402WGF1001TCE'),
+    ('R0402', '27'): ('C25100', 'UNI-ROYAL', '0402WGF270JTCE'),
     ('R0402', '33'): ('C25105', 'UNI-ROYAL', '0402WGF330JTCE'),
     ('R0402', '10k'): ('C25744', 'UNI-ROYAL', '0402WGF1002TCE'),
     ('C0603', '100n'): ('C14663', 'YAGEO', 'CC0603KRX7R9BB104'),
@@ -104,12 +105,21 @@ def kname(net):
     return '~{%s}' % net[1:] if net and net.startswith('/') else net
 
 
+# Parts whose layout is copied from Raspberry Pi's reference board (board.py)
+# use that board's own 0402 footprints, so its tracks and zones fit them.
+RPI_0402 = {**{r: 'RPi_wide' for r in ('C22', 'C23')},
+            **{r: 'RPi' for r in ['C24'] + ['C%d' % i for i in range(25, 37)] + ['C20', 'C21', 'C38',
+                                                                             'R34', 'R35', 'R27', 'R28']}}
+
+
 def part(ref, lib, value, fp, pins, lcsc=None, mfr='', mpn='', fitted=True):
     fp = FP.get(fp, fp)
     pins = {k: kname(v) for k, v in pins.items()}
     if lcsc is None:
         key = (next((k for k, v in FP.items() if v == fp), fp), value)
         lcsc, mfr, mpn = STOCK.get(key, ('', '', ''))
+    if ref in RPI_0402:
+        fp = '%s:%s_0402_1005Metric_%s' % (PROJ_LIB, 'C' if ref[0] == 'C' else 'R', RPI_0402[ref])
     PARTS[ref] = dict(lib=lib, value=value, fp=fp, lcsc=lcsc, mfr=mfr, mpn=mpn,
                       pins={str(k): v for k, v in pins.items()}, fitted=fitted)
 
@@ -193,8 +203,8 @@ R('R26', '5.1k', 'CC2', 'GND')
 part('U10', 'Power_Protection:USBLC6-2SC6', 'USBLC6-2SC6', 'Package_TO_SOT_SMD:SOT-23-6',
      {1: 'USB_DP_C', 6: 'USB_DP_C', 3: 'USB_DN_C', 4: 'USB_DN_C', 2: 'GND', 5: 'USB_VBUS'},
      'C2687116', 'UMW', 'USBLC6-2SC6')
-R('R27', '27', 'USB_DP_C', 'USB_DP')
-R('R28', '27', 'USB_DN_C', 'USB_DN')
+R('R27', '27', 'USB_DP_C', 'USB_DP', 'R0402')     # 0402 as on the reference board, whose layout we copy
+R('R28', '27', 'USB_DN_C', 'USB_DN', 'R0402')
 
 # --- buttons, LED, debug headers
 part('SW1', 'Switch:SW_Push', 'BOOTSEL', 'Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A',
@@ -218,12 +228,15 @@ part('J2', 'Connector:HDMI_A', 'HDMI', PROJ_LIB + ':HDMI_A_XUNPU_HDMI-001S',
       7: 'TMDS_D0P', 8: 'GND', 9: 'TMDS_D0N', 10: 'TMDS_CKP', 11: 'GND', 12: 'TMDS_CKN',
       13: None, 14: None, 15: None, 16: None, 17: 'GND', 18: '+5V_MOD', 19: None, 'SH': 'GND'},
      'C720616', 'XUNPU', 'HDMI-001S')
+# Flow-through: each line runs straight over its pin and the NC pin opposite
+# (10 opposite 1, 9 opposite 2, 7 opposite 4, 6 opposite 5; TI SLVSBU9), so
+# the NC pins carry the same nets.
 part('U8', 'Power_Protection:TPD4E05U06DQA', 'TPD4E05U06', 'Package_SON:USON-10_2.5x1.0mm_P0.5mm',
      {1: 'TMDS_D0P', 2: 'TMDS_D0N', 4: 'TMDS_CKP', 5: 'TMDS_CKN', 3: 'GND', 8: 'GND',
-      6: None, 7: None, 9: None, 10: None}, 'C138714', 'Texas Instruments', 'TPD4E05U06DQAR')
+      10: 'TMDS_D0P', 9: 'TMDS_D0N', 7: 'TMDS_CKP', 6: 'TMDS_CKN'}, 'C138714', 'Texas Instruments', 'TPD4E05U06DQAR')
 part('U9', 'Power_Protection:TPD4E05U06DQA', 'TPD4E05U06', 'Package_SON:USON-10_2.5x1.0mm_P0.5mm',
      {1: 'TMDS_D2P', 2: 'TMDS_D2N', 4: 'TMDS_D1P', 5: 'TMDS_D1N', 3: 'GND', 8: 'GND',
-      6: None, 7: None, 9: None, 10: None}, 'C138714', 'Texas Instruments', 'TPD4E05U06DQAR')
+      10: 'TMDS_D2P', 9: 'TMDS_D2N', 7: 'TMDS_D1P', 6: 'TMDS_D1N'}, 'C138714', 'Texas Instruments', 'TPD4E05U06DQAR')
 
 # --- the bus interface, from buscard.py
 LOGIC = {'U2': ('74LVC245A', 'SO20W', 'C6080', 'Nexperia', '74LVC245AD,118', '74xx:74HC245'),

@@ -206,8 +206,18 @@ Open:
   0.3/0.15 mm).
 - HDMI +5 V (pin 18) comes straight off +5V_MOD; consider a small
   polyfuse.
-- Routing: copy the reference board's RP2350B area, then HSTX pairs, then
-  the bus; freerouting for the rest.
+- Routing: **2026-12-04:** first full route committed (`make pcb-new` then
+  `make pcb-route`): RP2350B core copied from Raspberry Pi's reference
+  board (parts, tracks, vias, zones; its 0402 footprints), the rest by
+  Freerouting, GND stitching. DRC clean, 0 unrouted, but messy (492 vias,
+  ~8 m of track) and it bridged +5 V fingers across the tab. **User
+  (2026-12-04):** Freerouting is messy on anything non-trivial; a third-party
+  router is fine if free or nearly so. Candidate: Quilter (free for
+  non-commercial use; the user signs up; P1, J2, J6, the jumper row and the
+  copied RP2350B core must be locked). Alternatives: DeepPCB (KiCad plugin,
+  pay as you go), or a hand tidy in KiCad. Impedance placeholders: HDMI
+  0.2/0.2 mm (~100 Ω), USB 0.25/0.15 mm (~90 Ω) by IPC-2141; confirm with
+  JLCPCB's calculator.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

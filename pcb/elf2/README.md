@@ -69,15 +69,45 @@ errors, and that the netlist it extracts is exactly `card.py`'s.
 - **Program loader:** U5's spare open-drain inverters drive /EF3 and /EF1,
   through JP7 and JP8. Q (bus pin 18) comes in on U3's spare channel.
 
+## Routing
+
+```
+make pcb-new     # start the board over: card.py's parts, placement, the RP2350B core
+make pcb-route   # Freerouting, GND stitching, DRC (about 2 minutes)
+```
+
+`board.py` copies the RP2350B core from Raspberry Pi's reference board
+(fetched by make and checked against its SHA-256). That covers the
+regulator, crystal, decoupling, flash and USB parts, their tracks and vias,
+and the board's small copper zones. The tracks are locked, so the
+autorouter keeps them, and two details are added as locked tracks:
+
+- **the +1V1 ring** around U1's centre pad (the router can't see zones, and
+  routed through it);
+- **VREG_LX's joint** to L1, whose 0.3 mm zone neck doesn't fill under our
+  clearances.
+
+`route.py` routes everything else on a copy of the board without the outer
+GND pours, so every GND pad gets its own via to the In1 plane. Then it adds
+GND stitching vias on a 4 mm grid, and one into any pour island without a
+via.
+
+Rev A status, 2026-12-04: fully routed, DRC clean (0 unrouted). It's an
+autorouted first pass: 492 vias and about 8 m of track, with long diagonal
+runs. HSTX pairs are within 3 mm, and TMDS pairs within 19 mm (about
+120 ps, well inside DVI's 0.15-bit intra-pair skew budget of about
+600 ps). To review or redo before ordering:
+
+- the router joined the +5 V fingers 2-4 (front) and 1-3 (back) with a
+  track across the tab: move those joints onto the card body;
+- tidy the long diagonal runs, or reroute (Q-17: Quilter is an option);
+- impedance: HDMI pairs are 0.2/0.2 mm (about 100 Ω on JLC04161H-7628 by
+  IPC-2141; check with JLCPCB's calculator).
+
 ## Next
 
-1. **Check the placement** against the Elf II itself: the slot spacing
-   (component height next to the neighbouring card), and where the cables
-   leave.
-2. **Route.** Copy the RP2350B area from the reference board (crystal,
-   regulator, flash, decoupling), route the HSTX pairs as differential
-   pairs to J2, then the bus. Freerouting is in the dev container for the
-   rest. Before routing the pairs, get the 100 Ω (HDMI) and 90 Ω (USB)
-   track widths from JLCPCB's impedance calculator (Q-17).
+1. **Check the placement** against the Elf II itself.
+2. **A routing pass worth ordering:** tidy this one in KiCad, or try a
+   better router (Q-17).
 3. **Firmware:** a board file for the card (16 MB flash, PSRAM on GPIO 47),
    and the loader bridge on a second USB serial interface (Q-16).

@@ -10786,6 +10786,38 @@
 		)
 		(uuid "137987fd-fa51-6fc1-adc7-70859b9f1f99")
 	)
+	(label "TMDS_CKN"
+		(at 360.68 119.38 0)
+		(effects
+			(font (size 1.27 1.27))
+			(justify left bottom)
+		)
+		(uuid "60603da3-1105-fe79-c48b-5b57f1c5c790")
+	)
+	(label "TMDS_CKP"
+		(at 360.68 104.14 0)
+		(effects
+			(font (size 1.27 1.27))
+			(justify left bottom)
+		)
+		(uuid "e63eea2f-558f-ee7c-dcdf-30724b6f3cb9")
+	)
+	(label "TMDS_D0N"
+		(at 335.28 119.38 180)
+		(effects
+			(font (size 1.27 1.27))
+			(justify right bottom)
+		)
+		(uuid "439d3fe7-3499-ebb8-f1b4-68f8bd82148f")
+	)
+	(label "TMDS_D0P"
+		(at 335.28 104.14 180)
+		(effects
+			(font (size 1.27 1.27))
+			(justify right bottom)
+		)
+		(uuid "e4126c72-cd62-0c74-0899-2d55bcdc8d7d")
+	)
 	(label "TMDS_D2P"
 		(at 335.28 142.24 180)
 		(effects
@@ -10825,6 +10857,38 @@
 			(justify left bottom)
 		)
 		(uuid "7bef2451-e26e-008c-19f0-e63ca33dd439")
+	)
+	(label "TMDS_D1N"
+		(at 360.68 152.4 0)
+		(effects
+			(font (size 1.27 1.27))
+			(justify left bottom)
+		)
+		(uuid "24e108b9-0a3c-8aed-9c17-bbfa323f62e8")
+	)
+	(label "TMDS_D1P"
+		(at 360.68 137.16 0)
+		(effects
+			(font (size 1.27 1.27))
+			(justify left bottom)
+		)
+		(uuid "f4a9bf3f-323e-3a89-82ab-e24745c11aa8")
+	)
+	(label "TMDS_D2N"
+		(at 335.28 152.4 180)
+		(effects
+			(font (size 1.27 1.27))
+			(justify right bottom)
+		)
+		(uuid "3a25d22d-7bce-55c6-b206-f5f38cd9bb68")
+	)
+	(label "TMDS_D2P"
+		(at 335.28 137.16 180)
+		(effects
+			(font (size 1.27 1.27))
+			(justify right bottom)
+		)
+		(uuid "9fb8e007-e817-a29e-8151-89fd2da11490")
 	)
 	(label "HSTX_D0P"
 		(at 337.82 168.91 90)
@@ -12587,38 +12651,6 @@
 		(uuid "36297d9d-079c-d32f-eff5-3b3bd6cbba18")
 	)
 	(no_connect
-		(at 360.68 119.38)
-		(uuid "50cf540a-bba5-6956-e8f5-2997ee0f6b0d")
-	)
-	(no_connect
-		(at 360.68 104.14)
-		(uuid "7396c751-8abf-4e0a-dd93-bc97efeb8682")
-	)
-	(no_connect
-		(at 335.28 119.38)
-		(uuid "800893dd-b8dd-91cb-2442-f0730f5239fb")
-	)
-	(no_connect
-		(at 335.28 104.14)
-		(uuid "b7827b69-d83d-2404-4772-a482f25d3d09")
-	)
-	(no_connect
-		(at 360.68 152.4)
-		(uuid "0c55ac70-19fc-6513-8f40-af1f6d723c1b")
-	)
-	(no_connect
-		(at 360.68 137.16)
-		(uuid "0fd2e1e7-7e2c-ecb9-98ab-6d83b0e647a2")
-	)
-	(no_connect
-		(at 335.28 152.4)
-		(uuid "98561e94-e292-03db-8af7-37f13279760c")
-	)
-	(no_connect
-		(at 335.28 137.16)
-		(uuid "353f93d7-2124-46d9-b4eb-a71c38da6636")
-	)
-	(no_connect
 		(at 408.94 114.3)
 		(uuid "22239779-719f-9762-0879-e8ae2e4f50ed")
 	)
@@ -13482,7 +13514,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 139.7 137.16 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -13728,7 +13760,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:R_0402_1005Metric_RPi"
 			(at 139.7 198.12 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -13808,7 +13840,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 137.16 218.44 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -13888,7 +13920,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 139.7 238.76 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -14694,7 +14726,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:R_0402_1005Metric_RPi"
 			(at 213.36 60.96 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -14774,7 +14806,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi_wide"
 			(at 208.28 81.28 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -14854,7 +14886,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi_wide"
 			(at 208.28 101.6 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -14934,7 +14966,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 213.36 119.38 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15014,7 +15046,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 142.24 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15094,7 +15126,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 160.02 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15174,7 +15206,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 182.88 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15254,7 +15286,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 200.66 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15334,7 +15366,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 220.98 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15414,7 +15446,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 241.3 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15494,7 +15526,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 261.62 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15574,7 +15606,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 281.94 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15654,7 +15686,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 302.26 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15734,7 +15766,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 322.58 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15814,7 +15846,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 342.9 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -15894,7 +15926,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "cosmac_vdp:C_0402_1005Metric_RPi"
 			(at 208.28 363.22 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -17000,7 +17032,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "cosmac_vdp:R_0402_1005Metric_RPi"
 			(at 264.16 294.64 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -17021,14 +17053,14 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC" "C25190"
+		(property "LCSC" "C25100"
 			(at 264.16 294.64 0)
 			(effects
 				(font (size 1.27 1.27))
 				(hide yes)
 			)
 		)
-		(property "MPN" "0603WAF270JT5E"
+		(property "MPN" "0402WGF270JTCE"
 			(at 264.16 294.64 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -17080,7 +17112,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "cosmac_vdp:R_0402_1005Metric_RPi"
 			(at 264.16 314.96 0)
 			(effects
 				(font (size 1.27 1.27))
@@ -17101,14 +17133,14 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC" "C25190"
+		(property "LCSC" "C25100"
 			(at 264.16 314.96 0)
 			(effects
 				(font (size 1.27 1.27))
 				(hide yes)
 			)
 		)
-		(property "MPN" "0603WAF270JT5E"
+		(property "MPN" "0402WGF270JTCE"
 			(at 264.16 314.96 0)
 			(effects
 				(font (size 1.27 1.27))

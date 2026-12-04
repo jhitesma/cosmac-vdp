@@ -34,13 +34,19 @@ EMMA_COMMIT := 9bd1cdb1fd020081d6536a94d19351c94578acd0
 EMMA_SHA256 := 4b8e8bbbbdcd2fa8b19a66df057222d17ae6a777eba4af16ed3f37fc64e2a7e5
 EMMA := $(BUILD)/emma
 
+# Raspberry Pi's RP2350B minimal design R4-S1 (MIT): pcb/elf2/board.py copies
+# its RP2350B core layout. Fetched at build time.
+RP2350_REF_URL := https://pip.raspberrypi.com/documents/RP-010329-CA
+RP2350_REF_SHA256 := 586c6e0d55452cdda6354ffde964e9c3b11a9f91eb903f5b5f67e47788af3baa
+RP2350_REF := $(BUILD)/rp2350-ref/RPI-RP2350B-MINIMAL_R4-S1_public/RPI-RP2350B-MINIMAL_R4-S1.kicad_pcb
+
 # unscii 2.1 (github.com/viznut/unscii), public domain: the power-on fonts.
 UNSCII_COMMIT := 257b4dfeb50651510fe8b9cf4f151a148a4490e4
 UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f776c
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb
+.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb pcb-new pcb-route
 all: test fw
 
 test:
@@ -123,6 +129,21 @@ docs: test
 pcb:
 	$(PY) pcb/elf2/card.py --kicad $(BUILD)/elf2
 	$(PY) pcb/drc.py pcb/elf2/cosmac-vdp-elf2.kicad_pcb $(BUILD)/elf2/drc.json
+
+# Start the Elf II board over from card.py (overwrites the layout!)
+pcb-new: $(RP2350_REF)
+	RP2350_REF=$(RP2350_REF) $(PY) pcb/elf2/board.py --force
+
+# Autoroute the Elf II board with Freerouting, then GND stitching (saves in place)
+pcb-route:
+	$(PY) pcb/elf2/route.py 50
+	$(PY) pcb/drc.py pcb/elf2/cosmac-vdp-elf2.kicad_pcb $(BUILD)/elf2/drc.json
+
+$(RP2350_REF):
+	mkdir -p $(BUILD)/rp2350-ref
+	curl -sSfL -o $(BUILD)/rp2350-ref/ref.zip $(RP2350_REF_URL)
+	echo "$(RP2350_REF_SHA256)  $(BUILD)/rp2350-ref/ref.zip" | sha256sum -c --quiet
+	cd $(BUILD)/rp2350-ref && unzip -oq ref.zip
 
 flash: fw
 	picotool load -x $(BUILD)/fw/cosmac_vdp.uf2
