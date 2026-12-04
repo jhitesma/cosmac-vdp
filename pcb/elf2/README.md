@@ -124,6 +124,11 @@ J3, J4, SW1-SW3, D4, the jumpers, and the core copied from Raspberry Pi
 - **Keep:** every locked track, via and zone around U1. Don't route under
   U1, inside its ring of pins.
 
+For a JLCPCB quote or order, `make pcb-fab` writes `build/elf2-fab/`: the
+Gerber and drill zip, the BOM (bom-pcb.csv without the hand-fitted shunts)
+and the CPL. Set `FAB_PCB=path/to/board.kicad_pcb` for a board that isn't
+yet in the repo. It plots the zone fills as stored, so refill first.
+
 Bring the result back as the routed `.kicad_pcb`. `make pcb` then checks
 it: KiCad's netlist must still be card.py's, and DRC must be clean.
 

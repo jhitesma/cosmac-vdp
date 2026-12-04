@@ -46,7 +46,7 @@ UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f77
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb pcb-new pcb-route pcb-export pcb-export-unplaced
+.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb pcb-new pcb-route pcb-export pcb-export-unplaced pcb-fab
 all: test fw
 
 test:
@@ -141,6 +141,11 @@ pcb-route:
 
 # The Elf II project, unrouted, with fixed parts locked: an upload for an
 # outside router (Quilter, DeepPCB). Leaves the committed board alone.
+# JLCPCB files from a board (default the Elf II card): Gerbers, drill, BOM, CPL
+FAB_PCB ?= pcb/elf2/cosmac-vdp-elf2.kicad_pcb
+pcb-fab:
+	$(PY) pcb/fab.py $(FAB_PCB) bringup/bom-pcb.csv $(BUILD)/elf2-fab
+
 pcb-export: $(RP2350_REF)
 	rm -rf $(BUILD)/elf2-export && mkdir -p $(BUILD)/elf2-export
 	cp -r pcb/elf2/cosmac-vdp-elf2.kicad_pro pcb/elf2/cosmac-vdp-elf2.kicad_sch pcb/elf2/cosmac_vdp.kicad_sym \
