@@ -130,7 +130,8 @@ and the CPL, separately and all in one zip (`-jlcpcb.zip`).
 `build/elf2-fab-partial/` has the same board with a BOM and CPL for
 partial assembly: JLCPCB fits only what's hard by hand (U1, the crystal,
 L1, the 0402s, the USON ESD chips, HDMI and USB-C, all on the top) and the
-rest is soldered by hand. Set `FAB_PCB=path/to/board.kicad_pcb` for a board that isn't
+rest is soldered by hand. `build/elf2-fab-smd/` has every SMD part
+assembled and leaves the through-hole J1 and jumpers to fit by hand. Set `FAB_PCB=path/to/board.kicad_pcb` for a board that isn't
 yet in the repo. It plots the zone fills as stored, so refill first.
 
 Bring the result back as the routed `.kicad_pcb`. `make pcb` then checks
