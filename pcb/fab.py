@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fabrication files for JLCPCB: Gerbers + drill (zipped), BOM and CPL.
+"""Fabrication files for JLCPCB: Gerbers + drill (zipped), BOM and CPL, and
+all of them in one zip.
 
 Plots the zone fills stored in the board (it doesn't refill them), so the
 board should come straight from KiCad or the router with its zones filled.
@@ -47,6 +48,11 @@ def main(board, bom, out):
                 w.writerow([r['Ref'], r['PosX'] + 'mm', r['PosY'] + 'mm',
                             'Top' if r['Side'] == 'top' else 'Bottom', r['Rot']])
     os.remove(pos)
+    with zipfile.ZipFile(os.path.join(out, name + '-jlcpcb.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(os.listdir(g)):
+            z.write(os.path.join(g, f), f)
+        for f in (name + '-bom.csv', name + '-cpl.csv'):
+            z.write(os.path.join(out, f), f)
     if refs - placed:
         sys.exit('in the BOM but not on the board: ' + ', '.join(sorted(refs - placed)))
     sides = {}
