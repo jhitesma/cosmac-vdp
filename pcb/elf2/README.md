@@ -126,7 +126,11 @@ J3, J4, SW1-SW3, D4, the jumpers, and the core copied from Raspberry Pi
 
 For a JLCPCB quote or order, `make pcb-fab` writes `build/elf2-fab/`: the
 Gerber and drill zip, the BOM (bom-pcb.csv without the hand-fitted shunts)
-and the CPL, separately and all in one zip (`-jlcpcb.zip`). Set `FAB_PCB=path/to/board.kicad_pcb` for a board that isn't
+and the CPL, separately and all in one zip (`-jlcpcb.zip`).
+`build/elf2-fab-partial/` has the same board with a BOM and CPL for
+partial assembly: JLCPCB fits only what's hard by hand (U1, the crystal,
+L1, the 0402s, the USON ESD chips, HDMI and USB-C, all on the top) and the
+rest is soldered by hand. Set `FAB_PCB=path/to/board.kicad_pcb` for a board that isn't
 yet in the repo. It plots the zone fills as stored, so refill first.
 
 Bring the result back as the routed `.kicad_pcb`. `make pcb` then checks

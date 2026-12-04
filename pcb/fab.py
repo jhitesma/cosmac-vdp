@@ -7,13 +7,20 @@ board should come straight from KiCad or the router with its zones filled.
 The BOM is bringup/bom.py's bom-pcb.csv, less the lines JLCPCB can't place
 (no LCSC number or no designator: the hand-fitted shunts); the CPL lists the BOM's parts only.
 
-Run: python3 pcb/fab.py BOARD.kicad_pcb BOM.csv OUTDIR"""
+With --partial, JLCPCB places only PARTIAL (the parts that are hard to
+solder by hand) and the rest are left off the BOM and CPL, to be fitted by
+hand.
+
+Run: python3 pcb/fab.py BOARD.kicad_pcb BOM.csv OUTDIR [--partial]"""
 import csv, os, shutil, subprocess, sys, zipfile
 
+# Hard by hand: the QFN, 0402s, no-lead and fine-pitch parts, the crystal
+# (pads underneath), the 0.5 mm HDMI and USB-C connectors.
+PARTIAL = {'U1', 'L1', 'Y1', 'U8', 'U9', 'J2', 'J6'}
 LAYERS = 'F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts'
 
 
-def main(board, bom, out):
+def main(board, bom, out, partial=False):
     name = os.path.splitext(os.path.basename(board))[0]
     g = os.path.join(out, 'gerbers')
     shutil.rmtree(out, ignore_errors=True)
@@ -30,6 +37,14 @@ def main(board, bom, out):
             z.write(os.path.join(g, f), f)
 
     rows = [r for r in csv.DictReader(open(bom)) if r['LCSC Part #'].strip() and r['Designator'].strip()]
+    if partial:
+        keep = []
+        for r in rows:
+            ds = [d.strip() for d in r['Designator'].split(',')
+                  if d.strip() in PARTIAL or '0402' in r['Footprint']]
+            if ds:
+                keep.append(dict(r, Designator=','.join(ds), Quantity=str(len(ds))))
+        rows = keep
     refs = {d.strip() for r in rows for d in r['Designator'].split(',') if d.strip()}
     with open(os.path.join(out, name + '-bom.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
@@ -65,4 +80,4 @@ def main(board, bom, out):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:4], partial='--partial' in sys.argv)

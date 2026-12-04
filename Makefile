@@ -145,6 +145,7 @@ pcb-route:
 FAB_PCB ?= pcb/elf2/cosmac-vdp-elf2.kicad_pcb
 pcb-fab:
 	$(PY) pcb/fab.py $(FAB_PCB) bringup/bom-pcb.csv $(BUILD)/elf2-fab
+	$(PY) pcb/fab.py $(FAB_PCB) bringup/bom-pcb.csv $(BUILD)/elf2-fab-partial --partial
 
 pcb-export: $(RP2350_REF)
 	rm -rf $(BUILD)/elf2-export && mkdir -p $(BUILD)/elf2-export
