@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""COSMAC VDP bills of materials, generated from the two netlists.
+
+Two BOMs:
+
+- bom-tht.csv: the through-hole perfboard build (stage 1 video, wiring.py,
+  plus the stage 2 bus card, buscard.py), with the Core2350B module in
+  sockets. Upload it to DigiKey's BOM Manager or Mouser's BOM Tool: both
+  match on "Manufacturer Part Number" and take "Quantity". Lines marked
+  commodity can come from Tayda instead (its "Tayda search" column; Tayda
+  sells by its own SKUs and blocks automated lookups, so none are listed).
+- bom-pcb.csv: the assembled AVI Elf II card (pcb/elf2/card.py), in
+  JLCPCB's columns (Comment, Designator, Footprint, LCSC Part #) plus the
+  MPN for PCBWay. Parts fitted by hand (P1 is the edge fingers; J3, J4
+  optional headers; the jumper shunts) are left to the last line or out.
+
+Part numbers were checked live on 2026-12-04 (DigiKey product pages; the
+JLCPCB parts library and LCSC). Stock moves: re-check before ordering.
+
+Checks (exit 1 on failure): every part in both netlists is on the THT BOM
+exactly once (or listed in NOT_ORDERED), and every buscard.py part is on the
+Elf II card or listed in PCB_REPLACED.
+
+Run: python3 bringup/bom.py [outdir] [--boards N]
+  outdir defaults to bringup/; --boards scales the THT order quantities."""
+import collections, csv, importlib.util, io, os, re, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, name + '.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def expand(refs):
+    """'R11-R18 C1' -> ['R11', ..., 'R18', 'C1']"""
+    out = []
+    for tok in refs.split():
+        m = re.fullmatch(r'([A-Z]+)(\d+)-[A-Z]*(\d+)', tok)
+        if m:
+            out += ['%s%d' % (m.group(1), i) for i in range(int(m.group(2)), int(m.group(3)) + 1)]
+        else:
+            out.append(tok)
+    return out
+
+
+# ---------------------------------------------------------------- THT build
+# (refs, qty per board, spares per order, manufacturer, MPN, DigiKey PN,
+#  description, Tayda search text or '' if not a commodity part)
+# qty is per board; refs that aren't netlist parts (sockets, harness) are in
+# parentheses and not counted against the netlists.
+THT = [
+    ('U2 U3', 2, 1, 'Texas Instruments', 'SN74LVC245AN', '296-8503-5-ND',
+     '74LVC245A octal transceiver, DIP-20 (data and control in, 5 V tolerant, Ioff)', ''),
+    ('U4', 1, 1, 'Texas Instruments', 'SN74AHCT245N', '296-1476-5-ND',
+     '74AHCT245 octal transceiver, DIP-20 (data out at 5 V)', ''),
+    ('U5', 1, 1, 'Texas Instruments', 'SN74LVC06AD', '296-1696-5-ND',
+     '74LVC06A hex inverter, open drain, SOIC-14 (no DIP exists): solder to the adapter', ''),
+    ('(U5 adapter)', 1, 1, 'Chip Quik', 'PA0003C', '315-PA0003C-ND',
+     'SOIC-14 to DIP-14 adapter for U5 (pins from the 1x40 header)', ''),
+    ('U6', 1, 0, 'Texas Instruments', 'SN74HC27N', '296-12896-5-ND',
+     '74HC27 triple 3-input NOR, DIP-14 (74HCT27 also works)', '74HC27 or 74HCT27 DIP-14'),
+    ('D1 D2', 2, 3, 'onsemi', '1N5817G', '1N5817GOS-ND',
+     '1N5817 Schottky 1 A 20 V, DO-41', '1N5817 Schottky DO-41'),
+    ('D3', 1, 4, 'Vishay', '1N4148-TAP', '1N4148-TAPCT-ND',
+     '1N4148 signal diode, DO-35', '1N4148 DO-35'),
+    ('R1-R8', 8, 2, 'Yageo', 'MFR-25FBF52-270R', 'MFR-25FBF52-270R-ND',
+     '270 Ω 1% 1/4 W metal film (HSTX to HDMI)', '270R 1/4W metal film 1%'),
+    ('R11-R18', 8, 2, 'Yageo', 'MFR-25FBF52-220R', 'MFR-25FBF52-220R-ND',
+     '220 Ω 1% 1/4 W metal film (U4 to the bus)', '220R 1/4W metal film 1%'),
+    ('R19', 1, 4, 'Yageo', 'MFR-25FBF52-2K2', 'MFR-25FBF52-2K2-ND',
+     '2.2 kΩ 1% 1/4 W metal film (U4 /OE pull-up)', '2.2K 1/4W metal film 1%'),
+    ('R20 R21 R22', 3, 2, 'Yageo', 'MFR-25FBF52-10K', '10.0KXBK-ND',
+     '10 kΩ 1% 1/4 W metal film (pull-ups)', '10K 1/4W metal film 1%'),
+    ('C1-C6', 6, 4, 'TDK', 'FG18X7R1H104KNT06', '445-173265-1-ND',
+     '100 nF 50 V X7R ceramic, radial, 2.5 mm', '100nF 50V ceramic radial'),
+    ('C7', 1, 1, 'KEMET', 'ESK106M025AC3AA', '399-ESK106M025AC3AA-ND',
+     '10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch', '10uF 25V electrolytic radial'),
+    ('(sockets U2 U3 U4)', 3, 0, 'Mill-Max', '110-43-320-41-001000', 'ED90036-ND',
+     'DIP-20 socket 0.3 in, machined', '20 pin machine tooled IC socket'),
+    ('(sockets U5 U6)', 2, 0, 'Mill-Max', '110-43-314-41-001000', 'ED90033-ND',
+     'DIP-14 socket 0.3 in, machined (U5 adapter plugs in)', '14 pin machine tooled IC socket'),
+    ('(socket U1)', 4, 0, 'Sullins', 'PPPC082LFBN-RC', 'S7111-ND',
+     '2x8 female header 2.54 mm: the Core2350B\'s four 2x8 headers', '2x8 female header 2.54mm'),
+    ('SW3', 1, 0, 'CTS', '206-3ST', 'CT2063ST-ND',
+     '3-position DIP switch, through-hole', '3 position DIP switch'),
+    ('SW1 SW2 SW4', 3, 1, 'Omron', 'B3F-1000', 'SW400-ND',
+     '6x6 mm tactile switch (BOOTSEL, RESET, loader GO)', '6x6mm tactile switch through-hole'),
+    ('JP1-JP6 J5 J7', 1, 1, 'Sullins', 'PRPC040SAAN-RC', 'S1011EC-40-ND',
+     '1x40 break-away male header 2.54 mm (jumpers, J5, J7, U5 adapter pins)', '1x40 male header 2.54mm'),
+    ('(shunts JP1-JP6)', 6, 4, 'Sullins', 'QPC02SXGN-RC', 'S9337-ND',
+     'Jumper shunt 2.54 mm', 'jumper cap 2.54mm'),
+    ('J1', 1, 0, 'Würth Elektronik', '61202021621', '732-2096-ND',
+     '2x10 shrouded box header 2.54 mm, vertical (SPEC J1)', '2x10 box header IDC 2.54mm'),
+    ('J6', 1, 0, 'Adafruit', '4090', '1528-2873-ND',
+     'USB-C breakout, 5.1 kΩ CC pull-downs fitted', ''),
+    ('J2', 1, 0, 'Saiko Systems', 'BRK-HDMI-A', '3457-BRK-HDMI-A-ND',
+     'HDMI type A receptacle breakout (check its pinout against wiring.svg)', ''),
+    ('U7', 1, 0, 'Arduino', 'A000005', '1050-1001-ND',
+     'Arduino Nano (ATmega328P, 5 V): cosmac-loader. Skip if you have one; any 5 V Nano clone works', ''),
+    ('(socket U7)', 2, 0, 'Sullins', 'PPTC201LFBN-RC', 'S7018-ND',
+     '1x20 female header 2.54 mm, cut to 1x15 for the Nano', '1x15 female header 2.54mm'),
+    ('R23 R24', 2, 8, 'Yageo', 'MFR-25FBF52-1K', '1.00KXBK-ND',
+     '1 kΩ 1% 1/4 W metal film (loader lines to /EF3, /EF1)', '1K 1/4W metal film 1%'),
+    ('(perfboard)', 1, 0, 'Twin Industries', '8000-410', '438-1039-ND',
+     'Perfboard 254 x 102 mm, plated holes, a pad per hole', 'perfboard 2.54mm plated through hole'),
+    ('DM', 3, 0, 'Sullins', 'PRPC008DAAN-RC', '35-PRPC008DAAN-RC-ND',
+     'Harness: 2x8 male header 2.54 mm for Elf II DM2-DM4', '2x8 male header 2.54mm'),
+    ('(harness wires)', 1, 0, 'Adafruit', '266', '1528-1379-ND',
+     'Harness: 40 female-female jumper wires, 150 mm (J1 to DM2-DM4)', 'female-female dupont jumper wires'),
+]
+
+# Netlist parts that aren't bought: the module is on order separately; J3/J4
+# are tools you plug in; ELF is the PCB's edge connector.
+NOT_ORDERED = {
+    'U1': 'Waveshare Core2350B1, ordered from Waveshare (not stocked at DigiKey or Mouser)',
+    'J3': 'debug probe (optional): Raspberry Pi Debug Probe, or a Pico running debugprobe',
+    'J4': '3.3 V USB-serial adapter (optional)',
+    'ELF': 'Elf II slot: the PCB\'s edge fingers, not part of the perfboard build',
+}
+
+# ---------------------------------------------------------------- SMD PCB
+# The assembled card is pcb/elf2/card.py: its parts carry their footprints,
+# LCSC numbers and MPNs, so bom-pcb.csv is generated from it. Bus card parts
+# that the card replaces:
+PCB_REPLACED = {
+    'U1': 'the RP2350B on the card',
+    'U7': 'the RP2350 is the loader (SPEC 3.4): U5 drives /EF3 and /EF1, Q comes in on U3',
+    'R23': 'see U7', 'R24': 'see U7', 'SW4': 'see U7', 'J7': 'EF1, EF3 and Q are edge fingers',
+    'J5': 'X23 is an edge finger',
+    'DM': 'the card plugs into a slot',
+    'ELF': 'the edge fingers, P1',
+}
+
+
+def load_card():
+    spec = importlib.util.spec_from_file_location('card', os.path.join(HERE, '..', 'pcb', 'elf2', 'card.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+THT_HEAD = ['Quantity', 'Manufacturer Part Number', 'Manufacturer', 'DigiKey Part Number',
+            'Customer Reference', 'Description', 'Per board', 'Tayda search']
+PCB_HEAD = ['Comment', 'Designator', 'Footprint', 'LCSC Part #', 'Manufacturer', 'MPN', 'Quantity']
+
+
+def check(W, B):
+    errors = []
+    parts = set(B.PARTS) | set(W.PARTS)
+    seen = {}
+    for refs, *_ in THT:
+        if refs.startswith('('):
+            continue
+        for r in expand(refs):
+            if r in seen:
+                errors.append('THT BOM lists %s twice' % r)
+            seen[r] = True
+    for r in sorted(parts):
+        if r not in seen and r not in NOT_ORDERED:
+            errors.append('netlist part %s is not on the THT BOM' % r)
+    for r in seen:
+        if r not in parts:
+            errors.append('THT BOM part %s is in neither netlist' % r)
+    card = load_card()
+    for r in sorted(B.PARTS):
+        if r not in card.PARTS and r not in PCB_REPLACED:
+            errors.append('bus card part %s is not on the Elf II card' % r)
+    return errors
+
+
+def rows_tht(boards):
+    for refs, qty, spare, mfr, mpn, dk, desc, tayda in THT:
+        cref = refs.strip('()')
+        yield [qty * boards + spare, mpn, mfr, dk, cref, desc, qty, tayda]
+
+
+def rows_pcb():
+    """JLCPCB's columns, one line per part kind, hand-fitted parts left out."""
+    card = load_card()
+    groups = collections.OrderedDict()
+    for ref, p in card.PARTS.items():
+        if p['fitted']:
+            groups.setdefault((p['value'], p['fp'], p['lcsc'], p['mfr'], p['mpn']), []).append(ref)
+    key = lambda r: (re.match(r'[A-Z]+', r).group(), int(re.search(r'\d+', r).group()))
+    for (value, fp, lcsc, mfr, mpn), refs in sorted(groups.items(), key=lambda g: key(min(g[1], key=key))):
+        refs.sort(key=key)
+        yield [value, ','.join(refs), fp.split(':')[1], lcsc, mfr, mpn, len(refs)]
+    lcsc, mfr, mpn, n = card.SHUNTS
+    yield ['jumper shunt (not placed: fit by hand)', '', '2.54 mm', lcsc, mfr, mpn, n]
+
+
+def write(path, head, rows):
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator='\n')
+    w.writerow(head)
+    w.writerows(rows)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(buf.getvalue())
+
+
+if __name__ == '__main__':
+    args = sys.argv[1:]
+    boards = 1
+    if '--boards' in args:
+        i = args.index('--boards')
+        boards = int(args[i + 1])
+        del args[i:i + 2]
+    outdir = args[0] if args else HERE
+    errors = check(load('wiring'), load('buscard'))
+    for e in errors:
+        print('FAIL', e)
+    os.makedirs(outdir, exist_ok=True)
+    write(os.path.join(outdir, 'bom-tht.csv'), THT_HEAD, rows_tht(boards))
+    write(os.path.join(outdir, 'bom-pcb.csv'), PCB_HEAD, rows_pcb())
+    if not errors:
+        print('ok   BOMs cover both netlists and the Elf II card: %d THT lines' % len(THT))
+    sys.exit(1 if errors else 0)

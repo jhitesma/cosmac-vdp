@@ -97,6 +97,19 @@ for i, net in enumerate(['+3V3'] * 3 + ['+5V_BUS'] * 3):
          [('1', '1', net), ('2', '2', 'GND')])
 part('C7', '10 µF bulk, +5V_BUS', [('1', '+', '+5V_BUS'), ('2', '-', 'GND')])
 
+# cosmac-loader (github.com/jhitesma/cosmac-loader) on a socketed Arduino Nano,
+# powered from its own USB only. /FLAG owns EF2 (the demos test it with B2),
+# so the loader uses EF3 (clock) and EF1 (data: free while the 1861 is out):
+# cosmac-load --clock-ef 3 --data-ef 1. Q feeds D4 so the tool reads the result.
+part('U7', 'Arduino Nano (5 V), cosmac-loader bridge; USB powered only',
+     [('5', 'D2', 'LDR_CLK'), ('6', 'D3', 'LDR_DAT'), ('7', 'D4', 'Q'), ('8', 'D5', 'LDR_GO'),
+      ('4', 'GND', 'GND')])
+part('R23', '1 kΩ: loader clock to /EF3', [('1', '1', 'LDR_CLK'), ('2', '2', '/EF3')])
+part('R24', '1 kΩ: loader data to /EF1', [('1', '1', 'LDR_DAT'), ('2', '2', '/EF1')])
+part('SW4', 'Pushbutton: loader GO (sends a built-in payload)', [('1', '1', 'LDR_GO'), ('2', '2', 'GND')])
+part('J7', 'Loader header, 1 × 4: to the Elf II harness', [('1', '1', '/EF3'), ('2', '2', '/EF1'),
+     ('3', '3', 'Q'), ('4', '4', 'GND')])
+
 J1 = {1: 'GND', 2: '+5V_BUS', 3: 'D0', 4: 'D1', 5: 'D2', 6: 'D3', 7: 'D4', 8: 'D5', 9: 'D6',
       10: 'D7', 11: 'N0', 12: 'N1', 13: 'N2', 14: 'MRD', 15: 'TPB', 16: '/CLEAR', 17: '/INT',
       18: '/FLAG', 19: 'GND'}
@@ -123,8 +136,9 @@ DM = {'DM2-2': ('+5V_BUS', '+5V'), 'DM2-4': ('+5V_BUS', '+5V'),
       'DM2-15': ('D0', 'D0'), 'DM2-13': ('D1', 'D1'), 'DM2-11': ('D2', 'D2'), 'DM2-9': ('D3', 'D3'),
       'DM2-7': ('D4', 'D4'), 'DM2-5': ('D5', 'D5'), 'DM2-3': ('D6', 'D6'), 'DM2-1': ('D7', 'D7'),
       'DM3-1': ('N0', 'N0'), 'DM3-3': ('N1', 'N1'), 'DM3-5': ('N2', 'N2'), 'DM3-6': ('/FLAG', 'EF2'),
-      'DM4-8': ('MRD', 'MRD'), 'DM4-4': ('TPB', 'TPB'), 'DM4-10': ('/CLEAR', 'RUN')}
-part('DM', 'Bring-up harness: Elf II headers DM2-DM4 (no INT, no X23)',
+      'DM4-8': ('MRD', 'MRD'), 'DM4-4': ('TPB', 'TPB'), 'DM4-10': ('/CLEAR', 'RUN'),
+      'DM3-4': ('/EF3', 'EF3'), 'DM3-8': ('/EF1', 'EF1'), 'DM2-16': ('Q', 'Q')}
+part('DM', 'Harness to Elf II DM2-DM4 (no INT or X23; loader on EF1, EF3, Q)',
      [(p, sig, net) for p, (net, sig) in DM.items()])
 
 # AVI ELF II main board, headers DM2-DM4 (AVIELF2v1-Sch.pdf), every pin.
@@ -199,7 +213,7 @@ def svg(path):
              ['U2', 'U3', 'U4'] + ['R%d' % i for i in range(11, 19)],
              ['U5', 'R19', 'JP1', 'JP2', 'R20', 'JP3', 'R21', 'JP4', 'JP5', 'R22',
               'U6', 'D3', 'JP6', 'SW3'] + ['C%d' % i for i in range(1, 8)],
-             ['J1', 'J5', 'DM', 'ELF']]
+             ['J1', 'J5', 'U7', 'R23', 'R24', 'SW4', 'J7', 'DM', 'ELF']]
     xs = [40, 450, 860, 1270]
     W, bottom = 1680, 0
     for x, refs in zip(xs, order):
@@ -242,6 +256,7 @@ def svg(path):
         'Elf II settings: 1861 removed; /FLAG to EF2 (bus pin 70); JP3/JP4 off (the Elf II has 22 kΩ pull-ups); JP6 on only with no other card in the system.',
         'Main-board J4 stays on N2 while the card is on ports 2/3 (SW3 = 2). For ports 6/7 (SW3 = 6), move it to X23 and fit JP6.',
         'Bring-up uses the DM harness (ports 2/3, /INT not connected). The ELF slot pins are for the PCB, or a pogo-pin fixture pressed onto an empty slot.',
+        'cosmac-loader: Nano D2/D3 through 1 kΩ to /EF3 (clock) and /EF1 (data), Q to D4; run cosmac-load with --clock-ef 3 --data-ef 1. The Nano is USB powered only.',
     ]
     for i, n in enumerate(notes):
         out.append('<text x="20" y="%d" class="s">%s</text>' % (bottom + 20 + 18 * i, html.escape(n)))

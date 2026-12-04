@@ -6,7 +6,8 @@
 #                (after a deliberate change to the spec and model)
 #   make fw      RP2350 firmware -> build/fw/cosmac_vdp.uf2 (needs the ARM
 #                toolchain and PICO_SDK_PATH; both are in the dev container)
-#   make docs    regenerate bringup/wiring.svg and bringup/testpattern.png
+#   make docs    regenerate bringup/wiring.svg, buscard.svg, checklist.html,
+#                the BOMs (bom-tht.csv, bom-pcb.csv) and testpattern.png
 #   make all     test + fw
 #   make tools   print toolchain versions
 #   make flash   load build/fw/cosmac_vdp.uf2 with picotool (board in BOOTSEL
@@ -15,6 +16,8 @@
 #                (Elf II, 32K), build/out2-pe.hex and build/out2-pe-copper.hex
 #                (PE Elf, 256 bytes)
 #   make site    build the browser emulator into dist/ (make serve: on port 8000)
+#   make pcb     regenerate the AVI Elf II card's schematic from pcb/elf2/card.py,
+#                then KiCad ERC, netlist check and DRC (dev container)
 #   make fonts   regenerate model/fonts.js from unscii (network)
 #   make emma    check model/cpu1802.js against Emma 02's CPU, fetched at a
 #                pinned commit (network on first run; CI runs this)
@@ -37,7 +40,7 @@ UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f77
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo
+.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb
 all: test fw
 
 test:
@@ -57,6 +60,12 @@ test:
 	@cmp -s $(BUILD)/checklist.html bringup/checklist.html \
 	  && echo "ok   bringup/checklist.html is up to date" \
 	  || { echo "FAIL bringup/checklist.html is stale: run make docs"; exit 1; }
+	$(PY) bringup/bom.py $(BUILD)/bom
+	@for f in bom-tht.csv bom-pcb.csv; do cmp -s $(BUILD)/bom/$$f bringup/$$f \
+	  && echo "ok   bringup/$$f is up to date" \
+	  || { echo "FAIL bringup/$$f is stale: run make docs"; exit 1; }; done
+	@if [ -d /usr/share/kicad/symbols ]; then $(PY) pcb/elf2/card.py --check; \
+	  else echo "skip pcb/elf2: KiCad's libraries aren't installed (the dev container has them)"; fi
 	$(NODE) --test --test-reporter=dot model/test/
 	$(NODE) conformance/run.mjs $(BUILD)/conformance
 	$(PY) tools/mksite.py $(BUILD)/site
@@ -108,7 +117,12 @@ docs: test
 	cp $(BUILD)/wiring.svg bringup/wiring.svg
 	cp $(BUILD)/buscard.svg bringup/buscard.svg
 	cp $(BUILD)/checklist.html bringup/checklist.html
+	cp $(BUILD)/bom/bom-tht.csv $(BUILD)/bom/bom-pcb.csv bringup/
 	$(PY) -c "from PIL import Image; Image.open('$(BUILD)/testpattern.ppm').save('bringup/testpattern.png')"
+
+pcb:
+	$(PY) pcb/elf2/card.py --kicad $(BUILD)/elf2
+	$(PY) pcb/drc.py pcb/elf2/cosmac-vdp-elf2.kicad_pcb $(BUILD)/elf2/drc.json
 
 flash: fw
 	picotool load -x $(BUILD)/fw/cosmac_vdp.uf2
