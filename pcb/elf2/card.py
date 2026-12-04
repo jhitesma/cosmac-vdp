@@ -319,7 +319,31 @@ def deep(x):
     return [deep(e) for e in x] if isinstance(x, list) else x
 
 
+def single_style(s):
+    """Copy each unit's 'all body styles' section (Name_u_0) into every body
+    style it has (Name_u_1, and Name_u_2 for a De Morgan symbol). KiCad reads
+    them as one; some tools (Quilter) read only the numbered styles and so
+    miss pins: the RP2350B keeps its 27 power and system pins in RP2350B_1_0."""
+    subs = findall(s, 'symbol')
+    styles = sorted({int(re.search(r'_(\d+)$', u[1]).group(1)) for u in subs} - {0}) or [1]
+    for u in subs:
+        m = re.search(r'^(.*)_(\d+)_0$', u[1])
+        if not m or m.group(2) == '0':
+            continue
+        items = [e for e in u[2:] if isinstance(e, list)]
+        s.remove(u)
+        for st in styles:
+            name = '%s_%s_%d' % (m.group(1), m.group(2), st)
+            target = next((x for x in findall(s, 'symbol') if x[1] == name), None)
+            if target is None:
+                s.append(['symbol', Str(name)] + deep(items))
+            else:
+                target.extend(deep(items))
+    return s
+
+
 def unhide_pins(s):
+    single_style(s)
     for u in findall(s, 'symbol'):
         for p in findall(u, 'pin'):
             if p[1] != 'no_connect':
