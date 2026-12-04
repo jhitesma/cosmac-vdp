@@ -8,27 +8,31 @@ Before we do anything else, read these files in order:
 
 Then summarize:
 
-- Where we left off (last commit: e1c9055 on main; make test: pass; CI test
-  and the Pages deploy green). Last session (2026-12-03) built the OUT 2
-  demos in web/examples/ (first in the emulator's menu; `make demo` writes
-  Intel HEX for cosmac-loader): out2.asm for a 32K Elf II, with the Pixie
-  spaceship from the PE Elf's Table II turning into a 16-colour version,
-  plasma + greetings scroller (dedicated to Ed Keefe; AVI ELF II team, Bob
-  Armstrong, the Weisbeckers, Lee Hart), copper bars over a 3-D floor, 64
-  vector balls computed live (hex display: CPU 99%), and a smooth title
-  zoom; plus two PE Elf intros under 143 bytes (out2-pe.asm XOR texture,
-  out2-pe-copper.asm copper bars). tools/demotables.py generates out2.asm's
-  data; model/test/demos.test.js checks the demos. OUT 2 is the firmware's
-  final torture test (Q-11 note); Q-12 records that its floor writes the
-  palette mid-frame, beyond what the spec promises.
-- Carry-over: GitHub issues #1 (CLKOUT register) and #2 (bus timing up to
-  12 MHz), raised for LIFE-4 in cosmac-color-life (life-4-vdp branch). Our
-  review is posted as comments on both; waiting for the other agent's
-  replies before drafting SPEC v0.3 (Q-13, Q-14). Still open from before:
-  Q-04 clock plan, the RP2350 firmware for SPEC v0.2 (PIO bus capture,
-  PSRAM VRAM, HSTX rendering, blitter), Q-11, Q-02 (board on order), Q-03.
-- First thing to discuss: the replies on #1 and #2 (check them with
-  `gh issue view 1 --comments` and `gh issue view 2 --comments`), and then
-  whether to draft SPEC v0.3 or start the firmware architecture (Q-04).
+- Where we left off (last commit: 196a2e5 on main, plus a session-wrap
+  commit; make test: pass; make fw: builds). Last session (2026-12-03/04)
+  worked out connecting the card to the user's AVI Elf II from its
+  schematics (github.com/awasson/AVI-ELF-II): SPEC §3.3 "AVI Elf II" has
+  the 86-pin bus pinout, port decoding of the main board, Hyperboard rev 1,
+  ELF II SD Card, STG ELF 2K Disk and VIP Keyboard, and the decision
+  (Q-03): P = 6 with main-board J4 on X23 serves the bare board and each
+  card; the 1861 comes out when the VDP is in use. Then designed bring-up
+  stage 2, the bus interface on perfboard: firmware/src/pins.h (GPIO map),
+  bringup/buscard.py (netlist, checked against pins.h and the AVI
+  schematic), bringup/BUSCARD.md, and bringup/checklist.html (every wire of
+  the whole perfboard to tick off, published as the claude.ai artifact "VDP
+  bus card wiring"). Bring-up taps the bus at the main board's DM2-DM4
+  headers (the user won't solder into the empty slots; keys are soldered
+  down, so no VIP Keyboard anyway): ports 2/3, no INT, no X23.
+- Carry-over: Q-15's unconfirmed items (module VBUS input after a Schottky,
+  74LVC06A/74AHCT245 power-off behaviour from the TI data sheets, current
+  draw, how to reach DM2-DM4 among the keys); the bus-monitor firmware
+  (BUSCARD.md step 3) is not written; the Core2350B1 is still on order
+  (Q-02). Still open from before: GitHub #1 (CLKOUT) and #2 (bus timing) for
+  SPEC v0.3 (Q-13, Q-14), Q-04 clock plan, Q-11, and the RP2350 firmware
+  for SPEC v0.2. No rev-x tag exists: the bus card is an unbuilt design.
+- First thing to discuss: what to do next while the board is on order:
+  the TI data-sheet checks for Q-15, the bus-monitor PIO firmware against
+  pins.h, or the replies on #1 and #2 (`gh issue view 1 --comments`,
+  `gh issue view 2 --comments`) and SPEC v0.3.
 
 Don't propose code yet. After your summary, ask me how to proceed.

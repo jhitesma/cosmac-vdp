@@ -120,6 +120,11 @@ Still to confirm:
   keys are soldered to the main board (so no VIP Keyboard); DM headers not
   fitted and possibly hard to reach, but the user prefers them.
 - Firmware: the bus-monitor step (BUSCARD.md step 3) does not exist yet.
+**2026-12-03:** the build checklist (`bringup/checklist.html`, generated from
+both netlists, 237 items) is published as the private claude.ai artifact "VDP
+bus card wiring" (https://claude.ai/artifact/W8mcsPSuWdSNKV5RE4txAn); ticks
+are kept in its db, so republish it after any netlist change. Part references
+are now unique across both stages (stage 1 USB is J6; bus card R11-R22, SW3).
 **Action:** build on perfboard after stage 1 works; record results here.
 
 ### Q-04 · Clock plan for the full firmware
