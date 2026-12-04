@@ -393,6 +393,23 @@ def transplant(board):
           % (len(REF_PARTS), len(copied), zones, removed))
 
 
+def unplace(board):
+    """Park every unlocked part outside the board, in rows below it (KiCad's
+    'not yet placed'), for a placer to arrange. Locked parts stay."""
+    x, y, row = 0.0, H + card.TAB_D + 10, 0.0
+    for fp in sorted(board.GetFootprints(), key=lambda f: f.GetReference()):
+        if fp.IsLocked():
+            continue
+        bb = fp.GetBoundingBox(False)
+        w, h = pcbnew.ToMM(bb.GetWidth()), pcbnew.ToMM(bb.GetHeight())
+        if x + w > W:
+            x, y, row = 0.0, y + row + 3, 0.0
+        fp.SetPosition(pt(x + w / 2, y + h / 2))
+        x += w + 3
+        row = max(row, h)
+    print('unplaced: %d parts parked below the board' % sum(1 for f in board.GetFootprints() if not f.IsLocked()))
+
+
 def main():
     if os.path.exists(OUT) and '--force' not in sys.argv:
         sys.exit('%s exists: it is the layout now; use --force to start over' % OUT)
@@ -481,6 +498,8 @@ def main():
     tab_keepout(board)
     edge_keepout(board)
     transplant(board)
+    if '--unplace' in sys.argv:
+        unplace(board)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     board.Save(OUT)
     print('wrote %s: %d footprints, %d nets' % (os.path.relpath(OUT), len(card.PARTS), len(nets)))

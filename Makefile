@@ -46,7 +46,7 @@ UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f77
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb pcb-new pcb-route pcb-export
+.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb pcb-new pcb-route pcb-export pcb-export-unplaced
 all: test fw
 
 test:
@@ -148,6 +148,12 @@ pcb-export: $(RP2350_REF)
 	RP2350_REF=$(RP2350_REF) $(PY) pcb/elf2/board.py --force --out $(BUILD)/elf2-export/cosmac-vdp-elf2.kicad_pcb
 	cd $(BUILD) && rm -f cosmac-vdp-elf2-unrouted.zip && zip -qr cosmac-vdp-elf2-unrouted.zip elf2-export
 	@echo "upload $(BUILD)/cosmac-vdp-elf2-unrouted.zip"
+
+# The same, with every unlocked part parked off the board for the router to place
+pcb-export-unplaced: $(RP2350_REF)
+	rm -rf $(BUILD)/elf2-export-unplaced && mkdir -p $(BUILD)/elf2-export-unplaced
+	cp pcb/elf2/cosmac-vdp-elf2.kicad_pro pcb/elf2/cosmac-vdp-elf2.kicad_sch $(BUILD)/elf2-export-unplaced/
+	RP2350_REF=$(RP2350_REF) $(PY) pcb/elf2/board.py --force --unplace --out $(BUILD)/elf2-export-unplaced/cosmac-vdp-elf2.kicad_pcb
 
 $(RP2350_REF):
 	mkdir -p $(BUILD)/rp2350-ref
