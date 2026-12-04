@@ -1,0 +1,83 @@
+# COSMAC VDP card for the AVI Elf II
+
+An assembled SMD card for the Elf II's 86-pin bus: the circuit of
+`bringup/buscard.py`, with an RP2350B on the board in place of the
+Core2350B module, HDMI and USB-C, and the program loader of SPEC §3.4.
+It's rev A and still a draft: placed, not routed.
+
+| File | What it is | Edit it? |
+|---|---|---|
+| `card.py` | The netlist: every part, pin and net, with LCSC numbers. Writes the schematic and checks it | **Yes**, for any circuit change |
+| `cosmac-vdp-elf2.kicad_sch` | Generated schematic: each pin carries a net label | No: regenerate it (`make pcb`) |
+| `board.py` | Makes the starting board: outline, footprints, nets, placement, planes | Only to start over |
+| `cosmac-vdp-elf2.kicad_pcb` | The layout | Yes, in KiCad. After a circuit change: *Tools → Update PCB from Schematic* |
+| `cosmac_vdp.pretty/`, `cosmac_vdp.kicad_sym` | Project footprints and the Elf II bus symbol | Generated ones (`ELF2_Bus_Edge_86`, the symbol) are overwritten by `card.py` |
+
+```
+make pcb      # regenerate the schematic, KiCad ERC, netlist check, DRC
+make test     # includes card.py --check (skipped without KiCad's libraries)
+```
+
+`card.py` checks:
+
+- every net has two or more pins;
+- the RP2350B's GPIO match `firmware/src/pins.h`, so one firmware runs on
+  the module and on this card;
+- P1's pins match the AVI main board's bus;
+- every fitted part has an LCSC number.
+
+`make pcb` then has KiCad confirm that the drawn schematic has no ERC
+errors, and that the netlist it extracts is exactly `card.py`'s.
+
+## The card
+
+- **Outline:** 177.8 × 65 mm, plus the edge tab, which is 111.506 ×
+  9.017 mm and starts 33.401 mm from the left. The width and tab are the AVI
+  prototyping card's; the card is about half its height.
+- **Edge fingers:** 1.397 × 8.89 mm on a 2.54 mm pitch. Odd pins are on
+  the back and even pins on the front (component side). Seen from the
+  front, pin 1/2 is at the right end. All of this was measured from the AVI
+  Gerbers, which also name the net on each pad of the main board's
+  connector. Order **gold fingers, ENIG, 30° bevel**. Nothing goes on the
+  tab: no pours, no vias.
+- **Jumpers:** they stand upright, 8 mm apart along the top edge. Each has
+  its function and JP number on the silkscreen, grouped as TO BUS (INT,
+  FLAG), PULL-UPS, RESET, X23 and LOADER (LD CLK on EF3, LD DAT on EF1).
+  The port switch is marked with its bit weights, 1, 2 and 4 (ON = 1).
+  Settings for the Elf II are in `bringup/BUSCARD.md`.
+- **Silkscreen hints:** the front has the Elf II setup notes under the
+  jumpers, the loader options, the port key and a title. The back has J1's
+  pinout, row by row beside its pins, plus the port and jumper settings,
+  the loader command and how to update the firmware. They're in
+  `board.py` (FRONT_NOTES, BACK_NOTES): keep them in step with BUSCARD.md
+  and SPEC.md.
+- **J1 is fitted,** so the card can serve other hosts over a cable. Its
+  pin 2 is the bus 5 V, so the silkscreen warns against feeding 5 V into
+  J1 while the card is in a slot.
+- **Connectors:** HDMI and USB-C sit on the right-hand end, which faces the
+  back of the Elf II when the card is in a slot with its components facing
+  right. J1 (the SPEC header, for a cable host) is on the left end. The
+  jumpers, the port switch, the buttons and the SWD/UART headers are along
+  the top edge.
+- **Layers:** 4 (JLCPCB JLC04161H-7628): signal, GND, +3V3, signal. Both
+  outer layers have ground pours.
+- **RP2350B:** follows Raspberry Pi's RP2350B minimal design R4-S1 (MIT
+  licence). The chip and core-inductor footprints are copied from it.
+  The inductor's dot (pad 1) goes to +1V1, as on that board, and it must
+  be placed exactly the way round it is there. The crystal is the
+  reference's ABM8-272-T3, with 15 pF load caps and 1 kΩ on XOUT.
+- **Program loader:** U5's spare open-drain inverters drive /EF3 and /EF1,
+  through JP7 and JP8. Q (bus pin 18) comes in on U3's spare channel.
+
+## Next
+
+1. **Check the placement** against the Elf II itself: the slot spacing
+   (component height next to the neighbouring card), and where the cables
+   leave.
+2. **Route.** Copy the RP2350B area from the reference board (crystal,
+   regulator, flash, decoupling), route the HSTX pairs as differential
+   pairs to J2, then the bus. Freerouting is in the dev container for the
+   rest. Before routing the pairs, get the 100 Ω (HDMI) and 90 Ω (USB)
+   track widths from JLCPCB's impedance calculator (Q-17).
+3. **Firmware:** a board file for the card (16 MB flash, PSRAM on GPIO 47),
+   and the loader bridge on a second USB serial interface (Q-16).

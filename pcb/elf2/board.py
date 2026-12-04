@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""COSMAC VDP AVI Elf II card: create the KiCad board from card.py's netlist.
+
+Builds cosmac-vdp-elf2.kicad_pcb: the 4-layer outline (177.8 x 65 mm plus
+the edge tab), every footprint with its nets and linked to its schematic
+symbol, the first placement, the plane zones, and a keep-out on the tab.
+It doesn't route.
+
+This makes the starting board only. Once layout work begins, the
+.kicad_pcb is the source for placement and routing; schematic changes reach
+it through KiCad's "Update PCB from Schematic". So it refuses to overwrite
+an existing board unless given --force.
+
+Run with KiCad's Python (pcbnew):  python3 pcb/elf2/board.py [--force]"""
+import importlib.util, os, sys
+
+import pcbnew
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location('card', os.path.join(HERE, 'card.py'))
+card = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(card)
+card.fill_u1()
+
+FPDIR = os.environ.get('KICAD_FOOTPRINT_DIR', '/usr/share/kicad/footprints')
+OUT = os.path.join(HERE, card.NAME + '.kicad_pcb')
+
+# Card outline (mm), origin top-left of the card, y down. The shoulder (the
+# card's bottom edge beside the tab) is y = H; the tab hangs below it.
+W, H = 177.8, 65.0
+TAB_X0 = 33.401                       # tab's left end, as on the AVI cards
+TAB_X1 = TAB_X0 + card.TAB_W
+OX, OY = 40.0, 40.0                   # where the card sits on KiCad's page
+
+# ref -> (x, y, rotation in degrees, back side?)  (card coordinates)
+PLACE = {
+    'P1': (TAB_X0 + card.TAB_W / 2, H, 0),
+    # right end: video and USB at the edge, the RP2350B with HSTX facing them
+    'J2': (W - 7.9, 18, 90), 'J6': (W - 3.65, 42, 90),
+    'U8': (160.5, 13.5, 90), 'U9': (160.5, 22.5, 90),
+    'U1': (138, 28, 180),
+    'Y1': (138, 13, 0), 'R34': (143, 13, 90), 'C20': (134, 13, 90), 'C21': (143, 16.5, 0),
+    'L1': (134, 39.5, 0), 'R35': (139, 39.5, 90), 'C22': (131, 37, 90), 'C23': (131, 41, 90), 'C24': (141.5, 39.5, 90),
+    'U12': (127, 46, 0), 'C38': (127, 41, 0), 'U13': (139, 47, 0), 'R33': (145, 46, 90), 'C39': (145, 49, 90),
+    'U10': (165, 42, 90), 'R25': (168.5, 34, 0), 'R26': (168.5, 50, 0), 'R27': (158, 40.5, 0), 'R28': (158, 43.5, 0),
+    'U11': (160, 55, 0), 'C40': (155, 55, 90), 'C41': (165, 55, 90), 'C42': (152, 33, 90),
+    'D1': (169, 59, 0), 'D2': (150, 60, 180), 'C7': (144, 60, 90),
+    'SW1': (150, 5, 0), 'R29': (146, 9.5, 90), 'SW2': (158, 5, 0), 'R30': (162.5, 9.5, 90),
+    'D4': (165, 4, 180), 'R31': (165, 7, 0),
+    'J3': (122, 4, 90), 'J4': (112, 4, 90),
+    # bus logic above the finger pins it serves
+    'U4': (85, 50, 90), 'U2': (85, 34, 90), 'U3': (112, 40, 90), 'U5': (62, 40, 90), 'U6': (48, 28, 90),
+    'C1': (85, 27, 0), 'C2': (112, 32, 0), 'C3': (62, 34, 0), 'C4': (85, 43, 0), 'C5': (48, 22, 0),
+    'C6': (40, 58, 90), 'D3': (48, 34, 0),
+    'R19': (72, 46, 90), 'R20': (40, 46, 90), 'R21': (40, 50, 90), 'R22': (119, 49, 90),
+    # J1 on the free left end, jumpers and port switch along the top edge
+    'J1': (12, 32, 0),
+    'SW3': (88, 6.5, 270),
+}
+for i in range(8):            # HSTX series resistors between the RP2350B and the ESD arrays
+    PLACE['R%d' % (i + 1)] = (152, 10 + 2.2 * i, 0)
+for i in range(8):            # U4's 220 ohm resistors, between U4 and the fingers
+    PLACE['R%d' % (i + 11)] = (73 + 2.2 * i, 58, 90)
+for i, ref in enumerate(['C25', 'C26', 'C27']):              # DVDD
+    PLACE[ref] = (130 + 3 * i, 20, 0)
+for i, ref in enumerate(['C%d' % n for n in range(28, 38)]):  # IOVDD and friends, around U1
+    PLACE[ref] = (126 + (i % 5) * 3, 34 if i < 5 else 22.5, 0) if i < 5 else (147, 20 + 2 * (i - 5), 0)
+
+
+# Jumpers along the top edge, upright, 8 mm apart, each with its function
+# printed under it: (ref, label, second line). Defaults for the Elf II are in
+# BUSCARD.md ("Jumpers for the Elf II").
+JUMPERS = [('JP1', 'INT', 'JP1'), ('JP2', 'FLAG', 'JP2'), ('JP3', 'INT PU', 'JP3'),
+           ('JP4', 'FLAG PU', 'JP4'), ('JP5', 'RESET', 'JP5'), ('JP6', 'X23', 'JP6'),
+           ('JP7', 'LD CLK', 'JP7 EF3'), ('JP8', 'LD DAT', 'JP8 EF1')]
+JP_X0, JP_DX, JP_Y = 18.0, 8.0, 2.0
+for i, (ref, _, _) in enumerate(JUMPERS):
+    PLACE[ref] = (JP_X0 + JP_DX * i, JP_Y, 0)
+
+# Other silkscreen labels: (x, y, text, size); card coordinates.
+JP_GROUPS = [(0, 1, 'TO BUS'), (2, 3, 'PULL-UPS'), (6, 7, 'LOADER')]   # first, last jumper, caption
+LABELS = [(12.7, 24.6, 'J1 HOST (SPEC)', 1.0), (28, 40, 'NO 5 V IN J1', 0.9), (28, 41.8, 'WHILE IN A SLOT', 0.9),
+          (112, 8.4, 'UART', 1.0), (112, 10.2, 'TX RX G', 0.8), (122, 8.4, 'SWD', 1.0), (122, 10.2, 'CLK DIO G', 0.8),
+          (150, 1.2, 'BOOT', 1.0), (158, 1.2, 'RESET', 1.0), (165, 1.4, 'LED', 0.8)]
+
+# Hints, where there is room (size 0.8 mm unless given). Front: setting the
+# card up in the Elf II. Back: reference for using it, including J1's pinout
+# for other hosts. Keep them in step with BUSCARD.md and SPEC.md.
+FRONT_NOTES = [
+    (31, 15.0, ['ELF II: REMOVE THE 1861', 'FLAG ON; INT ON TO USE IRQS', 'PULL-UPS OFF (ELF HAS 22K)',
+                'RESET ON: CLEARS WITH THE HOST', 'X23 ON ONLY WITH NO OTHER CARD']),
+    (66, 15.0, ['cosmac-load --clock-ef 3', '--data-ef 1', 'LOADER OFF IF EF1/EF3 IN USE']),
+    (88, 14.6, ['2 = PORTS 2/3', '6 = 6/7, ELF J4 ON X23']),
+    (110, 18.3, ['AVI ELF II CARD  REV A', 'github.com/jhitesma/cosmac-vdp']),
+]
+FRONT_LABELS = [(110, 16, 'COSMAC VDP', 1.5), (170, 27.5, 'HDMI', 1.0), (174.5, 49.6, 'USB', 1.0)]
+BACK_NOTES = [
+    (90, 21.5, ['COSMAC VDP - AVI ELF II CARD REV A', 'github.com/jhitesma/cosmac-vdp', '',
+                'DATA PORT P, CONTROL PORT P+1; P SET BY SW3 (1-6)',
+                'SW3=2: PORTS 2/3, ELF J4 ON N2 (DEFAULT)',
+                'SW3=6: PORTS 6/7, ELF J4 ON X23, JP6 ON IF NO OTHER CARD',
+                '/FLAG ON EF2   LOADER: CLOCK EF3, DATA EF1, Q IN',
+                'cosmac-load --clock-ef 3 --data-ef 1',
+                'USB: CONSOLE + LOADER   HDMI: 640x480 DVI',
+                'FIRMWARE: HOLD BOOT, TAP RESET, COPY THE .UF2']),
+]
+J1_NAMES = {1: 'GND', 2: '+5V', 16: '/CLEAR', 17: '/INT', 18: '/FLAG', 19: 'GND', 20: 'CLKOUT nc'}
+
+SMALL = ('0402', '0603', '0805', 'SOD-123', 'SOT-23', 'USON', 'Crystal', 'AOTA', 'LED_')
+
+
+def mm(v):
+    return pcbnew.FromMM(v)
+
+
+def pt(x, y):
+    return pcbnew.VECTOR2I(mm(OX + x), mm(OY + y))
+
+
+def outline(board):
+    poly = [(0, 0), (W, 0), (W, H), (TAB_X1, H), (TAB_X1, H + card.TAB_D), (TAB_X0, H + card.TAB_D),
+            (TAB_X0, H), (0, H)]
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        s = pcbnew.PCB_SHAPE(board)
+        s.SetShape(pcbnew.SHAPE_T_SEGMENT)
+        s.SetStart(pt(*a)); s.SetEnd(pt(*b))
+        s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(mm(0.1))
+        board.Add(s)
+
+
+def zone(board, layer, net, pts, priority=0, name=''):
+    z = pcbnew.ZONE(board)
+    z.SetLayer(layer)
+    if net:
+        z.SetNet(net)
+    o = z.Outline()
+    o.NewOutline()
+    for x, y in pts:
+        o.Append(mm(OX + x), mm(OY + y))
+    z.SetAssignedPriority(priority)
+    z.SetMinThickness(mm(0.2))
+    z.SetLocalClearance(mm(0.25))
+    z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
+    if name:
+        z.SetZoneName(name)
+    board.Add(z)
+    return z
+
+
+def silk(board, x, y, text, size, back=False):
+    t = pcbnew.PCB_TEXT(board)
+    t.SetText(text)
+    t.SetPosition(pt(x, y))
+    t.SetLayer(pcbnew.B_SilkS if back else pcbnew.F_SilkS)
+    t.SetMirrored(back)
+    t.SetTextSize(pcbnew.VECTOR2I(mm(size), mm(size)))
+    t.SetTextThickness(mm(0.15 if size >= 1 else 0.12))
+    board.Add(t)
+
+
+def silk_line(board, a, b):
+    s = pcbnew.PCB_SHAPE(board)
+    s.SetShape(pcbnew.SHAPE_T_SEGMENT)
+    s.SetStart(pt(*a)); s.SetEnd(pt(*b))
+    s.SetLayer(pcbnew.F_SilkS); s.SetWidth(mm(0.15))
+    board.Add(s)
+
+
+def j1_pinout(board):
+    """J1's pinout on the back, one line per row of pins, level with the row."""
+    j1 = card.PARTS['J1']['pins']
+    x, y0 = PLACE['J1'][0], PLACE['J1'][1]
+
+    def name(n):
+        return J1_NAMES.get(n) or card.PARTS['J1']['pins'][str(n)]
+    silk(board, x + 17, y0 - 3.2, 'J1 (SPEC 3.1)', 1.0, back=True)
+    for row in range(10):
+        a, b = 2 * row + 1, 2 * row + 2
+        # seen from the back the even column is on the left, so it reads first
+        silk(board, x + 17, y0 + 2.54 * row, '%s %d   %d %s' % (name(b), b, a, name(a)), 0.8, back=True)
+
+
+def port_labels(board):
+    """SW3: bit weight beside each switch (S1 = 1, S2 = 2, S3 = 4; closed = 1)"""
+    fp = board.FindFootprintByReference('SW3')
+    pads = {p.GetNumber(): p.GetPosition() for p in fp.Pads()}
+    c = fp.GetPosition()
+    for num, weight in (('1', '1'), ('2', '2'), ('3', '4')):
+        pos = pads[num]
+        out = 2.3 if pos.x > c.x else -2.3
+        silk(board, pcbnew.ToMM(pos.x) - OX + out, pcbnew.ToMM(pos.y) - OY, weight, 1.0)
+    silk(board, pcbnew.ToMM(c.x) - OX, 12.2, 'PORT  ON=1', 0.9)
+
+
+def tab_keepout(board):
+    """No pours or vias on the tab: the fingers are bevelled and gold-plated."""
+    z = pcbnew.ZONE(board)
+    z.SetIsRuleArea(True)
+    z.SetDoNotAllowZoneFills(True)
+    z.SetDoNotAllowVias(True)
+    z.SetDoNotAllowTracks(False)
+    z.SetDoNotAllowPads(False)
+    z.SetDoNotAllowFootprints(False)
+    z.SetLayerSet(pcbnew.LSET.AllCuMask())
+    z.SetZoneName('tab: no pours or vias')
+    o = z.Outline()
+    o.NewOutline()
+    for x, y in [(TAB_X0 - 0.5, H - 0.2), (TAB_X1 + 0.5, H - 0.2), (TAB_X1 + 0.5, H + card.TAB_D + 1),
+                 (TAB_X0 - 0.5, H + card.TAB_D + 1)]:
+        o.Append(mm(OX + x), mm(OY + y))
+    board.Add(z)
+
+
+def main():
+    if os.path.exists(OUT) and '--force' not in sys.argv:
+        sys.exit('%s exists: it is the layout now; use --force to start over' % OUT)
+    board = pcbnew.BOARD()
+    board.SetCopperLayerCount(4)
+    ds = board.GetDesignSettings()
+    # JLCPCB 4-layer capabilities, with margin: 0.1 mm track and space, 0.3/0.15 mm via
+    ds.m_TrackMinWidth = mm(0.1)
+    ds.m_MinClearance = mm(0.1)
+    ds.m_ViasMinSize = mm(0.3)
+    ds.m_MinThroughDrill = mm(0.15)
+    ds.m_CopperEdgeClearance = mm(0.3)
+    nets = {}
+    for name in sorted(card.nets()):
+        n = pcbnew.NETINFO_ITEM(board, name)
+        board.Add(n)
+        nets[name] = n
+    outline(board)
+    missing = [r for r in card.PARTS if r not in PLACE]
+    if missing:
+        sys.exit('no placement for: ' + ' '.join(missing))
+    for ref, p in card.PARTS.items():
+        lib, name = p['fp'].split(':')
+        path = os.path.join(HERE, lib + '.pretty') if lib == card.PROJ_LIB else os.path.join(FPDIR, lib + '.pretty')
+        fp = pcbnew.FootprintLoad(path, name)
+        if fp is None:
+            sys.exit('%s: footprint %s not found' % (ref, p['fp']))
+        fp.SetFPIDAsString(p['fp'])
+        fp.SetReference(ref)
+        fp.SetValue(p['value'])
+        fp.SetPath(pcbnew.KIID_PATH('/' + str(card.uid(ref, 1))))
+        for k in ('LCSC', 'MPN', 'Manufacturer'):
+            if p[k.lower() if k != 'Manufacturer' else 'mfr']:
+                f = pcbnew.PCB_FIELD(fp, fp.GetNextFieldOrdinal() if hasattr(fp, 'GetNextFieldOrdinal') else 0, k)
+                f.SetText(p[k.lower() if k != 'Manufacturer' else 'mfr'])
+                f.SetVisible(False)
+                f.SetLayer(pcbnew.F_Fab)
+                fp.Add(f)
+        board.Add(fp)
+        if any(k in name for k in SMALL):    # too small for a legible reference: keep it on the fab layer
+            fp.Reference().SetLayer(pcbnew.F_Fab)
+        if ref in [j[0] for j in JUMPERS] or ref in ('SW3', 'J1', 'J3', 'J4', 'SW1', 'SW2'):
+            fp.Reference().SetLayer(pcbnew.F_Fab)       # labelled by LABELS / JUMPERS instead
+            for item in list(fp.GraphicalItems()):      # the DIP switch's own pad-number texts
+                if isinstance(item, pcbnew.PCB_TEXT) and item.GetLayer() == pcbnew.F_SilkS and ref == 'SW3':
+                    fp.Remove(item)
+        x, y, rot = PLACE[ref][:3]
+        fp.SetPosition(pt(x, y))
+        fp.SetOrientationDegrees(rot)
+        for pad in fp.Pads():
+            net = p['pins'].get(pad.GetNumber())
+            if net:
+                pad.SetNet(nets[net])
+    for i, (ref, name, sub) in enumerate(JUMPERS):
+        x = JP_X0 + JP_DX * i
+        silk(board, x, JP_Y + 5.6, name, 1.0)
+        silk(board, x, JP_Y + 7.3, sub, 0.8)
+    for a, b, text in JP_GROUPS:     # a bracket under each group, caption below it
+        x1, x2, y = JP_X0 + JP_DX * a - 2.5, JP_X0 + JP_DX * b + 2.5, JP_Y + 9.0
+        silk_line(board, (x1, y - 0.6), (x1, y))
+        silk_line(board, (x1, y), (x2, y))
+        silk_line(board, (x2, y), (x2, y - 0.6))
+        silk(board, (x1 + x2) / 2, y + 1.3, text, 0.8)
+    for x, y, text, size in LABELS:
+        silk(board, x, y, text, size)
+    port_labels(board)
+    for x, y, lines in FRONT_NOTES:
+        for k, line in enumerate(lines):
+            silk(board, x, y + 1.5 * k, line, 0.8)
+    for x, y, text, size in FRONT_LABELS:
+        silk(board, x, y, text, size)
+    for x, y, lines in BACK_NOTES:
+        for k, line in enumerate(lines):
+            if line:
+                silk(board, x, y + 1.6 * k, line, 1.0 if k == 0 else 0.8, back=True)
+    j1_pinout(board)
+    # planes: L2 ground, L3 3.3 V; ground pours on both outer layers
+    whole = [(0, 0), (W, 0), (W, H), (0, H)]
+    zone(board, pcbnew.In1_Cu, nets['GND'], whole, name='GND plane')
+    zone(board, pcbnew.In2_Cu, nets['+3V3'], whole, name='+3V3 plane')
+    zone(board, pcbnew.F_Cu, nets['GND'], whole, name='GND pour top')
+    zone(board, pcbnew.B_Cu, nets['GND'], whole, name='GND pour bottom')
+    tab_keepout(board)
+    board.Save(OUT)
+    print('wrote %s: %d footprints, %d nets' % (os.path.relpath(OUT), len(card.PARTS), len(nets)))
+
+
+if __name__ == '__main__':
+    main()

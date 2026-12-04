@@ -112,6 +112,14 @@ Still to confirm:
 - 74LVC06A partial power-down (outputs high-impedance with VCC = 0) and the
   74AHCT245's input behaviour with VCC = 0 and 3.3 V on its inputs (USB
   powered, Elf off): check the TI data sheets.
+  **Resolved 2026-12-04:** SN74LVC06A (SCAS596N) and SN74LVC245A
+  (SCAS218X §9.1) specify Ioff (±10 µA at 5.5 V, VCC = 0): safe.
+  SN74AHCT245 (SCLS233S) has no Ioff; its I/O clamp to VCC (§6.1, IOK
+  ±20 mA), so a DOUT GPIO driven high with the Elf off back-powers the
+  Elf's 5 V rail through U4. **Firmware rule:** DOUT stays low (or input with
+  pull-down) except while DOE is asserted during the card's own INP cycle,
+  which can't happen with the Elf off. For the PCB, consider a dual-supply
+  74LVC8T245 in place of U4.
 - Current draw from the Elf II's 7805 (module + HDMI + logic), once built.
 - For the PCB: which face of the edge tab carries the odd pins, and board
   thickness (1.6 mm assumed).
@@ -125,7 +133,81 @@ both netlists, 237 items) is published as the private claude.ai artifact "VDP
 bus card wiring" (https://claude.ai/artifact/W8mcsPSuWdSNKV5RE4txAn); ticks
 are kept in its db, so republish it after any netlist change. Part references
 are now unique across both stages (stage 1 USB is J6; bus card R11-R22, SW3).
+**2026-12-04:** BOMs generated from the netlists (`bringup/bom.py`,
+`BOM.md`): `bom-tht.csv` for DigiKey/Mouser upload (all MPNs checked live
+on DigiKey; Mouser unconfirmed, its site timed out) and a draft
+`bom-pcb.csv` for JLCPCB/PCBWay. Changes forced by availability: no DIP
+74LVC06A exists (SOIC-14 + Chip Quik PA0003C adapter); SN74HC27N for the
+NRND CD74HC27E. The Core2350B's 64 pins are four 2 × 8 headers (Zephyr
+board page), socketed with 2 × 8 female headers. Tayda: site blocks
+automated access, so commodity lines carry a search term, not a SKU; it
+appears to stock no LVC/AHCT logic. Still open: the Saiko BRK-HDMI-A
+breakout's pin labels.
 **Action:** build on perfboard after stage 1 works; record results here.
+
+### Q-16 · cosmac-loader on the card, and the chip-down PCB
+**Decided 2026-12-04 (user):** the card carries
+[cosmac-loader](https://github.com/jhitesma/cosmac-loader). Perfboard: a
+socketed Arduino Nano (U7, `buscard.py`) running the unmodified firmware,
+clock on /EF3 and data on /EF1 (EF2 is /FLAG; EF1 is free with the 1861
+out), Q to D4, `--clock-ef 3 --data-ef 1`. **Decided 2026-12-04 (user):**
+the assembled SMD PCB puts the RP2350B on the board (Raspberry Pi's RP2350B
+minimal design) instead of the Core2350B module, which LCSC doesn't stock,
+and **the RP2350 is the loader there** (no Nano, one USB-C). Rejected:
+ATmega328P + CH340C or ATmega32U4 on the PCB (second USB port, and the
+bootloader has to be burned over ISP).
+To do for the PCB:
+- Netlist: U5 4A/5A from two free GPIO (40, 41 proposed) to /EF3 and /EF1
+  (open drain, so nothing back-feeds a powered-off Elf); Q through U3 B7 to
+  GPIO 42. Check that the Elf II pulls EF1 and EF3 up (it pulls EF2: RN1/RN3).
+- Firmware: a second USB CDC interface speaking the loader's serial
+  protocol (`docs/PROTOCOL.md` there: 'I', 'T', ... at the bridge); the
+  `cosmac-load` tool then works unchanged. Maybe a `vdp` host profile in
+  cosmac-loader.
+- SPEC: the loader is a card feature the host sees (EF lines), so it gets a
+  short SPEC section before the firmware does it.
+- Parts: `bom-pcb.csv`. Before layout: the ME6211C33 LDO's dropout at
+  300 mA (the reference NCP1117 needs Vin ≥ 4.75 V, too much after D2);
+  thin LCSC stock for SN74AHCT245DWR and APS6404L; the gold-finger cost
+  (JLCPCB quote); the Pico SDK board file for the card.
+**2026-12-04:** SPEC §3.4 (program loader) written; `pins.h` has
+PIN_LED 39, PIN_LDR_CLK 40, PIN_LDR_DAT 41, PIN_LDR_Q 42. Netlist done in
+`pcb/elf2/card.py` (Q-17). Still to do: the firmware's second CDC
+interface and loader bridge.
+
+### Q-17 · AVI Elf II card PCB (rev A)
+**Decided 2026-12-04 (user):** half height, 177.8 × 65 mm plus the AVI edge
+tab; HDMI and USB-C on the end that faces the back of the Elf II (the
+right-hand end seen from the component side, the pin-1 end); 4 layers.
+Done: `pcb/elf2/card.py` netlist and generated schematic (95 parts, 119
+nets, KiCad ERC clean, KiCad's netlist identical); `board.py` made the
+first placed board (DRC: no errors, 329 unrouted). Facts settled from the
+AVI Gerbers (KiCad pad and net attributes): all 86 bus pins (Q is 18; 9/11
+are +8 V and 15 is −8 V, left unconnected); even fingers on the front,
+odd on the back, pin 1/2 at the right end seen from the front; finger
+1.397 × 8.89 mm. Raspberry Pi's RP2350B minimal design (MIT) supplied the
+RP2350B and inductor footprints: the inductor's dot is pad 1, on +1V1.
+**Resolved 2026-12-04 (user):** slot spacing is generous and no other card
+is fitted, so part height is no constraint. **Decided 2026-12-04 (user):**
+J1 stays fitted, so the same card can drive other hosts over a cable;
+silkscreen warns "NO 5 V IN J1 WHILE IN A SLOT" (J1 pin 2 is the bus 5 V).
+**2026-12-04 (user):** the jumpers were too close and unlabelled. They now
+stand upright 8 mm apart along the top edge, each with its function and JP
+number on the silkscreen (INT, FLAG, INT PU, FLAG PU, RESET, X23, LD CLK
+EF3, LD DAT EF1), grouped TO BUS / PULL-UPS / LOADER; SW3 is marked with
+bit weights 1, 2, 4 and "PORT ON=1". **2026-12-04 (user):** use the free
+space for silkscreen hints: front has the Elf II setup notes, the loader
+options and a title; back has J1's pinout plus a settings and usage summary.
+Open:
+- HDMI-001S and TYPE-C-31-M-12 overhang at the board edge: placed flush
+  with the footprint body's front; check against the data sheets.
+- Impedance: 100 Ω differential for TMDS and 90 Ω for USB on JLC04161H-7628,
+  from JLCPCB's calculator (the netclasses have placeholders 0.2/0.2 and
+  0.3/0.15 mm).
+- HDMI +5 V (pin 18) comes straight off +5V_MOD; consider a small
+  polyfuse.
+- Routing: copy the reference board's RP2350B area, then HSTX pairs, then
+  the bus; freerouting for the rest.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

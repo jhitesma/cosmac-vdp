@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "cosmac_vdp")(type "KiCad")(uri "${KIPRJMOD}/cosmac_vdp.kicad_sym")(options "")(descr "COSMAC VDP project symbols"))
+)

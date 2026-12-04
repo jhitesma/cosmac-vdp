@@ -36,5 +36,10 @@
 #define PIN_CLKOUT      35  // reserved for CLKOUT (SPEC J1 pin 20); not wired on the Elf II card
 #define PIN_PSEL_BASE   36  // GPIO 36-38: port-select switches to GND, pull-ups on;
                             // a closed switch reads 0 and means bit = 1 (P = 1-6)
+#define PIN_LED         39  // status LED (the module's, and the Elf II card's)
+#define PIN_LDR_CLK     40  // 1 = pull the loader clock /EF low (SPEC 3.4; 74LVC06A)
+#define PIN_LDR_DAT     41  // 1 = pull the loader data /EF low
+#define PIN_LDR_Q       42  // the host's Q, via 74LVC245 (1 = Q on)
+                            // GPIO 47 is the PSRAM chip select, on the module and the card
 
 #endif
