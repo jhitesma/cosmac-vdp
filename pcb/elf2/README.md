@@ -92,7 +92,10 @@ GND pours, so every GND pad gets its own via to the In1 plane. Then it adds
 GND stitching vias on a 4 mm grid, and one into any pour island without a
 via.
 
-Rev A status, 2026-12-04: fully routed, DRC clean (0 unrouted). It's an
+Rev A status, 2026-12-04: the board here is a Freerouting pass, to be
+replaced by a Quilter route. It fails DRC on 43 holes under 0.3 mm since
+the rule above was added (its stitching and core vias). Before that it was
+DRC clean with 0 unrouted. It's an
 autorouted first pass: 492 vias and about 8 m of track, with long diagonal
 runs. HSTX pairs are within 3 mm, and TMDS pairs within 19 mm (about
 120 ps, well inside DVI's 0.15-bit intra-pair skew budget of about
@@ -114,8 +117,13 @@ J3, J4, SW1-SW3, D4, the jumpers, and the core copied from Raspberry Pi
 
 - **Stackup:** 4 layers, JLCPCB JLC04161H-7628, 1.6 mm. In1 is a solid GND
   plane and In2 a +3V3 plane: no signals on either.
-- **Rules:** 0.1 mm minimum track and space; vias 0.3/0.15 mm minimum
-  (0.6/0.3 preferred); 0.3 mm copper to the board edge.
+- **Rules:** 0.1 mm minimum track and space; **every hole 0.3 mm or more**,
+  vias 0.45/0.3 mm minimum (0.5/0.3 default); 0.2 mm from any hole to other
+  copper on every layer, planes included; 0.25 mm hole to hole; 0.3 mm
+  copper to the board edge. A via hole under 0.3 mm moves the board to a
+  dearer JLCPCB process (4-wire Kelvin test, TG155): about $33 → $90 for
+  five bare boards. So the RP2350B core's vias and U1's thermal vias are
+  drilled 0.3 mm, not the reference's 0.25 mm.
 - **The edge tab:** nothing on it but the fingers. No tracks, vias or
   pour. Tracks join each finger at its top end, on the card body.
 - **Differential pairs:** TMDS_D0/D1/D2/CK and HSTX_D0/D1/D2/CK (P/N),
@@ -133,6 +141,11 @@ L1, the 0402s, the USON ESD chips, HDMI and USB-C, all on the top) and the
 rest is soldered by hand. `build/elf2-fab-smd/` has every SMD part
 assembled and leaves the through-hole J1 and jumpers to fit by hand. Set `FAB_PCB=path/to/board.kicad_pcb` for a board that isn't
 yet in the repo. It plots the zone fills as stored, so refill first.
+
+`make pcb-export-placed PLACE_FROM=board.kicad_pcb` writes
+`build/elf2-export-placed/`: the same, with the parts placed as on another
+board (a placer's earlier run), all on the top side, to route only.
+`PLACE_OVERRIDE` in `board.py` fixes parts whose place won't do.
 
 Bring the result back as the routed `.kicad_pcb`. `make pcb` then checks
 it: KiCad's netlist must still be card.py's, and DRC must be clean.

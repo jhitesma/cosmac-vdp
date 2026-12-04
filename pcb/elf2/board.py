@@ -11,7 +11,8 @@ This makes the starting board only. Once layout work begins, the
 it through KiCad's "Update PCB from Schematic". So it refuses to overwrite
 an existing board unless given --force.
 
-Run with KiCad's Python (pcbnew):  python3 pcb/elf2/board.py [--force]"""
+Run with KiCad's Python (pcbnew):  python3 pcb/elf2/board.py [--force] [--out PATH]
+    [--unplace | --place-from ROUTED.kicad_pcb]"""
 import importlib.util, math, os, sys
 
 import pcbnew
@@ -80,6 +81,7 @@ JUMPERS = [('JP1', 'INT', 'JP1'), ('JP2', 'FLAG', 'JP2'), ('JP3', 'INT PU', 'JP3
            ('JP4', 'FLAG PU', 'JP4'), ('JP5', 'RESET', 'JP5'), ('JP6', 'X23', 'JP6'),
            ('JP7', 'LD CLK', 'JP7 EF3'), ('JP8', 'LD DAT', 'JP8 EF1')]
 JP_X0, JP_DX, JP_Y = 18.0, 8.0, 2.0
+JP_SUB_DX = {'JP3': 2.7, 'JP4': 2.7, 'JP5': 2.7}   # second line beside the pull-up resistor below the jumper
 for i, (ref, _, _) in enumerate(JUMPERS):
     PLACE[ref] = (JP_X0 + JP_DX * i, JP_Y, 0)
 
@@ -97,9 +99,9 @@ FRONT_NOTES = [
                 'RESET ON: CLEARS WITH THE HOST', 'X23 ON ONLY WITH NO OTHER CARD']),
     (66, 15.0, ['cosmac-load --clock-ef 3', '--data-ef 1', 'LOADER OFF IF EF1/EF3 IN USE']),
     (88, 14.6, ['2 = PORTS 2/3', '6 = 6/7, ELF J4 ON X23']),
-    (110, 18.3, ['AVI ELF II CARD  REV A', 'github.com/jhitesma/cosmac-vdp']),
+    (100, 28.3, ['AVI ELF II CARD  REV A', 'github.com/jhitesma/cosmac-vdp']),
 ]
-FRONT_LABELS = [(110, 16, 'COSMAC VDP', 1.5), (170, 27.5, 'HDMI', 1.0), (174.5, 49.6, 'USB', 1.0)]
+FRONT_LABELS = [(100, 26, 'COSMAC VDP', 1.5), (170, 27.5, 'HDMI', 1.0), (174.5, 49.6, 'USB', 1.0)]
 BACK_NOTES = [
     (90, 21.5, ['COSMAC VDP - AVI ELF II CARD REV A', 'github.com/jhitesma/cosmac-vdp', '',
                 'DATA PORT P, CONTROL PORT P+1; P SET BY SW3 (1-6)',
@@ -253,6 +255,10 @@ REF_NETS = {'+1V1': '+1V1', '+3V3': '+3V3', 'GND': 'GND', '/VREG_LX': 'VREG_LX',
             'Net-(U1-USB_DM)': 'USB_DN', '/QSPI_SD0': 'QSPI_SD0', '/QSPI_SD1': 'QSPI_SD1',
             '/QSPI_SD2': 'QSPI_SD2', '/QSPI_SD3': 'QSPI_SD3', '/QSPI_SCLK': 'QSPI_SCLK',
             '/QSPI_SS': 'QSPI_SS', '/FLASH_SS': 'QSPI_SS'}
+PLACE_OVERRIDE = {     # ref: (x, y, deg) after --place-from, where the placer's spot won't do
+    'C3': (164.455, 36.767, 90),   # Quilter put it on the back; on the top, by U2's VCC pin
+}
+MIN_DRILL = 0.3       # mm: JLCPCB's standard-price via hole
 REF_RADIUS = 16.0     # mm around the reference's U1: tracks beyond it are not copied
 REF_PCB = os.environ.get('RP2350_REF', os.path.join(HERE, '..', '..', 'build', 'rp2350-ref',
                          'RPI-RP2350B-MINIMAL_R4-S1_public', 'RPI-RP2350B-MINIMAL_R4-S1.kicad_pcb'))
@@ -295,7 +301,7 @@ def transplant(board):
             n = pcbnew.PCB_VIA(board)
             n.SetPosition(xf(t.GetPosition()))
             n.SetWidth(t.GetWidth(pcbnew.F_Cu))
-            n.SetDrill(t.GetDrillValue())
+            n.SetDrill(max(t.GetDrillValue(), mm(MIN_DRILL)))   # the reference's 0.25 mm holes cost extra at JLCPCB
             n.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
         else:
             n = pcbnew.PCB_TRACK(board)
@@ -410,6 +416,27 @@ def unplace(board):
     print('unplaced: %d parts parked below the board' % sum(1 for f in board.GetFootprints() if not f.IsLocked()))
 
 
+def place_from(board, path):
+    """Unlocked parts take their position, rotation and side from another
+    board of this card (a placer's), and every part goes on the top side,
+    so JLCPCB can assemble the card in one pass."""
+    other = {f.GetReference(): f for f in pcbnew.LoadBoard(path).GetFootprints()}
+    for fp in board.GetFootprints():
+        o = other.get(fp.GetReference())
+        if fp.IsLocked() or o is None:
+            continue
+        if o.GetLayer() != fp.GetLayer():
+            fp.Flip(fp.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+        fp.SetPosition(o.GetPosition())
+        fp.SetOrientation(o.GetOrientation())
+        if fp.GetLayer() != pcbnew.F_Cu:
+            print('note: %s is on the back in %s: moved to the front, check its place' % (fp.GetReference(), path))
+            fp.Flip(fp.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+    for ref, (x, y, a) in PLACE_OVERRIDE.items():
+        fp = board.FindFootprintByReference(ref)
+        fp.SetPosition(pt(x, y)); fp.SetOrientationDegrees(a)
+
+
 def main():
     if os.path.exists(OUT) and '--force' not in sys.argv:
         sys.exit('%s exists: it is the layout now; use --force to start over' % OUT)
@@ -418,11 +445,12 @@ def main():
     board.SetLayerType(pcbnew.In1_Cu, pcbnew.LT_POWER)     # planes: the autorouter reaches them by vias
     board.SetLayerType(pcbnew.In2_Cu, pcbnew.LT_POWER)
     ds = board.GetDesignSettings()
-    # JLCPCB 4-layer capabilities, with margin: 0.1 mm track and space, 0.3/0.15 mm via
+    # JLCPCB 4-layer capabilities: 0.1 mm track and space; vias 0.45/0.3 mm or
+    # more (smaller holes move the board to a dearer process: see card.py)
     ds.m_TrackMinWidth = mm(0.1)
     ds.m_MinClearance = mm(0.1)
-    ds.m_ViasMinSize = mm(0.3)
-    ds.m_MinThroughDrill = mm(0.15)
+    ds.m_ViasMinSize = mm(0.45)
+    ds.m_MinThroughDrill = mm(0.3)
     ds.m_CopperEdgeClearance = mm(0.3)
     nets = {}
     for name in sorted(card.nets()):
@@ -469,7 +497,7 @@ def main():
     for i, (ref, name, sub) in enumerate(JUMPERS):
         x = JP_X0 + JP_DX * i
         silk(board, x, JP_Y + 5.6, name, 1.0)
-        silk(board, x, JP_Y + 7.3, sub, 0.8)
+        silk(board, x + JP_SUB_DX.get(ref, 0), JP_Y + 7.3, sub, 0.8)
     for a, b, text in JP_GROUPS:     # a bracket under each group, caption below it
         x1, x2, y = JP_X0 + JP_DX * a - 2.5, JP_X0 + JP_DX * b + 2.5, JP_Y + 9.0
         silk_line(board, (x1, y - 0.6), (x1, y))
@@ -500,6 +528,8 @@ def main():
     transplant(board)
     if '--unplace' in sys.argv:
         unplace(board)
+    if '--place-from' in sys.argv:
+        place_from(board, sys.argv[sys.argv.index('--place-from') + 1])
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     board.Save(OUT)
     print('wrote %s: %d footprints, %d nets' % (os.path.relpath(OUT), len(card.PARTS), len(nets)))

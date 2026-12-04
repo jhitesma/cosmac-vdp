@@ -46,7 +46,7 @@ UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f77
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb pcb-new pcb-route pcb-export pcb-export-unplaced pcb-fab
+.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo pcb pcb-new pcb-route pcb-export pcb-export-unplaced pcb-export-placed pcb-fab
 all: test fw
 
 test:
@@ -161,6 +161,15 @@ pcb-export-unplaced: $(RP2350_REF)
 	rm -rf $(BUILD)/elf2-export-unplaced && mkdir -p $(BUILD)/elf2-export-unplaced
 	cp pcb/elf2/cosmac-vdp-elf2.kicad_pro pcb/elf2/cosmac-vdp-elf2.kicad_sch $(BUILD)/elf2-export-unplaced/
 	RP2350_REF=$(RP2350_REF) $(PY) pcb/elf2/board.py --force --unplace --out $(BUILD)/elf2-export-unplaced/cosmac-vdp-elf2.kicad_pcb
+
+# The same, placed as another board (a placer's run), every part on the top, for routing only
+pcb-export-placed: $(RP2350_REF)
+	test -n "$(PLACE_FROM)" || (echo "usage: make pcb-export-placed PLACE_FROM=board.kicad_pcb"; exit 1)
+	rm -rf $(BUILD)/elf2-export-placed && mkdir -p $(BUILD)/elf2-export-placed
+	cp pcb/elf2/cosmac-vdp-elf2.kicad_pro pcb/elf2/cosmac-vdp-elf2.kicad_sch $(BUILD)/elf2-export-placed/
+	RP2350_REF=$(RP2350_REF) $(PY) pcb/elf2/board.py --force --place-from $(PLACE_FROM) --out $(BUILD)/elf2-export-placed/cosmac-vdp-elf2.kicad_pcb
+	$(PY) pcb/drc.py $(BUILD)/elf2-export-placed/cosmac-vdp-elf2.kicad_pcb $(BUILD)/elf2-export-placed/drc.json
+	rm $(BUILD)/elf2-export-placed/drc.json
 
 $(RP2350_REF):
 	mkdir -p $(BUILD)/rp2350-ref

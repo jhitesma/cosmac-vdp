@@ -458,7 +458,7 @@ def edge_footprint():
     return fp
 
 
-def netclass(name, track, clear, via=0.6, drill=0.3, pair=None):
+def netclass(name, track, clear, via=0.5, drill=0.3, pair=None):
     nc = {'name': name, 'track_width': track, 'clearance': clear, 'via_diameter': via,
           'via_drill': drill, 'microvia_diameter': 0.3, 'microvia_drill': 0.1,
           'bus_width': 12, 'wire_width': 6, 'line_style': 0, 'schematic_color': 'rgba(0, 0, 0, 0.000)',
@@ -495,10 +495,12 @@ def write_project():
                                                  [{'netclass': 'USB', 'pattern': p} for p in ('USB_DP*', 'USB_DN*')] +
                                                  [{'netclass': 'Power', 'pattern': p} for p in
                                                   ('GND', '+5V_BUS', '+5V_MOD', '+3V3', '+1V1', 'USB_VBUS', 'VREG_LX')]},
-           # JLCPCB 4-layer limits, with a little margin (jlcpcb.com/capabilities)
+           # JLCPCB 4-layer limits (jlcpcb.com/capabilities/pcb-capabilities). Holes are
+           # 0.3 mm or more: any smaller via option moves the board to a dearer process
+           # (4-wire Kelvin test, TG155), about $33 -> $90 for five boards (2026-12-04).
            'board': {'design_settings': {'rules': {
-               'min_clearance': 0.1, 'min_track_width': 0.1, 'min_via_diameter': 0.3,
-               'min_through_hole_diameter': 0.15, 'min_via_annular_width': 0.075,
+               'min_clearance': 0.1, 'min_track_width': 0.1, 'min_via_diameter': 0.45,
+               'min_through_hole_diameter': 0.3, 'min_via_annular_width': 0.075,
                'min_hole_to_hole': 0.25, 'min_hole_clearance': 0.2, 'min_copper_edge_clearance': 0.3,
                'min_silk_clearance': 0.0, 'min_text_height': 0.8, 'min_text_thickness': 0.12,
                'min_microvia_diameter': 0.2, 'min_microvia_drill': 0.1}}},
