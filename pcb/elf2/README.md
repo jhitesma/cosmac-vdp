@@ -104,6 +104,29 @@ runs. HSTX pairs are within 3 mm, and TMDS pairs within 19 mm (about
 - impedance: HDMI pairs are 0.2/0.2 mm (about 100 Ω on JLC04161H-7628 by
   IPC-2141; check with JLCPCB's calculator).
 
+## Routing with an outside router
+
+`make pcb-export` writes `build/cosmac-vdp-elf2-unrouted.zip`: the project
+with every part placed, nothing routed except the RP2350B core, and the
+parts that must not move locked. Locked are P1, J1, J2 (HDMI), J6 (USB-C),
+J3, J4, SW1-SW3, D4, the jumpers, and the core copied from Raspberry Pi
+(U1, L1, Y1, U12 and their passives). Tell the router:
+
+- **Stackup:** 4 layers, JLCPCB JLC04161H-7628, 1.6 mm. In1 is a solid GND
+  plane and In2 a +3V3 plane: no signals on either.
+- **Rules:** 0.1 mm minimum track and space; vias 0.3/0.15 mm minimum
+  (0.6/0.3 preferred); 0.3 mm copper to the board edge.
+- **The edge tab:** nothing on it but the fingers. No tracks, vias or
+  pour. Tracks join each finger at its top end, on the card body.
+- **Differential pairs:** TMDS_D0/D1/D2/CK and HSTX_D0/D1/D2/CK (P/N),
+  100 Ω; USB_DP/USB_DN and USB_DP_C/USB_DN_C, 90 Ω. Keep each pair
+  together.
+- **Keep:** every locked track, via and zone around U1. Don't route under
+  U1, inside its ring of pins.
+
+Bring the result back as the routed `.kicad_pcb`. `make pcb` then checks
+it: KiCad's netlist must still be card.py's, and DRC must be clean.
+
 ## Next
 
 1. **Check the placement** against the Elf II itself.

@@ -90,6 +90,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "0125c4d6-552e-497c-b861-b21617b48960")
 		(at 179.375 57.58)
@@ -917,6 +918,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi_wide"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "0958e690-1369-440e-8fbf-87eb71bbe2d4")
 		(at 175 75 180)
@@ -1073,6 +1075,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "cosmac_vdp:R_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "0a9cbf59-dfed-4706-b03f-ec350ab80160")
 		(at 172.8 76.35 90)
@@ -1411,6 +1414,7 @@
 		)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "15849b3d-0028-4147-ab7b-3985c169100a")
 		(at 66 42)
@@ -1675,6 +1679,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi_wide"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "26a3bc5a-fe54-404e-8fd4-4ef054aa2f3c")
 		(at 175 74.06 180)
@@ -2380,6 +2385,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:R_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "34a92d39-f320-4962-8f83-a3a03725e774")
 		(at 177.8 59.695 90)
@@ -3343,6 +3349,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:SW_DIP_3_XKB_DSIC03LS"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "39cf9e0d-35f9-40ea-ba13-b4a3f6fedcc9")
 		(at 128 46.5 -90)
@@ -3932,6 +3939,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "430dbf25-180d-406d-b9ba-53fc768fe617")
 		(at 182.7 61.3)
@@ -4087,6 +4095,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "48a4c252-7306-4f79-b80f-337704a77a2b")
 		(at 82 42)
@@ -4351,6 +4360,7 @@
 		)
 	)
 	(footprint "Connector_IDC:IDC-Header_2x10_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "49593090-0f41-4133-a362-53ebdd3c8087")
 		(at 52 72)
@@ -4927,6 +4937,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "49c09855-80d1-4b3b-b0a5-829465b6e47a")
 		(at 183.8 76.1)
@@ -5265,6 +5276,7 @@
 		)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "52c5435f-45c7-481e-a777-2199c155fa6d")
 		(at 98 42)
@@ -5529,6 +5541,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "52f6ed50-a914-4676-9cd1-61c7b4d66f19")
 		(at 181.815 85.17)
@@ -5684,6 +5697,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "5a05cc36-3eb7-4863-a247-dbe20cf45b4f")
 		(at 214.15 82 90)
@@ -6111,6 +6125,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "5d4fbb89-c0f0-44cc-a3c8-d99d7835f43b")
 		(at 186 65.8)
@@ -6266,6 +6281,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "5f40c8bc-24de-4faa-8c6d-794c9431ae5b")
 		(at 179.3 59.7 90)
@@ -6421,6 +6437,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "6144da58-23e4-4795-a13a-40822aa0068b")
 		(at 74 42)
@@ -8960,6 +8977,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:L_Abracon_AOTA-B201610S_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "73cb4e40-955b-4f42-90e8-1f732c5449cc")
 		(at 175 76.65 180)
@@ -9454,6 +9472,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:ELF2_Bus_Edge_86"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "77915cce-5a51-4c67-8463-b0ba826730d8")
 		(at 129.154 105)
@@ -10739,6 +10758,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "7bff920d-3c0e-4398-83a8-55090b4996cb")
 		(at 170.5 63.5 180)
@@ -11077,6 +11097,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:R_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "80f07845-ed43-4632-8639-8fdf6380ee34")
 		(at 177 76.8 90)
@@ -12216,6 +12237,7 @@
 		)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "885fea97-dc0e-4ac0-b829-b25e47ad62f9")
 		(at 152 44 90)
@@ -12453,6 +12475,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "8aaadec5-ae75-4a09-88a6-59c6ec33191f")
 		(at 176.6 59.7 90)
@@ -12791,6 +12814,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:RP2350B_QFN-80_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "9067e00d-4f3b-4065-a801-c381cbb2e06a")
 		(at 178 68 180)
@@ -14016,6 +14040,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "91ffa912-20fc-4d67-a2bb-6b2775c21b5c")
 		(at 185 80.8 180)
@@ -14592,6 +14617,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "97fe8c48-2074-40de-bc70-9df1788eb2f2")
 		(at 179 76.8 -90)
@@ -14747,6 +14773,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "9a3696c5-e462-4c04-8cde-71e6a764db3a")
 		(at 169.995 67.5 180)
@@ -16000,6 +16027,7 @@
 		)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "ad39c09e-c8be-41ea-8ac7-936b31328df7")
 		(at 162 44 90)
@@ -16237,6 +16265,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "adc8cabe-f884-4ed9-b71b-fa70b1443506")
 		(at 170.5 72.3 180)
@@ -16392,6 +16421,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "add90dcf-bbf2-4fb2-a94a-889d35086db0")
 		(at 58 42)
@@ -16656,6 +16686,7 @@
 		)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "b020f7d2-2773-4aa9-a3c7-7c0a5cd89973")
 		(at 106 42)
@@ -17469,6 +17500,7 @@
 		)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "c1850fb6-ad42-4ba0-931c-f0423bbf93b6")
 		(at 114 42)
@@ -18099,6 +18131,7 @@
 		)
 	)
 	(footprint "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "c72bf809-1bdb-41f0-9ccc-a9f73da99e85")
 		(at 190 45)
@@ -18988,6 +19021,7 @@
 		)
 	)
 	(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "c9aff990-7ab7-4bc0-a4dd-ec1533764690")
 		(at 90 42)
@@ -19252,6 +19286,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "c9eafb30-a23d-4ba8-bf87-b14e8a4eab03")
 		(at 176.405 57.58 180)
@@ -19847,6 +19882,7 @@
 		)
 	)
 	(footprint "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "cc440cf0-ea10-49fc-b030-1a92717a01eb")
 		(at 178 54 180)
@@ -20229,6 +20265,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:R_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "d6b8a76c-3a7f-486f-82c2-6c753b35b019")
 		(at 178 76.8 90)
@@ -20697,6 +20734,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:HDMI_A_XUNPU_HDMI-001S"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "de4d3fce-d4b5-43ae-843a-790136e299d6")
 		(at 209.9 58 90)
@@ -21300,6 +21338,7 @@
 		)
 	)
 	(footprint "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "e61cd39c-1458-4d8a-8499-4ccaab30dd91")
 		(at 198 45)
@@ -21995,6 +22034,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "ea6864e1-ad65-4ff0-935e-e7df8cb70dad")
 		(at 172.8 74.5 90)
@@ -22150,6 +22190,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "ed3c4901-9d42-4248-b412-22704f187bc7")
 		(at 186 68.2)
@@ -22618,6 +22659,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "ef22bad2-bbb1-4330-b3d3-ad670637d438")
 		(at 170 68.5 180)
@@ -22773,6 +22815,7 @@
 		(embedded_fonts no)
 	)
 	(footprint "LED_SMD:LED_0603_1608Metric"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "f2d816d4-a703-40f4-bbbe-b9034bdc0cc7")
 		(at 205 44 180)
@@ -23554,6 +23597,7 @@
 		)
 	)
 	(footprint "cosmac_vdp:C_0402_1005Metric_RPi"
+		(locked yes)
 		(layer "F.Cu")
 		(uuid "fd580451-4590-4611-999a-67dd233b6650")
 		(at 186 70.9)

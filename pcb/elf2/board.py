@@ -24,6 +24,11 @@ card.fill_u1()
 
 FPDIR = os.environ.get('KICAD_FOOTPRINT_DIR', '/usr/share/kicad/footprints')
 OUT = os.path.join(HERE, card.NAME + '.kicad_pcb')
+if '--out' in sys.argv:
+    OUT = sys.argv[sys.argv.index('--out') + 1]
+# Placed for a reason (the slot, the case, the user, the reference board):
+# locked, so neither a router nor a placer moves them.
+FIXED = (['P1', 'J1', 'J2', 'J6', 'SW1', 'SW2', 'SW3', 'D4', 'J3', 'J4'] + ['JP%d' % i for i in range(1, 9)])
 
 # Card outline (mm), origin top-left of the card, y down. The shoulder (the
 # card's bottom edge beside the tab) is y = H; the tab hangs below it.
@@ -269,6 +274,7 @@ def transplant(board):
     nets = {n: board.FindNet(o) for n, o in REF_NETS.items()}
     for r, o in REF_PARTS.items():
         rf, of = ref.FindFootprintByReference(r), board.FindFootprintByReference(o)
+        of.SetLocked(True)
         of.SetPosition(xf(rf.GetPosition()))
         of.SetOrientationDegrees(rf.GetOrientationDegrees() + turn)
         # two-pad parts: turn ours end for end if its pads' nets come out swapped
@@ -438,6 +444,7 @@ def main():
         x, y, rot = PLACE[ref][:3]
         fp.SetPosition(pt(x, y))
         fp.SetOrientationDegrees(rot)
+        fp.SetLocked(ref in FIXED)
         for pad in fp.Pads():
             net = p['pins'].get(pad.GetNumber())
             if net:
