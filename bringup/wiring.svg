@@ -60,7 +60,7 @@
 <line x1="340" y1="388" x2="370" y2="388" class="w"/>
 <text x="374" y="392" class="n">HSTX7</text>
 <rect x="560" y="50" width="280" height="106" class="b"/>
-<text x="568" y="66" class="r">J1</text>
+<text x="568" y="66" class="r">J6</text>
 <text x="604" y="66" class="s">USB breakout (USB-C or micro-B)</text>
 <text x="832" y="86" class="p" text-anchor="end"> VBUS</text>
 <line x1="530" y1="82" x2="560" y2="82" class="w"/>
@@ -211,7 +211,7 @@
 <line x1="1120" y1="552" x2="1150" y2="552" class="w"/>
 <text x="1154" y="556" class="n">TMDS_D1N</text>
 <text x="900" y="578" class="s">R1-R8: 270 Ω, at the GPIO end, wires under 10 cm</text>
-<text x="20" y="622" class="s">J1: a USB-C breakout needs 5.1 kΩ pull-downs on CC1 and CC2 (most have them). Power: USB VBUS (5 V) feeds the Core2350B and HDMI pin 18. No other supply while bring-up runs from USB.</text>
+<text x="20" y="622" class="s">J6: a USB-C breakout needs 5.1 kΩ pull-downs on CC1 and CC2 (most have them). Power: USB VBUS (5 V) feeds the Core2350B and HDMI pin 18. No other supply while bring-up runs from USB.</text>
 <text x="20" y="640" class="s">Load firmware: hold BOOTSEL, press and release RESET, release BOOTSEL; the board appears as a USB drive; copy cosmac_vdp.uf2.</text>
 <text x="20" y="658" class="s">HDMI lanes: keep each +/- pair twisted or side by side and the same length; ground the four shield pins and DDC ground.</text>
 <text x="20" y="676" class="s">J4 is a 3.3 V logic adapter only. The 1802 bus and its 74LVC245 / 74AHCT245 buffers come after the picture works.</text>

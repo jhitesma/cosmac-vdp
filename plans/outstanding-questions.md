@@ -61,6 +61,12 @@ TMDS encoder (if red and blue are swapped on screen, the fix is in
 `firmware/src/dvi.c`, not the wiring).
 **Action:** when the Core2350B1 arrives, follow `bringup/BRINGUP.md`; record
 results here.
+**2026-12-03 (user):** Waveshare's pinout and dimension images (pasted by the
+user; the wiki refuses automated fetches): 25.4 mm square, outer and inner
+ring of pins on a 2.54 mm grid (not breadboard-friendly; perfboard fits),
+every GPIO 0-47 brought out (47 is PSRAM CS), and VBUS is the only 5 V
+input (no VSYS). Header positions are now known; the LED on GPIO 39 and the
+HSTX lane order are still to confirm on hardware.
 
 ### Q-03 · Host connections for the user's three machines
 Spec §3.3 lists the adapters. Still to confirm from schematics:
@@ -69,6 +75,52 @@ Spec §3.3 lists the adapters. Still to confirm from schematics:
 - How the AVI Elf II decodes its ports.
 - Whether port 3 (N0 set) disturbs an 1861 selected by N0 alone on these hosts.
 **Action:** check the schematics; update SPEC.md §3.2-3.3.
+**Resolved 2026-12-03 (AVI Elf II part):** from the AVI ELF II repo
+schematics (main board, Hyperboard rev 1, ELF II SD Card, STG ELF 2K Disk,
+VIP Keyboard), recorded in SPEC.md §3.3 "AVI Elf II". Every J1 signal is
+on the 86-pin bus, so the adapter is a plug-in bus card. On the stock board
+the 1861 is on N0 (ports 1/3/5/7) and the keypad/display on N2 (4-7), so
+ports 2 and 3 work only with the 1861 removed (the user's plan when using
+the card). The user has a Hyperboard rev 1, an ELF II SD Card and an STG
+ELF 2K Disk card, all unbuilt; first use is the bare board (P = 2), then the
+SD Card (P = 2, or 6 with the VIP Keyboard) or the Hyperboard (P = 5, or 2
+with its UART on 6 & 7). Every card drives `X23`, so main-board J4 moves
+there whenever P is 4 or above. Membership Card part still open.
+**Decided 2026-12-03 (user):** the card should work with the bare board and
+with each of the three cards (one at a time), so the Elf II default is
+P = 6 with main-board J4 on `X23`, and the bus card drives `X23` (jumpered) when
+it is the only card. Using the Hyperboard's parallel ports (CDP1852) needs
+P = 5 instead (SPEC.md §3.3).
+**Note:** programs name the ports through `DATA`/`CTRL` equates, so P = 5
+or 6 means re-assembling them with new values.
+
+### Q-15 · Elf II bus card (stage 2 bring-up)
+Designed 2026-12-03: `bringup/BUSCARD.md`, netlist `bringup/buscard.py`,
+GPIO map `firmware/src/pins.h`. 74LVC245A ×2 in, 74AHCT245 out (220 Ω
+series), 74LVC06A open-drain for U4 /OE, /INT and /FLAG (reset-safe), 74HC27
++ diode + jumper for X23, three port-select switches, USB and bus 5 V
+diode-ORed into the module's VBUS. **Decided 2026-12-03 (user):** no soldering
+into the expansion slots (they get real connectors later). Bring-up wires J1
+to the main board's DM2-DM4 headers instead (D0-D7, N0-N2, MRD, TPB, RUN,
+EF2, +5 V, GND; no INT, no X23), so it runs on ports 2/3 with /INT
+unconnected. A pogo-pin fixture pressed onto an empty slot is the fallback
+if INT or X23 is needed before the PCB.
+Still to confirm:
+- The module's VBUS input path: whether it tolerates ~4.6 V after a
+  Schottky (its regulator's dropout) and whether anything on the module
+  back-feeds the pin.
+- 74LVC06A partial power-down (outputs high-impedance with VCC = 0) and the
+  74AHCT245's input behaviour with VCC = 0 and 3.3 V on its inputs (USB
+  powered, Elf off): check the TI data sheets.
+- Current draw from the Elf II's 7805 (module + HDMI + logic), once built.
+- For the PCB: which face of the edge tab carries the odd pins, and board
+  thickness (1.6 mm assumed).
+- How to reach DM2-DM4 among the keys: underside headers or a wired
+  pigtail to a 2 x 10 IDC socket (BUSCARD.md). **2026-12-03 (user):** the
+  keys are soldered to the main board (so no VIP Keyboard); DM headers not
+  fitted and possibly hard to reach, but the user prefers them.
+- Firmware: the bus-monitor step (BUSCARD.md step 3) does not exist yet.
+**Action:** build on perfboard after stage 1 works; record results here.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
@@ -221,6 +273,36 @@ double-buffered palette halves, and need nothing beyond the spec.
 **Action:** when the firmware's rendering pipeline is designed (Q-04), decide
 how far ahead of the beam it renders, and whether SPEC §2.3 should promise
 palette writes show from the next line (SPEC §7 already lists line effects).
+
+### Q-13 · A CLKOUT register (GitHub #1)
+LIFE-4 (cosmac-color-life, `life-4-vdp` branch) is a host with no clock of
+its own: its CDP1802ACE runs from the card's CLKOUT (J1 pin 20), and its ROM
+sets the speed at run time (1.8 to 12 MHz). SPEC v0.2 has the pin but no
+register. Proposed in #1: `CLKOUT` at 0x0F, 100 kHz units, 0 = off, 3.2 MHz
+from power-on, left alone by `CTRL.RESET` and /CLEAR, changes without runt
+pulses. LIFE-4's emulator already implements it as a subclass of
+`model/vdp.js` (vendored unmodified at 6e71652).
+**2026-12-03:** reviewed on #1: accept, but promise "nearest, within about 2%,
+jitter-free" (integer dividers of clk_sys; ties to Q-04); add a CAPS bit;
+`model/machine.js` should follow the register. Open: whether 1802 reset under
+CLEAR needs clock edges (check the data sheet), and so whether the host needs
+a card-driven "clock good" (a J1 change: pin 16 is /CLEAR *in*).
+**Action:** after the other agent's reply on #1, draft SPEC v0.3 (spec, then
+model, then firmware).
+
+### Q-14 · Host bus timing above 6.4 MHz (GitHub #2)
+#2 proposes guaranteeing back-to-back accesses for a 12 MHz 1802 (1.33 us
+apart, TPB 83 ns wide). Reviewed on #2: TPB capture is easy for the PIO; the
+hard parts are having each `INP` byte in the PIO FIFO within 200 ns of N
+(after a select, about 330 cycles at 252 MHz to fetch the register's value;
+after each `VDATA` read, a PSRAM prefetch in the same time) and sharing PSRAM
+bandwidth between host writes, rendering and the blitter. Above 6.4 MHz the
+1802 is overclocked, so no data sheet covers it.
+**Recommendation (pending the other agent's reply):** state timing per 1802
+machine cycle; guarantee 6.4 MHz; let each card report the host clock it has
+been verified at (read-only register or CAPS field). Measure on the bring-up
+board with a fast 1802 or a bus generator.
+**Action:** settle with Q-04 and Q-13 in SPEC v0.3; measure when hardware exists.
 
 ## ⚪ Minor
 

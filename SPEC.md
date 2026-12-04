@@ -191,8 +191,58 @@ designed yet; the table records what is known.
 | Host | Adapter | /FLAG to | Notes |
 |---|---|---|---|
 | Original PE Elf | Wired to the 1802 (or a 40-pin clip on its socket) | EF2 or EF3 (EF4 is the IN button; EF1 if no 1861) | Port 4 decoded by N2 alone |
-| AVI Elf II reproduction | Card for the 86-pin bus | EF2 or EF3 (EF4 is IN; EF1 is the 1861) | Ports 1 and 4 in use; check its decoding |
+| AVI Elf II reproduction | Card for the 86-pin bus | EF2 or EF3 (EF4 is IN; EF1 is the 1861) | Everything J1 needs is on the bus; ports below |
 | 1802 Membership Card | Cable to the 30-pin header, if it carries the bus; otherwise to the 1802 | EF1 or EF2 (EF3 is serial, EF4 is IN) | Header pin assignments to confirm from the schematic |
+
+#### AVI Elf II
+
+From the AVI ELF II schematics (github.com/awasson/AVI-ELF-II, `notes/`;
+main board dated 2023-10-23). The 86-pin bus carries D0–D7 (pins 62, 58,
+54, 50, 46, 42, 38, 34), N0/N1/N2 (76/72/68), MRD (30), TPB (32), RUN (14,
+the 1802's /CLEAR), INT (20), EF1–EF4 (66/70/74/78), +5 V (1–4) and GND (5,
+7, 80, 82). The 1802 clock is 1.79 MHz. The project's prototyping card
+(`gerbers/AVIELF2Prototyping`) has the edge connector with labelled fingers.
+
+On the main board the keypad (INP 4) and data display (OUT 4) are selected
+by jumper J4, which defaults to N2 alone, so they answer ports 4–7. The
+1861's DISP ON is selected by J11/J12, which defaults to N0 alone, so it
+answers ports 1, 3, 5 and 7. Every expansion card below drives `X23`
+(port 4 fully decoded) and `I61`/`I69` (OUT 1/INP 1 fully decoded) on the
+bus. Moving J4 to `X23` frees ports 5–7, and jumpering the 1861 to `I61`/`I69`
+lets it stay fitted.
+
+Rows below the first two assume the 1861 is removed or on `I61`/`I69`; on the
+Hyperboard, the CDP1863 on OUT 1 then needs the 1861 removed.
+
+| Configuration | Ports the host uses | Card port P |
+|---|---|---|
+| Main board alone, 1861 removed | 4 (seen on 4–7) | **2** |
+| Main board alone, 1861 removed, bus card driving `X23`, J4 on `X23` | 4 | **6** (or 2, 3, 5) |
+| Main board alone, 1861 fitted and on N0 | 1, 3, 5, 7 (1861); 4–7 | none: remove the 1861 |
+| + ELF II SD Card | 1, 4, 5 (decoded only when N1 = 0) | **2**, or **6** with J4 on `X23` |
+| + SD Card + VIP Keyboard (OUT 2 selects the key) | 1, 2 (OUT), 4, 5 | **6**, with J4 on `X23` |
+| + Hyperboard rev 1, UART on 2 & 3, PFG on OUT 1, CDP1852 ports on 7 | 1, 2, 3, 4, 7 | **5**, with J4 on `X23` |
+| + Hyperboard rev 1, UART on 6 & 7, CDP1852 ports not jumpered | 1, 4, 6, 7 | **2**, with J4 on `X23` |
+| + Hyperboard rev 1, UART on 2 & 3, CDP1852 ports not jumpered | 1 or 5, 2, 3, 4 | **6**, with J4 on `X23` |
+| + STG ELF 2K Disk card | 1, 2, 3, 4 | **5** or **6**, with J4 on `X23` |
+
+**One setting for every configuration: P = 6, with main-board J4 on `X23`.**
+Ports 6 and 7 are free with any one of the three cards. Each card drives
+`X23`. With no card fitted, the VDP's bus card drives `X23` itself: N = 4
+decoded, through a diode, the way the SD Card and Hyperboard do it. A jumper
+disables that output whenever another card is fitted (the ELF 2K card drives
+`X23` from a gate output, not a diode). The one thing given up is the
+Hyperboard's CDP1852 parallel ports: they can only sit on 3 or 7, and 3 is the
+UART's. To use them (the ASCII keyboard, for example), set P = 5 with the
+Hyperboard; the SD Card uses port 5, so that setting does not work with it.
+
+The Hyperboard's CDP1853s put a strobe for every port on the bus (`I61`–`I67`
+for OUT 1–7, `I69`–`I6F` for INP 1–7); its UART (J14) takes 2 & 3 or 6 & 7,
+its parallel ports (J4/J5) 3 or 7 and its CDP1863 (J3) OUT 1 or 5. Free EF
+inputs depend on jumpers: the Hyperboard can use EF2 (cassette, J18), EF3
+(input port, J16) and EF1–EF4 (UART, J13); the ELF 2K card reads serial on
+EF3; the VIP Keyboard puts its key on EF2, EF3 or EF4. /FLAG is optional
+(poll `STATUS` instead).
 
 ## 4. Programming model
 

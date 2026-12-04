@@ -49,6 +49,14 @@ test:
 	@cmp -s $(BUILD)/wiring.svg bringup/wiring.svg \
 	  && echo "ok   bringup/wiring.svg is up to date" \
 	  || { echo "FAIL bringup/wiring.svg is stale: run make docs"; exit 1; }
+	$(PY) bringup/buscard.py $(BUILD)/buscard.svg
+	@cmp -s $(BUILD)/buscard.svg bringup/buscard.svg \
+	  && echo "ok   bringup/buscard.svg is up to date" \
+	  || { echo "FAIL bringup/buscard.svg is stale: run make docs"; exit 1; }
+	$(PY) bringup/checklist.py $(BUILD)/checklist.html
+	@cmp -s $(BUILD)/checklist.html bringup/checklist.html \
+	  && echo "ok   bringup/checklist.html is up to date" \
+	  || { echo "FAIL bringup/checklist.html is stale: run make docs"; exit 1; }
 	$(NODE) --test --test-reporter=dot model/test/
 	$(NODE) conformance/run.mjs $(BUILD)/conformance
 	$(PY) tools/mksite.py $(BUILD)/site
@@ -98,6 +106,8 @@ fw:
 
 docs: test
 	cp $(BUILD)/wiring.svg bringup/wiring.svg
+	cp $(BUILD)/buscard.svg bringup/buscard.svg
+	cp $(BUILD)/checklist.html bringup/checklist.html
 	$(PY) -c "from PIL import Image; Image.open('$(BUILD)/testpattern.ppm').save('bringup/testpattern.png')"
 
 flash: fw

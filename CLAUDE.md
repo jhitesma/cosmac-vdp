@@ -8,7 +8,7 @@ module); the spec is the contract and hardware conforms to it.
 ## Commands
 
 - `make test` builds and runs the host tests (test pattern, bring-up wiring
-  netlist check, that `bringup/wiring.svg` is current, the reference model's
+  and bus-card netlist checks, that their SVGs are current, the reference model's
   unit tests, and the conformance suite). Run it before every commit; CI runs the same thing and
   also builds the firmware.
 - `make conformance` re-records `conformance/expected.json` (frame hashes)
@@ -30,7 +30,8 @@ module); the spec is the contract and hardware conforms to it.
   change; CI runs it.
 - `make fw` builds the RP2350 firmware to `build/fw/cosmac_vdp.uf2` (ARM
   toolchain + `PICO_SDK_PATH`, both in the dev container).
-- `make docs` regenerates `bringup/wiring.svg` and `bringup/testpattern.png`.
+- `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,
+  `bringup/checklist.html` and `bringup/testpattern.png`.
 - `make flash` loads the firmware with picotool (board in BOOTSEL mode and
   visible inside the container; on macOS/Windows copy the .uf2 from the host).
 - `make tools` prints toolchain versions.
@@ -40,8 +41,13 @@ module); the spec is the contract and hardware conforms to it.
 ## Layout
 
 - `SPEC.md` the contract: header, ports, register map, modes, reset state.
-- `bringup/` breadboard bring-up: `wiring.py` netlist (generates
-  `wiring.svg`), `BRINGUP.md`, `testpattern.png`.
+- `bringup/` bring-up: `wiring.py` netlist (generates `wiring.svg`),
+  `BRINGUP.md`, `testpattern.png`; stage 2, the Elf II bus card:
+  `buscard.py` (generates `buscard.svg`, checked against
+  `firmware/src/pins.h`, the GPIO map), `BUSCARD.md`; `checklist.py`
+  generates `checklist.html` (every wire of the perfboard, to tick off) from
+  both netlists, republished by hand as the private claude.ai artifact "VDP
+  bus card wiring" (ticks live in its db, so republishing keeps them).
 - `firmware/` Pico SDK project (`PICO_BOARD=waveshare_core2350b`):
   `src/dvi.c` HSTX DVI, `src/pattern.c` test pattern, `test/` host tests.
 - `model/` the JavaScript reference model (ES modules, no dependencies):

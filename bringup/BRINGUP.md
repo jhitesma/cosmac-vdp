@@ -1,6 +1,8 @@
 # COSMAC VDP bring-up on a breadboard
 
-The first step is a picture on a monitor. The 1802 bus comes later. This
+The first step is a picture on a monitor. The 1802 bus is stage 2
+(`BUSCARD.md`). The Core2350B's inner ring of pins keeps it off a
+breadboard, so build on perfboard (see `BUSCARD.md`, "Building it"). This
 uses a bare Waveshare **Core2350B1** (RP2350B, 2 MB PSRAM) without its USB
 adapter board.
 
@@ -16,7 +18,7 @@ header **P2**; GPIO 0–14 on **P1**; GPIO 15–29 on **P3**.
 | Ref | Part | Notes |
 |---|---|---|
 | U1 | Waveshare Core2350B1 | Any Core2350B works; B0 has no PSRAM |
-| J1 | USB breakout, USB-C or micro-B | A USB-C breakout needs 5.1 kΩ pull-downs on CC1 and CC2 (most include them) |
+| J6 | USB breakout, USB-C or micro-B | A USB-C breakout needs 5.1 kΩ pull-downs on CC1 and CC2 (most include them) |
 | SW1, SW2 | Two pushbuttons | BOOTSEL and RESET (the adapter board would have had these) |
 | J2 | HDMI type A breakout | Any breakout that brings out all 19 pins |
 | R1–R8 | 270 Ω, 1/4 W | One per HSTX pin, at the GPIO end |
@@ -25,7 +27,7 @@ header **P2**; GPIO 0–14 on **P1**; GPIO 15–29 on **P3**.
 
 ## Wiring notes
 
-- **USB:** J1's D+ and D− go straight to P2 `USBD_P` and `USBD_N`. The module
+- **USB:** J6's D+ and D− go straight to P2 `USBD_P` and `USBD_N`. The module
   has its own series resistors. USB here is 12 Mbit/s, so breadboard wires are
   fine.
 - **Video:** GPIO 12–19 go through R1–R8 to the HDMI pins, in the Pico DVI Sock

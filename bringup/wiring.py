@@ -32,7 +32,7 @@ PARTS = {
      ('P3', 'GPIO18',  'HSTX6'),
      ('P3', 'GPIO19',  'HSTX7'),
  ], 'R'),
- 'J1': ('USB breakout (USB-C or micro-B)', [
+ 'J6': ('USB breakout (USB-C or micro-B)', [
      ('', 'VBUS', '+5V'), ('', 'D+', 'USB_DP'), ('', 'D-', 'USB_DN'), ('', 'GND', 'GND'),
  ], 'L'),
  'SW1': ('BOOTSEL pushbutton', [('1', '1', 'BOOTSEL'), ('2', '2', 'GND')], 'L'),
@@ -109,7 +109,7 @@ def svg(path):
         return h
 
     h_u1 = box('U1', 40, y)
-    cols = [(560, ['J1', 'SW1', 'SW2', 'J3', 'J4']), (1060, ['J2'] + ['R%d' % i for i in range(1, 9)])]
+    cols = [(560, ['J6', 'SW1', 'SW2', 'J3', 'J4']), (1060, ['J2'] + ['R%d' % i for i in range(1, 9)])]
     bottom = y + h_u1
     for cx, refs in cols:
         cy = y
@@ -131,7 +131,7 @@ def svg(path):
             cy += 20
         bottom = max(bottom, cy)
     notes = [
-        'J1: a USB-C breakout needs 5.1 kΩ pull-downs on CC1 and CC2 (most have them). Power: USB VBUS (5 V) feeds the Core2350B and HDMI pin 18. No other supply while bring-up runs from USB.',
+        'J6: a USB-C breakout needs 5.1 kΩ pull-downs on CC1 and CC2 (most have them). Power: USB VBUS (5 V) feeds the Core2350B and HDMI pin 18. No other supply while bring-up runs from USB.',
         'Load firmware: hold BOOTSEL, press and release RESET, release BOOTSEL; the board appears as a USB drive; copy cosmac_vdp.uf2.',
         'HDMI lanes: keep each +/- pair twisted or side by side and the same length; ground the four shield pins and DDC ground.',
         'J4 is a 3.3 V logic adapter only. The 1802 bus and its 74LVC245 / 74AHCT245 buffers come after the picture works.',
