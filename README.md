@@ -20,6 +20,7 @@ on hardware yet.
 |---|---|
 | [`SPEC.md`](SPEC.md) | The specification: header, ports, registers, modes |
 | [`bringup/BRINGUP.md`](bringup/BRINGUP.md) | Breadboard bring-up on a Waveshare Core2350B |
+| [HDMI wiring guide](https://jhitesma.github.io/cosmac-vdp/bringup/hdmi.html) | Core2350B to HDMI breakout, wire by wire, to tick off |
 | [`firmware/`](firmware/) | RP2350 firmware (Pico SDK) |
 | [`plans/outstanding-questions.md`](plans/outstanding-questions.md) | What's open |
 

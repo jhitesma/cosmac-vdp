@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VDP HDMI wiring</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday workshop: a builder at the bench with the iron hot, one wire at a time
+   IDEA a kit manual's wiring step, both boards drawn pad for pad, the wire for this step drawn between them
+   PICTURE the Core2350B and the HDMI breakout side by side, the chosen wire bold, its two pads ringed
+   COLOUR solder-mask green band, gold pads, wires in DVI lane colours (D0 blue, D1 green, D2 red, clock violet)
+   TYPE Barlow Condensed headings + Barlow text
+   LAYOUT green band with title and progress; drawing + step card left (sticky), wire list right; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1411);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b62,#9db0a5);--rule:light-dark(#dde5e0,#24342c);--pcb:light-dark(#1d5a3c,#163f2b);--pcbink:#f1f7f3;--soft:light-dark(#f2f6f3,#121d18);--done:light-dark(#21804e,#4fc184);
+--d0:light-dark(#2263d6,#6b9cff);--d1:light-dark(#178a48,#4fc184);--d2:light-dark(#cf2e2e,#ff6b6b);--ck:light-dark(#7d45d0,#b48cff);--g:light-dark(#3d4a43,#b7c4bc);--p:light-dark(#c8740c,#f0a040)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:-.01em}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.top{background:var(--pcb);color:var(--pcbink)}
+.in{max-width:1240px;margin:auto}
+.top .in{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px 48px;align-items:end}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;margin:0 0 8px;font-weight:700;text-wrap:balance}
+.top p{margin:0;max-width:62ch;opacity:.9}
+.big{font-size:clamp(40px,6vw,64px);font-weight:700;line-height:1}
+.big small{font-size:.42em;font-weight:600;opacity:.8}
+.meter{height:10px;border-radius:5px;background:color-mix(in srgb,var(--pcbink) 22%,transparent);overflow:hidden;margin:10px 0 6px}
+.meter i{display:block;height:100%;background:#f3b47a;width:0;transition:width .3s}
+#status{font-size:14px;opacity:.85}
+main .in{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:28px;align-items:start}
+.stage{position:sticky;top:12px}
+.fig{background:var(--soft);border-radius:14px;padding:8px}
+.fig svg{display:block;width:100%;height:auto}
+.tools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:10px 2px 0;font-size:15px;color:var(--mute)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:38px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #f3b47a;outline-offset:2px}
+button.go{background:var(--pcb);color:var(--pcbink);border-color:var(--pcb)}
+.card{margin-top:14px;border:1px solid var(--rule);border-radius:14px;padding:16px 18px}
+.card h2{font-size:clamp(26px,3vw,34px);line-height:1.05;margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.card .where{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:6px 0 12px}
+.card .where b{font-weight:600}
+.card .note{color:var(--mute);margin:0 0 12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-block;font:600 14px Barlow,sans-serif;padding:2px 9px;border-radius:99px;color:#fff;white-space:nowrap}
+.list h3{font:700 20px "Barlow Condensed",sans-serif;margin:18px 0 6px}
+.list h3:first-child{margin-top:0}
+.pairbox{border-radius:12px;padding:4px 4px 6px;margin:10px 0;border:2px solid var(--lane)}
+.pairbox h3{margin:4px 10px 0;color:var(--lane)}
+.pairbox .sub{margin:0 10px 4px;font-size:14px;color:var(--mute)}
+.matched{display:block;border-left:5px solid var(--lane);background:color-mix(in srgb,var(--lane) 10%,transparent);padding:8px 12px;border-radius:6px;margin:0 0 12px}
+.badge{font:600 12px Barlow,sans-serif;border:1.5px solid var(--lane);color:var(--lane);border-radius:99px;padding:0 7px;white-space:nowrap}
+.row{display:flex;align-items:center;gap:4px;border-radius:10px}
+.row.sel{background:var(--soft);box-shadow:inset 3px 0 0 var(--ink)}
+.row input{width:22px;height:22px;margin:11px;accent-color:var(--done);flex:none;cursor:pointer}
+.row button{flex:1;text-align:left;border:0;background:none;padding:6px 8px 6px 0;font-weight:500;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.row.done button .t{color:var(--mute);text-decoration:line-through}
+.row .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.foot{border-top:1px solid var(--rule)}
+.foot .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 40px}
+.foot h2{font-size:24px;margin:0 0 6px}
+.foot ul{margin:0;padding-left:20px}
+.foot li{margin:4px 0}
+#confirm{display:none;gap:8px;align-items:center;flex-wrap:wrap}
+#confirm.on{display:flex}
+a{color:inherit;text-underline-offset:2px}
+kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4px;padding:0 5px}
+@keyframes ring{from{stroke-opacity:1;r:20px}to{stroke-opacity:.15;r:30px}}
+.pulse{animation:ring 1.1s ease-out infinite}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+@media(max-width:900px){main .in,.top .in{grid-template-columns:minmax(0,1fr)}.stage{position:static}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="in">
+  <div>
+    <h1>Wiring the Core2350B to the HDMI breakout</h1>
+    <p>Fifteen wires: the module and five breakout pins to a ground rail, one for +5 V, and eight video signals in four pairs. Each signal goes through a 270 Ω resistor at the module end, and the two wires of a pair are cut to the same length. Pick a wire to see both of its pads, then tick it off.</p>
+  </div>
+  <div>
+    <div class="big"><span id="n">0</span><small> / <span id="tot">14</span> wires done</small></div>
+    <div class="meter"><i id="bar"></i></div>
+    <div id="status">Saved in this browser</div>
+  </div>
+</div></header>
+
+<main class="band"><div class="in">
+  <div class="stage">
+    <div class="fig"><svg id="pic" viewBox="0 0 1000 620" role="img" aria-label="The two boards with the chosen wire drawn between them"></svg></div>
+    <div class="tools">
+      <span>Seen from</span>
+      <span class="seg"><button id="vTop" aria-pressed="true">Component side</button><button id="vBot" aria-pressed="false">Solder side</button></span>
+      <span><kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> tick</span>
+    </div>
+    <div class="card" id="card"></div>
+  </div>
+  <div class="list" id="list"></div>
+</div></main>
+
+<section class="band foot"><div class="in">
+  <div>
+    <h2>Before you start</h2>
+    <ul>
+      <li>Drawn for the Waveshare Core2350B and the common "J-19P" HDMI type A breakout: two rows of ten holes, the connector below them.</li>
+      <li>Hold your module next to the drawing: the pad labels come from Waveshare's photo of the Core2350B's silkscreen. If yours differ, trust the board.</li>
+      <li>The breakout's pin numbers are the seller's. Beep pin 1 to the first contact on the connector before trusting them.</li>
+      <li>Have eight 270 Ω resistors (R1-R8 in <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/wiring.py"><code>bringup/wiring.py</code></a>).</li>
+    </ul>
+  </div>
+  <div>
+    <h2>While you wire</h2>
+    <ul>
+      <li>Keep the eight signal wires under 10 cm, each + and − pair side by side and the same length.</li>
+      <li>Put each resistor right at the module pad, then the wire to the breakout.</li>
+      <li>Polarity matters: the firmware drives each − line inverted (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/firmware/src/dvi.c"><code>firmware/src/dvi.c</code></a>).</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Leave unwired</h2>
+    <p id="nc" style="margin:0 0 10px"></p>
+    <p style="margin:0 0 12px">Then flash the test pattern (<code>make fw</code>, <code>make flash</code>) and follow <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/BRINGUP.md"><code>bringup/BRINGUP.md</code></a>.</p>
+    <button id="reset">Clear all ticks</button>
+    <span id="confirm"><span>Clear every tick?</span><button id="yes" class="go">Clear</button><button id="no">Keep</button></span>
+  </div>
+</div></section>
+<footer class="band" style="padding-top:0;color:var(--mute);font-size:15px"><div class="in">Stage 1 bring-up of <a href="https://github.com/jhitesma/cosmac-vdp">COSMAC VDP</a>, a DVI video card for CDP1802 systems. Generated from the bring-up netlist by <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/hdmiguide.py"><code>bringup/hdmiguide.py</code></a>; ticks are kept in this browser.</div></footer>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const items = D.items;
+const LANE = {d0: 'D0', d1: 'D1', d2: 'D2', ck: 'Clock', g: 'Ground', p: 'Power'};
+const ns = 'http://www.w3.org/2000/svg';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const KEY = 'vdp-hdmi-ticks';
+let ticks = {}, cur = 0, flip = false, ref = null, writing = false, again = false, timer = 0;
+try { ticks = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+function local() { try { localStorage.setItem(KEY, JSON.stringify(ticks)); } catch (e) {} }
+const say = t => { document.getElementById('status').textContent = t; };
+
+// geometry: module pads on a 44 grid, breakout header on a 40 grid, GND rail at the bottom
+const CB = {x: 20, y: 60, s: 440, p: 44}, HB = {w: 440, h: 320, p: 40};
+let RAIL = 0, tall = null;
+function layout() {   // side by side, or stacked when the drawing is narrow (phones)
+  const t = document.getElementById('pic').parentNode.clientWidth < 560;
+  if (t === tall) return false;
+  tall = t;
+  Object.assign(HB, t ? {x: 20, y: 580} : {x: 540, y: 150});
+  RAIL = t ? 960 : 585;
+  document.getElementById('pic').setAttribute('viewBox', t ? '0 0 480 1000' : '0 0 1000 620');
+  return true;
+}
+const col = c => flip ? 9 - c : c;
+const corePt = ([r, c]) => [CB.x + 22 + col(c) * CB.p, CB.y + 22 + r * CB.p];
+const hdmiPt = ([r, c]) => [HB.x + 40 + col(c) * HB.p, HB.y + 50 + r * 44];
+const coreLabel = ([r, c]) => { const v = D.core[r][c]; return /^\d+$/.test(v) ? 'GP' + v : (D.coreNames[v] || v); };
+const hdmiLabel = ([r, c]) => D.hdmi[r][c];
+const ord = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+const lc = l => 'var(--' + l + ')';
+const title = it => it.rail
+  ? (it.core ? 'Module ' + coreLabel(it.core) : 'HDMI pin ' + hdmiLabel(it.hdmi)) + ' → GND rail'
+  : coreLabel(it.core) + (it.via ? ' → ' + it.via + ' 270 Ω' : '') + ' → HDMI pin ' + hdmiLabel(it.hdmi);
+
+function wirePath(it) {
+  if (it.rail) {
+    const [x, y] = it.core ? corePt(it.core) : hdmiPt(it.hdmi);
+    const jog = !it.core && it.hdmi[0] === 0 ? 20 : 0;   // top-row pins step between the bottom-row holes
+    return {d: `M${x} ${y} L${x + jog} ${y + (jog ? 22 : 0)} L${x + jog} ${RAIL}`, end: [x + jog, RAIL]};
+  }
+  const [x0, y0] = corePt(it.core), [x3, y3] = hdmiPt(it.hdmi);
+  const y1 = y0 + (y0 > 280 ? 150 : -60), y2 = y3 + (it.hdmi[0] === 0 ? -110 : 150);
+  const P = [[x0, y0], [x0 + 60, y1], [x3, y2], [x3, y3]];
+  const at = t => [0, 1].map(k => (1 - t) ** 3 * P[0][k] + 3 * (1 - t) ** 2 * t * P[1][k] + 3 * (1 - t) * t * t * P[2][k] + t ** 3 * P[3][k]);
+  return {d: `M${x0} ${y0} C${x0 + 60} ${y1} ${x3} ${y2} ${x3} ${y3}`, at};
+}
+
+function boards() {
+  let s = '';
+  // module
+  s += `<rect x="${CB.x}" y="${CB.y}" width="${CB.s}" height="${CB.s}" rx="16" fill="#1c3f8f"/>`;
+  if (!flip) {
+    s += `<rect x="${CB.x + 128}" y="${CB.y + 230}" width="150" height="150" rx="6" fill="#16181b"/>
+      <text x="${CB.x + 203}" y="${CB.y + 310}" fill="#8a9099" font-size="15" text-anchor="middle">RP2350B</text>
+      <rect x="${CB.x + 272}" y="${CB.y + 116}" width="86" height="56" rx="4" fill="#eef0f2"/>`;
+  } else s += `<text x="${CB.x + 220}" y="${CB.y + 230}" fill="#9fb4e6" font-size="18" text-anchor="middle">solder side</text>`;
+  s += `<text x="${CB.x}" y="${CB.y - 18}" class="bt">Waveshare Core2350B</text>`;
+  // breakout
+  s += `<rect x="${HB.x}" y="${HB.y}" width="${HB.w}" height="${HB.h}" rx="10" fill="#1d7a3a"/>
+    <rect x="${HB.x + 16}" y="${HB.y + 24}" width="${HB.w - 32}" height="96" fill="none" stroke="#e9f3ec" stroke-width="2"/>`;
+  for (let c = 0; c < 10; c++) s += `<line x1="${HB.x + 40 + col(c) * HB.p}" y1="${HB.y + 118}" x2="${HB.x + 180 + c * 9}" y2="${HB.y + 250}" stroke="#2c9a50" stroke-width="3"/>`;
+  s += `<rect x="${HB.x + 150}" y="${HB.y + 250}" width="140" height="100" rx="6" fill="#c9ced3" stroke="#8d949b"/>
+    <rect x="${HB.x + 172}" y="${HB.y + 290}" width="96" height="40" rx="4" fill="#5c6369"/>
+    <text x="${HB.x}" y="${HB.y - 18}" class="bt">HDMI breakout${flip ? ' (solder side)' : ''}</text>`;
+  s += `<line x1="20" y1="${RAIL}" x2="${tall ? 460 : 980}" y2="${RAIL}" stroke="var(--g)" stroke-width="6" stroke-linecap="round"/>
+    <text x="20" y="${RAIL + 28}" class="bt">GND rail</text>`;
+  return s;
+}
+
+function pad(x, y, text, st) {
+  const fill = st.done ? lc(st.lane) : '#d9b979', ink = st.done ? '#fff' : '#20180c';
+  const ring = st.used && !st.done ? `<circle cx="${x}" cy="${y}" r="20" fill="none" stroke="${lc(st.lane)}" stroke-width="3"/>` : '';
+  return `${ring}<circle cx="${x}" cy="${y}" r="17" fill="${fill}" data-k="${st.k}" style="cursor:${st.k ? 'pointer' : 'default'}"/>
+    <text x="${x}" y="${y + 4.5}" font-size="${text.length > 2 ? 11 : 13}" font-weight="600" fill="${ink}" text-anchor="middle" pointer-events="none">${esc(text)}</text>`;
+}
+
+function draw() {
+  const used = {};
+  items.forEach((it, i) => {
+    if (it.core) used['c' + it.core] = used['c' + it.core] || {i, lane: it.lane};
+    if (it.hdmi) used['h' + it.hdmi] = {i, lane: it.lane};
+  });
+  let s = `<style>.bt{font:700 22px "Barlow Condensed",sans-serif;fill:var(--ink)}</style>` + boards();
+  D.core.forEach((row, r) => row.forEach((v, c) => {
+    if (v === null) return;
+    const u = used['c' + [r, c]], [x, y] = corePt([r, c]);
+    s += pad(x, y, v, {used: !!u, lane: u && u.lane, done: u && ticks[items[u.i].id], k: u ? 'c' + u.i : ''});
+  }));
+  D.hdmi.forEach((row, r) => row.forEach((v, c) => {
+    const u = used['h' + [r, c]], [x, y] = hdmiPt([r, c]);
+    s += pad(x, y, v, {used: !!u, lane: u && u.lane, done: u && ticks[items[u.i].id], k: u ? 'h' + u.i : ''});
+  }));
+  items.forEach((it, i) => {
+    if (i === cur) return;
+    const w = wirePath(it), done = ticks[it.id];
+    s += `<path d="${w.d}" fill="none" stroke="${lc(it.lane)}" stroke-width="${done ? 2.5 : 1.5}" stroke-opacity="${done ? .75 : .3}" ${done ? '' : 'stroke-dasharray="4 5"'} pointer-events="none"/>`;
+  });
+  const it = items[cur], w = wirePath(it);
+  const mate = it.partner && items.find(m => m.id === it.partner);
+  if (mate) {   // the other half of the pair: same length, run beside it
+    const m = wirePath(mate);
+    s += `<path d="${m.d}" fill="none" stroke="${lc(mate.lane)}" stroke-width="4" stroke-dasharray="10 6" stroke-linecap="round" stroke-opacity=".8"/>`;
+    for (const p of [corePt(mate.core), hdmiPt(mate.hdmi)])
+      s += `<circle cx="${p[0]}" cy="${p[1]}" r="21" fill="none" stroke="${lc(mate.lane)}" stroke-width="3" stroke-dasharray="5 4"/>`;
+  }
+  s += `<path d="${w.d}" fill="none" stroke="var(--soft)" stroke-width="12" stroke-linecap="round"/>
+    <path d="${w.d}" fill="none" stroke="${lc(it.lane)}" stroke-width="6" stroke-linecap="round"/>`;
+  if (w.end) s += `<circle cx="${w.end[0]}" cy="${w.end[1]}" r="8" fill="${lc(it.lane)}"/>`;
+  if (it.via) {
+    const [x, y] = w.at(0.2);
+    s += `<rect x="${x - 24}" y="${y - 10}" width="48" height="20" rx="5" fill="#e6d3b0" stroke="${lc(it.lane)}" stroke-width="3"/>
+      <text x="${x + 32}" y="${y + 6}" font-size="16" font-weight="600" fill="var(--ink)">${esc(it.via)}</text>`;
+  }
+  for (const p of [it.core && corePt(it.core), it.hdmi && hdmiPt(it.hdmi)].filter(Boolean))
+    s += `<circle class="pulse" cx="${p[0]}" cy="${p[1]}" r="24" fill="none" stroke="${lc(it.lane)}" stroke-width="5" pointer-events="none"/>`;
+  document.getElementById('pic').innerHTML = s;
+}
+
+function card() {
+  const it = items[cur], rows = [];
+  if (it.core) {
+    const [r, c] = it.core;
+    rows.push(['Module', `pad <b>${esc(D.core[r][c])}</b> (${esc(coreLabel(it.core))}): column ${col(c) + 1} from the left, row ${r + 1} from the top`]);
+  } else rows.push(['Module', 'nothing: this wire goes to the GND rail']);
+  if (it.via) rows.push(['Resistor', `${esc(it.via)}, 270 Ω, soldered at the module pad`]);
+  if (it.hdmi) {
+    const [r, c] = it.hdmi, p = D.hdmi[r][c];
+    rows.push(['Breakout', `pin <b>${esc(p)}</b> (${esc(D.hdmiNames[p])}): ${r ? 'bottom' : 'top'} row, ${ord(col(c) + 1)} from the left`]);
+  } else rows.push(['Other end', 'the GND rail']);
+  const done = !!ticks[it.id];
+  document.getElementById('card').innerHTML = `
+    <h2><span>${esc(title(it))}</span><span class="chip" style="background:${lc(it.lane)}">${esc(it.via ? it.sig : LANE[it.lane] + ' · ' + it.sig)}</span></h2>
+    <div class="where">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')}</div>
+    ${it.partner ? (() => { const m = items.find(x => x.id === it.partner); return `<span class="matched" style="--lane:${lc(it.lane)}"><b>Length-matched pair.</b> Cut this wire the same length as its partner, <b>${esc(title(m))}</b> (dashed in the drawing), and run the two side by side or twisted, under 10 cm.${ticks[m.id] ? ' The partner is already in: match it.' : ''}</span>`; })() : `<p class="note">${it.note ? esc(it.note) : ''}${it.rail ? ' Length doesn\'t matter.' : ''}</p>`}
+    <div class="btns"><button id="prev" ${cur ? '' : 'disabled'}>Previous</button>
+      <button id="tick" class="go">${done ? 'Undo tick' : cur < items.length - 1 ? 'Wired, next' : 'Wired'}</button>
+      <button id="next" ${cur < items.length - 1 ? '' : 'disabled'}>Next</button></div>
+    <p class="note" style="margin:10px 0 0">Wire ${cur + 1} of ${items.length}${done ? ' · done' : ''}</p>`;
+}
+
+function list() {
+  let html = '', g = '', box = false;
+  items.forEach((it, i) => {
+    if (it.group !== g) {
+      g = it.group;
+      if (box) html += '</div>';
+      box = !!it.partner;
+      html += box ? `<div class="pairbox" style="--lane:${lc(it.lane)}"><h3>${esc(g)}</h3><p class="sub">These two wires: same length, side by side</p>` : `<h3>${esc(g)}</h3>`;
+    }
+    const done = !!ticks[it.id];
+    html += `<div class="row${i === cur ? ' sel' : ''}${done ? ' done' : ''}">
+      <input type="checkbox" data-i="${i}" ${done ? 'checked' : ''} aria-label="Done: ${esc(title(it))}">
+      <button data-i="${i}"><span class="t">${esc(title(it))}</span>${it.partner ? `<span class="badge" style="--lane:${lc(it.lane)}">matched</span>` : `<span class="dot" style="background:${lc(it.lane)}"></span>`}</button></div>`;
+  });
+  if (box) html += '</div>';
+  document.getElementById('list').innerHTML = html;
+}
+
+function render() {
+  draw(); card(); list();
+  const n = items.filter(it => ticks[it.id]).length;
+  document.getElementById('n').textContent = n;
+  document.getElementById('tot').textContent = items.length;
+  document.getElementById('bar').style.width = (100 * n / items.length) + '%';
+}
+
+async function flush() {
+  if (!ref) return;
+  if (writing) { again = true; return; }
+  writing = true;
+  try { await ref.set({ticks}); say('Saved'); }
+  catch (e) { say(e && e.code === 'invalid_argument' ? 'Read-only here: ticks stay in this browser' : 'Not saved to the cloud yet; kept in this browser'); }
+  writing = false;
+  if (again) { again = false; flush(); }
+}
+function changed() {
+  local(); render();
+  if (ref) { say('Saving…'); clearTimeout(timer); timer = setTimeout(flush, 500); }
+  else say('Saved in this browser');
+}
+function toggle(i, on) {
+  const id = items[i].id;
+  if (on === undefined ? !ticks[id] : on) ticks[id] = Date.now(); else delete ticks[id];
+  changed();
+}
+const go = i => { cur = Math.max(0, Math.min(items.length - 1, i)); render(); };
+
+document.getElementById('list').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-i]');
+  if (b) go(+b.dataset.i);
+});
+document.getElementById('list').addEventListener('change', ev => {
+  const i = +ev.target.dataset.i;
+  cur = i; toggle(i, ev.target.checked);
+});
+document.getElementById('card').addEventListener('click', ev => {
+  const id = ev.target.id;
+  if (id === 'prev') go(cur - 1);
+  else if (id === 'next') go(cur + 1);
+  else if (id === 'tick') {
+    const was = ticks[items[cur].id];
+    toggle(cur);
+    if (!was && cur < items.length - 1) go(cur + 1);
+  }
+});
+document.getElementById('pic').addEventListener('click', ev => {
+  const k = ev.target.dataset && ev.target.dataset.k;
+  if (k) go(+k.slice(1));
+});
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest('input,textarea') && ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+  if (ev.key === 'ArrowDown' || ev.key === 'j') { ev.preventDefault(); go(cur + 1); }
+  else if (ev.key === 'ArrowUp' || ev.key === 'k') { ev.preventDefault(); go(cur - 1); }
+  else if (ev.key === ' ' && !ev.target.closest('button')) { ev.preventDefault(); toggle(cur); }
+});
+const setFlip = f => {
+  flip = f;
+  document.getElementById('vTop').setAttribute('aria-pressed', !f);
+  document.getElementById('vBot').setAttribute('aria-pressed', f);
+  render();
+};
+document.getElementById('vTop').addEventListener('click', () => setFlip(false));
+document.getElementById('vBot').addEventListener('click', () => setFlip(true));
+const conf = document.getElementById('confirm'), rb = document.getElementById('reset');
+rb.addEventListener('click', () => { conf.classList.add('on'); rb.hidden = true; });
+document.getElementById('no').addEventListener('click', () => { conf.classList.remove('on'); rb.hidden = false; });
+document.getElementById('yes').addEventListener('click', () => { ticks = {}; conf.classList.remove('on'); rb.hidden = false; changed(); });
+document.getElementById('nc').textContent = 'Breakout pins ' + D.nc.map(p => p + ' (' + D.hdmiNames[p] + ')').join(', ') + '.';
+
+cur = Math.max(0, items.findIndex(it => !ticks[it.id]));
+layout(); render();
+const ro = new ResizeObserver(() => { if (layout()) draw(); });
+ro.observe(document.getElementById('pic').parentNode);
+const C = window.claude;
+if (C && C.use) {
+  C.use('db').then(db => {
+    if (!db) return;
+    const r = db.doc('hdmi/ticks');
+    let first = true;
+    const slow = setTimeout(() => say('Cloud copy not reachable yet; ticks kept in this browser'), 10000);
+    r.onSnapshot(snap => {
+      if (!snap.metadata.fromCache) clearTimeout(slow);
+      if (snap.metadata.hasPendingWrites) return;
+      const remote = snap.exists ? (snap.data().ticks || {}) : {};
+      if (first) {
+        first = false; ref = r;
+        const merged = Object.assign({}, remote, ticks);
+        const extra = Object.keys(merged).length !== Object.keys(remote).length;
+        ticks = merged; local(); render();
+        if (extra) flush(); else say('Saved');
+        return;
+      }
+      if (writing) return;
+      ticks = Object.assign({}, remote); local(); render(); say('Saved');
+    }, () => { clearTimeout(slow); say('Cloud copy unavailable; ticks kept in this browser'); });
+  }).catch(() => {});
+}
+}
+</script>
+</body>
+</html>

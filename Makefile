@@ -57,6 +57,10 @@ test:
 	@cmp -s $(BUILD)/checklist.html bringup/checklist.html \
 	  && echo "ok   bringup/checklist.html is up to date" \
 	  || { echo "FAIL bringup/checklist.html is stale: run make docs"; exit 1; }
+	$(PY) bringup/hdmiguide.py $(BUILD)/hdmi.html
+	@cmp -s $(BUILD)/hdmi.html bringup/hdmi.html \
+	  && echo "ok   bringup/hdmi.html is up to date" \
+	  || { echo "FAIL bringup/hdmi.html is stale: run make docs"; exit 1; }
 	$(NODE) --test --test-reporter=dot model/test/
 	$(NODE) conformance/run.mjs $(BUILD)/conformance
 	$(PY) tools/mksite.py $(BUILD)/site
@@ -108,6 +112,7 @@ docs: test
 	cp $(BUILD)/wiring.svg bringup/wiring.svg
 	cp $(BUILD)/buscard.svg bringup/buscard.svg
 	cp $(BUILD)/checklist.html bringup/checklist.html
+	cp $(BUILD)/hdmi.html bringup/hdmi.html
 	$(PY) -c "from PIL import Image; Image.open('$(BUILD)/testpattern.ppm').save('bringup/testpattern.png')"
 
 flash: fw

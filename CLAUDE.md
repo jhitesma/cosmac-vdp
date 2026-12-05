@@ -31,7 +31,7 @@ module); the spec is the contract and hardware conforms to it.
 - `make fw` builds the RP2350 firmware to `build/fw/cosmac_vdp.uf2` (ARM
   toolchain + `PICO_SDK_PATH`, both in the dev container).
 - `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,
-  `bringup/checklist.html` and `bringup/testpattern.png`.
+  `bringup/checklist.html`, `bringup/hdmi.html` and `bringup/testpattern.png`.
 - `make flash` loads the firmware with picotool (board in BOOTSEL mode and
   visible inside the container; on macOS/Windows copy the .uf2 from the host).
 - `make tools` prints toolchain versions.
@@ -48,6 +48,11 @@ module); the spec is the contract and hardware conforms to it.
   generates `checklist.html` (every wire of the perfboard, to tick off) from
   both netlists, republished by hand as the private claude.ai artifact "VDP
   bus card wiring" (ticks live in its db, so republishing keeps them).
+  `hdmiguide.py` + `hdmiguide.in.html` generate `hdmi.html` from
+  `wiring.py`: both boards drawn pad for pad, one item per stage 1 HDMI
+  wire; deployed with the site at `/bringup/hdmi.html` (ticks in
+  localStorage) and republished by hand as the private artifact "VDP HDMI
+  wiring" (ticks in its db).
 - `firmware/` Pico SDK project (`PICO_BOARD=waveshare_core2350b`):
   `src/dvi.c` HSTX DVI, `src/pattern.c` test pattern, `test/` host tests.
 - `model/` the JavaScript reference model (ES modules, no dependencies):
