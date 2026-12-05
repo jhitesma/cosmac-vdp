@@ -38,6 +38,9 @@ module); the spec is the contract and hardware conforms to it.
   `pcb/elf2/card.py`, then runs KiCad ERC, a check that KiCad's netlist is
   card.py's, and DRC (`pcb/drc.py`). `make test` runs `card.py --check`
   when KiCad's libraries are installed.
+  `make pcb-export-placed PLACE_FROM=...` makes the board for an outside
+  router (Quilter); `make pcb-fab [FAB_PCB=...]` writes JLCPCB files
+  (`pcb/fab.py`). Every hole ≥ 0.3 mm: smaller costs a dearer JLCPCB process.
 - `make flash` loads the firmware with picotool (board in BOOTSEL mode and
   visible inside the container; on macOS/Windows copy the .uf2 from the host).
 - `make tools` prints toolchain versions.
@@ -57,7 +60,7 @@ module); the spec is the contract and hardware conforms to it.
   both netlists, republished by hand as the private claude.ai artifact "VDP
   bus card wiring" (ticks live in its db, so republishing keeps them).
 - `pcb/` KiCad boards. `pcb/elf2/` is the assembled AVI Elf II card (rev A,
-  placed, not routed): `card.py` is the netlist and writes the schematic
+  routing moving to Quilter, Q-17): `card.py` is the netlist and writes the schematic
   (edit it, not the .kicad_sch); `board.py` made the starting
   `.kicad_pcb`, which is now edited in KiCad; `README.md`. `pcb/sexpr.py`
   reads and writes KiCad files.

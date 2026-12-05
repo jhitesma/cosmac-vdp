@@ -218,6 +218,38 @@ Open:
   pay as you go), or a hand tidy in KiCad. Impedance placeholders: HDMI
   0.2/0.2 mm (~100 Ω), USB 0.25/0.15 mm (~90 Ω) by IPC-2141; confirm with
   JLCPCB's calculator.
+- **Decided 2026-12-04 (user): routing by Quilter** (free, non-commercial).
+  Learned: Quilter reads only numbered symbol body styles (`card.py`
+  `single_style()` fixed a "pin count mismatch U1 54/81"); it deletes
+  existing pours (our outer GND pours and the reference's small zones
+  around U1); its floorplan regions must not contain locked parts; and its
+  **stackup class sets the via size and is fixed per project** (a reply to
+  its agent can change the routing but not the vias). Snapshots 10, 14 and 15
+  (in `build/` on the first computer, not committed) used the "4 mil / 4 mil"
+  class: 0.25/0.15 mm vias, 0.1 mm hole clearance. Good routing (≈300 vias,
+  6 m, pairs matched within 3 mm) but not orderable cheaply.
+- **Resolved 2026-12-04: JLCPCB price.** Five boards: $33 bare; $246 with
+  full assembly (≈$50 a board: acceptable, user); $81 partial. **Any via
+  hole under 0.3 mm forces 4-wire Kelvin test and TG155: $33 → $90 bare.**
+  JLCPCB limits (jlcpcb.com/capabilities/pcb-capabilities): via hole to
+  track 0.2 mm, inner-layer via hole to copper 0.2 mm, hole to hole 0.2 mm,
+  via pad ≥ hole + 0.1 mm. So: every hole ≥ 0.3 mm (project rules, the
+  copied core's vias and U1's thermal vias now 0.3 mm; commit ac541ea).
+  **Decided (user):** JLCPCB assembles every SMD part; the user fits the
+  through-hole J1 and jumpers. Every part on the top side, so Economic
+  single-sided assembly is possible.
+- **In progress:** a Quilter run on `build/elf2-export-placed/` (made by
+  `make pcb-export-placed PLACE_FROM=<Snapshot 14>`: Quilter's placement,
+  every part on top, C3 moved by U2's VCC pin, our planes and rules), with
+  class "JLCPCB 4-Layer (with power plane) | 6 mil / 6 mil" and via diameter
+  lowered to 20 mil (hole 12 mil). Its result is on the user's other
+  computer. **Action:** check vias first (all holes ≥ 0.3 mm), then bring
+  it into `pcb/elf2/`: refill planes with our rules and fix any broken
+  necks, trim In1/In2 off the edge tab (they overlap the tab keepout), add
+  back the outer GND pours and stitching (`route.py --stitch`), check the
+  silkscreen, `make pcb` clean, then `make pcb-fab` and quote. The board in
+  `pcb/elf2/` is still the Freerouting pass and now fails DRC on 43 holes
+  under 0.3 mm; it gets replaced.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
