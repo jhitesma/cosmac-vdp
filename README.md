@@ -37,6 +37,16 @@ make tools   # toolchain versions
 To load the firmware, hold BOOTSEL and press RESET; the board appears as a USB
 drive. Copy `cosmac_vdp.uf2` onto it.
 
+**Windows:** `.gitattributes` keeps every file LF, which the container's shell
+scripts need. A checkout made before that file existed still has CRLF files. Fix
+it once, then use *Dev Containers: Rebuild Container*:
+
+```sh
+git pull
+git rm -rq --cached .
+git reset --hard
+```
+
 ## History
 
 The card began in [cosmac-color-life](https://github.com/jhitesma/cosmac-color-life),
