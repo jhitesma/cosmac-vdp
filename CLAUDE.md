@@ -31,7 +31,10 @@ module); the spec is the contract and hardware conforms to it.
 - `make fw` builds the RP2350 firmware to `build/fw/cosmac_vdp.uf2` (ARM
   toolchain + `PICO_SDK_PATH`, both in the dev container).
 - `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,
-  `bringup/checklist.html`, `bringup/hdmi.html` and `bringup/testpattern.png`.
+  `bringup/checklist.html`, `bringup/hdmi.html`, `bringup/bom-tht.csv` and
+  `bringup/testpattern.png`. It runs `make test` first, so after a netlist
+  or template change run the generators (`python3 bringup/buscard.py`,
+  `checklist.py`, `hdmiguide.py`, `bom.py`) by hand.
 - `make flash` loads the firmware with picotool (board in BOOTSEL mode and
   visible inside the container; on macOS/Windows copy the .uf2 from the host).
 - `make tools` prints toolchain versions.
@@ -44,7 +47,9 @@ module); the spec is the contract and hardware conforms to it.
 - `bringup/` bring-up: `wiring.py` netlist (generates `wiring.svg`),
   `BRINGUP.md`, `testpattern.png`; stage 2, the Elf II bus card:
   `buscard.py` (generates `buscard.svg`, checked against
-  `firmware/src/pins.h`, the GPIO map), `BUSCARD.md`; `checklist.py`
+  `firmware/src/pins.h`, the GPIO map), `BUSCARD.md`; `bom.py` generates
+  `bom-tht.csv` (DigiKey/Mouser upload) from both netlists, explained in
+  `BOM.md`; `checklist.py`
   generates `checklist.html` (every wire of the perfboard, to tick off) from
   both netlists, republished by hand as the private claude.ai artifact "VDP
   bus card wiring" (ticks live in its db, so republishing keeps them).
@@ -53,6 +58,11 @@ module); the spec is the contract and hardware conforms to it.
   wire; deployed with the site at `/bringup/hdmi.html` (ticks in
   localStorage) and republished by hand as the private artifact "VDP HDMI
   wiring" (ticks in its db).
+- The assembled AVI Elf II card (`pcb/`, KiCad, rev A) is on the
+  `elf2-card` branch, not merged: routed and quoted, parked on 2026-12-05
+  until the breadboard bring-up proves the design (Q-17; that branch's
+  `pickup-prompt.md` says how to resume). Keep main's `bringup/` and
+  `SPEC.md` changes mergeable into it.
 - `firmware/` Pico SDK project (`PICO_BOARD=waveshare_core2350b`):
   `src/dvi.c` HSTX DVI, `src/pattern.c` test pattern, `test/` host tests.
 - `model/` the JavaScript reference model (ES modules, no dependencies):

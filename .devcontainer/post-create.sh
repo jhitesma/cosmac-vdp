@@ -38,6 +38,14 @@ else
   echo "Freerouting: download failed; get the jar from https://github.com/freerouting/freerouting/releases"
 fi
 
+# KiCad's global symbol and footprint library tables. Without them kicad-cli
+# (ERC, DRC, exports of pcb/) can't resolve the standard libraries.
+KC="$HOME/.config/kicad/10.0"
+mkdir -p "$KC"
+for t in sym-lib-table fp-lib-table; do
+  [ -f "$KC/$t" ] || cp /usr/share/kicad/template/$t "$KC/$t"
+done
+
 # Playwright + headless Chromium, for screenshots of the built site
 # and browser tests of the reference model. Installed globally so the repo carries no node_modules;
 # --with-deps pulls Chromium's system libraries through sudo apt.

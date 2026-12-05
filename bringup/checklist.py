@@ -50,7 +50,9 @@ STEPS = [
     ('u6', 'U6, X23 decode', '74HC27 at 5 V. Port 4 decoded for the Elf II keypad and display; JP6 stays off with the DM harness.',
      ['U6', 'C5', 'D3', 'JP6', 'J5']),
     ('sw', 'Port switch', 'Three switches to GND. Closed = 1, S1 = bit 0; set 2 for ports 2 and 3.', ['SW3']),
-    ('harness', 'Harness to the Elf II', 'Dupont wires or a pigtail from J1 to the main board\'s DM2-DM4 headers. Check pin 1 of each header on the silkscreen first.',
+    ('loader', 'cosmac-loader (optional)', 'A socketed Arduino Nano, powered from its own USB only. Its 5 V pin stays unconnected. Clock on /EF3, data on /EF1, Q back to D4.',
+     ['U7', 'R23', 'R24', 'SW4', 'J7']),
+    ('harness', 'Harness to the Elf II', 'Dupont wires or a pigtail from J1 (and J7 for the loader) to the main board\'s DM2-DM4 headers. Check pin 1 of each header on the silkscreen first.',
      ['DM']),
 ]
 
@@ -86,6 +88,8 @@ def where(ref, key, label):
         if key.startswith('GPIO'):
             return 'module pin %s' % key[4:], 'GPIO %s' % key[4:]
         return 'module %s' % SILK.get(key, key), key
+    if ref == 'U7':
+        return 'Nano %s' % label, 'header pin %s' % key
     if ref == 'DM':
         return 'Elf %s pin %s' % tuple(key.split('-')), ''
     if ref in DIP or ref.startswith('J') or ref.startswith('SW'):
@@ -125,19 +129,21 @@ def build():
     for r in placed:
         for key, (label, net) in parts[r]['pins'].items():
             nets[net].append((r, key))
-    j1 = collections.defaultdict(list)
-    for key, (label, net) in parts['J1']['pins'].items():
-        j1[net].append(key)
+    j1 = collections.defaultdict(list)   # harness wires start at J1, or J7 for the loader
+    for hdr in ('J1', 'J7'):
+        for key, (label, net) in parts[hdr]['pins'].items():
+            if net not in j1 or j1[net][0][0] == hdr:
+                j1[net].append((hdr, key))
     used = collections.Counter()
     for net, members in nets.items():
         board = [m for m in members if m[0] != 'DM']
         for r, key in members:
-            if r == 'DM':   # harness wire from J1, spreading over J1's pins on that net
+            if r == 'DM':   # harness wire from J1 (or J7), spreading over its pins on that net
                 opts = j1[net]
-                jk = opts[used[net] % len(opts)]
+                hdr, jk = opts[used[net] % len(opts)]
                 used[net] += 1
-                items[step_of['DM']].append({'id': 'w:J1.%s|DM.%s' % (jk, key), 'kind': 'wire', 'net': net,
-                                             'a': end('J1', jk), 'b': end('DM', key)})
+                items[step_of['DM']].append({'id': 'w:%s.%s|DM.%s' % (hdr, jk, key), 'kind': 'wire', 'net': net,
+                                             'a': end(hdr, jk), 'b': end('DM', key)})
         if net in RAILS:
             for r, key in board:
                 items[step_of[r]].append({'id': 'r:%s.%s' % (r, key), 'kind': 'rail', 'net': net, 'a': end(r, key)})

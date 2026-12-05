@@ -1,0 +1,30 @@
+Quantity,Manufacturer Part Number,Manufacturer,DigiKey Part Number,Customer Reference,Description,Per board,Tayda search
+3,SN74LVC245AN,Texas Instruments,296-8503-5-ND,U2 U3,"74LVC245A octal transceiver, DIP-20 (data and control in, 5 V tolerant, Ioff)",2,
+2,SN74AHCT245N,Texas Instruments,296-1476-5-ND,U4,"74AHCT245 octal transceiver, DIP-20 (data out at 5 V)",1,
+2,SN74LVC06AD,Texas Instruments,296-1696-5-ND,U5,"74LVC06A hex inverter, open drain, SOIC-14 (no DIP exists): solder to the adapter",1,
+2,PA0003C,Chip Quik,315-PA0003C-ND,U5 adapter,SOIC-14 to DIP-14 adapter for U5 (pins from the 1x40 header),1,
+1,SN74HC27N,Texas Instruments,296-12896-5-ND,U6,"74HC27 triple 3-input NOR, DIP-14 (74HCT27 also works)",1,74HC27 or 74HCT27 DIP-14
+5,1N5817G,onsemi,1N5817GOS-ND,D1 D2,"1N5817 Schottky 1 A 20 V, DO-41",2,1N5817 Schottky DO-41
+5,1N4148-TAP,Vishay,1N4148-TAPCT-ND,D3,"1N4148 signal diode, DO-35",1,1N4148 DO-35
+10,MFR-25FBF52-270R,Yageo,MFR-25FBF52-270R-ND,R1-R8,270 Ω 1% 1/4 W metal film (HSTX to HDMI),8,270R 1/4W metal film 1%
+10,MFR-25FBF52-220R,Yageo,MFR-25FBF52-220R-ND,R11-R18,220 Ω 1% 1/4 W metal film (U4 to the bus),8,220R 1/4W metal film 1%
+5,MFR-25FBF52-2K2,Yageo,MFR-25FBF52-2K2-ND,R19,2.2 kΩ 1% 1/4 W metal film (U4 /OE pull-up),1,2.2K 1/4W metal film 1%
+5,MFR-25FBF52-10K,Yageo,10.0KXBK-ND,R20 R21 R22,10 kΩ 1% 1/4 W metal film (pull-ups),3,10K 1/4W metal film 1%
+10,FG18X7R1H104KNT06,TDK,445-173265-1-ND,C1-C6,"100 nF 50 V X7R ceramic, radial, 2.5 mm",6,100nF 50V ceramic radial
+2,ESK106M025AC3AA,KEMET,399-ESK106M025AC3AA-ND,C7,"10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch",1,10uF 25V electrolytic radial
+3,110-43-320-41-001000,Mill-Max,ED90036-ND,sockets U2 U3 U4,"DIP-20 socket 0.3 in, machined",3,20 pin machine tooled IC socket
+2,110-43-314-41-001000,Mill-Max,ED90033-ND,sockets U5 U6,"DIP-14 socket 0.3 in, machined (U5 adapter plugs in)",2,14 pin machine tooled IC socket
+4,PPPC082LFBN-RC,Sullins,S7111-ND,socket U1,2x8 female header 2.54 mm: the Core2350B's four 2x8 headers,4,2x8 female header 2.54mm
+1,206-3ST,CTS,CT2063ST-ND,SW3,"3-position DIP switch, through-hole",1,3 position DIP switch
+4,B3F-1000,Omron,SW400-ND,SW1 SW2 SW4,"6x6 mm tactile switch (BOOTSEL, RESET, loader GO)",3,6x6mm tactile switch through-hole
+2,PRPC040SAAN-RC,Sullins,S1011EC-40-ND,JP1-JP6 J5 J7,"1x40 break-away male header 2.54 mm (jumpers, J5, J7, U5 adapter pins)",1,1x40 male header 2.54mm
+10,QPC02SXGN-RC,Sullins,S9337-ND,shunts JP1-JP6,Jumper shunt 2.54 mm,6,jumper cap 2.54mm
+1,61202021621,Würth Elektronik,732-2096-ND,J1,"2x10 shrouded box header 2.54 mm, vertical (SPEC J1)",1,2x10 box header IDC 2.54mm
+1,4090,Adafruit,1528-2873-ND,J6,"USB-C breakout, 5.1 kΩ CC pull-downs fitted",1,
+1,BRK-HDMI-A,Saiko Systems,3457-BRK-HDMI-A-ND,J2,HDMI type A receptacle breakout (check its pinout against wiring.svg),1,
+1,A000005,Arduino,1050-1001-ND,U7,"Arduino Nano (ATmega328P, 5 V): cosmac-loader. Skip if you have one; any 5 V Nano clone works",1,
+2,PPTC201LFBN-RC,Sullins,S7018-ND,socket U7,"1x20 female header 2.54 mm, cut to 1x15 for the Nano",2,1x15 female header 2.54mm
+10,MFR-25FBF52-1K,Yageo,1.00KXBK-ND,R23 R24,"1 kΩ 1% 1/4 W metal film (loader lines to /EF3, /EF1)",2,1K 1/4W metal film 1%
+1,8000-410,Twin Industries,438-1039-ND,perfboard,"Perfboard 254 x 102 mm, plated holes, a pad per hole",1,perfboard 2.54mm plated through hole
+3,PRPC008DAAN-RC,Sullins,35-PRPC008DAAN-RC-ND,DM,Harness: 2x8 male header 2.54 mm for Elf II DM2-DM4,3,2x8 male header 2.54mm
+1,266,Adafruit,1528-1379-ND,harness wires,"Harness: 40 female-female jumper wires, 150 mm (J1 to DM2-DM4)",1,female-female dupont jumper wires

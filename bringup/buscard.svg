@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1680 1556" width="1680" height="1556" font-family="DejaVu Sans, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1680 1808" width="1680" height="1808" font-family="DejaVu Sans, Arial, sans-serif">
 <style>.b{fill:#fffdf6;stroke:#333;stroke-width:1.2}.w{stroke:#333;stroke-width:1.2}.t{font-size:15px;font-weight:bold}.r{font-size:12px;font-weight:bold}.s{font-size:10.5px;fill:#444}.p{font-size:11px}.n{font-size:11px;fill:#a03010;font-weight:bold}</style>
 <rect width="100%" height="100%" fill="#fff"/>
 <text x="20" y="28" class="t">COSMAC VDP stage 2: 1802 bus interface (AVI Elf II). Pins with the same net name are connected</text>
@@ -558,137 +558,198 @@
 <text x="1278" y="450" class="p">1</text>
 <line x1="1520" y1="446" x2="1545" y2="446" class="w"/>
 <text x="1549" y="450" class="n">X23</text>
-<rect x="1270" y="474" width="250" height="338" class="b"/>
-<text x="1276" y="488" class="r">DM</text>
-<text x="1310" y="488" class="s">Bring-up harness: Elf II headers </text>
-<text x="1310" y="500" class="s">DM2-DM4 (no INT, no X23) </text>
-<text x="1278" y="518" class="p">DM2-2 +5V</text>
+<rect x="1270" y="474" width="250" height="114" class="b"/>
+<text x="1276" y="488" class="r">U7</text>
+<text x="1310" y="488" class="s">Arduino Nano (5 V), cosmac-loader </text>
+<text x="1310" y="500" class="s">bridge; USB powered only </text>
+<text x="1278" y="518" class="p">5 D2</text>
 <line x1="1520" y1="514" x2="1545" y2="514" class="w"/>
-<text x="1549" y="518" class="n">+5V_BUS</text>
-<text x="1278" y="534" class="p">DM2-4 +5V</text>
+<text x="1549" y="518" class="n">LDR_CLK</text>
+<text x="1278" y="534" class="p">6 D3</text>
 <line x1="1520" y1="530" x2="1545" y2="530" class="w"/>
-<text x="1549" y="534" class="n">+5V_BUS</text>
-<text x="1278" y="550" class="p">DM2-6 GND</text>
+<text x="1549" y="534" class="n">LDR_DAT</text>
+<text x="1278" y="550" class="p">7 D4</text>
 <line x1="1520" y1="546" x2="1545" y2="546" class="w"/>
-<text x="1549" y="550" class="n">GND</text>
-<text x="1278" y="566" class="p">DM2-8 GND</text>
+<text x="1549" y="550" class="n">Q</text>
+<text x="1278" y="566" class="p">8 D5</text>
 <line x1="1520" y1="562" x2="1545" y2="562" class="w"/>
-<text x="1549" y="566" class="n">GND</text>
-<text x="1278" y="582" class="p">DM2-15 D0</text>
+<text x="1549" y="566" class="n">LDR_GO</text>
+<text x="1278" y="582" class="p">4 GND</text>
 <line x1="1520" y1="578" x2="1545" y2="578" class="w"/>
-<text x="1549" y="582" class="n">D0</text>
-<text x="1278" y="598" class="p">DM2-13 D1</text>
-<line x1="1520" y1="594" x2="1545" y2="594" class="w"/>
-<text x="1549" y="598" class="n">D1</text>
-<text x="1278" y="614" class="p">DM2-11 D2</text>
-<line x1="1520" y1="610" x2="1545" y2="610" class="w"/>
-<text x="1549" y="614" class="n">D2</text>
-<text x="1278" y="630" class="p">DM2-9 D3</text>
-<line x1="1520" y1="626" x2="1545" y2="626" class="w"/>
-<text x="1549" y="630" class="n">D3</text>
-<text x="1278" y="646" class="p">DM2-7 D4</text>
-<line x1="1520" y1="642" x2="1545" y2="642" class="w"/>
-<text x="1549" y="646" class="n">D4</text>
-<text x="1278" y="662" class="p">DM2-5 D5</text>
-<line x1="1520" y1="658" x2="1545" y2="658" class="w"/>
-<text x="1549" y="662" class="n">D5</text>
-<text x="1278" y="678" class="p">DM2-3 D6</text>
-<line x1="1520" y1="674" x2="1545" y2="674" class="w"/>
-<text x="1549" y="678" class="n">D6</text>
-<text x="1278" y="694" class="p">DM2-1 D7</text>
-<line x1="1520" y1="690" x2="1545" y2="690" class="w"/>
-<text x="1549" y="694" class="n">D7</text>
-<text x="1278" y="710" class="p">DM3-1 N0</text>
-<line x1="1520" y1="706" x2="1545" y2="706" class="w"/>
-<text x="1549" y="710" class="n">N0</text>
-<text x="1278" y="726" class="p">DM3-3 N1</text>
-<line x1="1520" y1="722" x2="1545" y2="722" class="w"/>
-<text x="1549" y="726" class="n">N1</text>
-<text x="1278" y="742" class="p">DM3-5 N2</text>
-<line x1="1520" y1="738" x2="1545" y2="738" class="w"/>
-<text x="1549" y="742" class="n">N2</text>
-<text x="1278" y="758" class="p">DM3-6 EF2</text>
-<line x1="1520" y1="754" x2="1545" y2="754" class="w"/>
-<text x="1549" y="758" class="n">/FLAG</text>
-<text x="1278" y="774" class="p">DM4-8 MRD</text>
-<line x1="1520" y1="770" x2="1545" y2="770" class="w"/>
-<text x="1549" y="774" class="n">MRD</text>
-<text x="1278" y="790" class="p">DM4-4 TPB</text>
-<line x1="1520" y1="786" x2="1545" y2="786" class="w"/>
-<text x="1549" y="790" class="n">TPB</text>
-<text x="1278" y="806" class="p">DM4-10 RUN</text>
+<text x="1549" y="582" class="n">GND</text>
+<text x="1270" y="618" class="r">R23</text>
+<text x="1310" y="618" class="n">LDR_CLK — /EF3</text>
+<text x="1310" y="632" class="s">1 kΩ: loader clock to /EF3</text>
+<text x="1270" y="654" class="r">R24</text>
+<text x="1310" y="654" class="n">LDR_DAT — /EF1</text>
+<text x="1310" y="668" class="s">1 kΩ: loader data to /EF1</text>
+<rect x="1270" y="678" width="250" height="66" class="b"/>
+<text x="1276" y="692" class="r">SW4</text>
+<text x="1310" y="692" class="s">Pushbutton: loader GO (sends a </text>
+<text x="1310" y="704" class="s">built-in payload) </text>
+<text x="1278" y="722" class="p">1</text>
+<line x1="1520" y1="718" x2="1545" y2="718" class="w"/>
+<text x="1549" y="722" class="n">LDR_GO</text>
+<text x="1278" y="738" class="p">2</text>
+<line x1="1520" y1="734" x2="1545" y2="734" class="w"/>
+<text x="1549" y="738" class="n">GND</text>
+<rect x="1270" y="762" width="250" height="98" class="b"/>
+<text x="1276" y="776" class="r">J7</text>
+<text x="1310" y="776" class="s">Loader header, 1 × 4: to the Elf II </text>
+<text x="1310" y="788" class="s">harness </text>
+<text x="1278" y="806" class="p">1</text>
 <line x1="1520" y1="802" x2="1545" y2="802" class="w"/>
-<text x="1549" y="806" class="n">/CLEAR</text>
-<rect x="1270" y="830" width="250" height="370" class="b"/>
-<text x="1276" y="844" class="r">ELF</text>
-<text x="1310" y="844" class="s">Elf II bus slot (86-pin): the PCB, or </text>
-<text x="1310" y="856" class="s">a pogo fixture </text>
-<text x="1278" y="874" class="p">1 +5V</text>
-<line x1="1520" y1="870" x2="1545" y2="870" class="w"/>
-<text x="1549" y="874" class="n">+5V_BUS</text>
-<text x="1278" y="890" class="p">3 +5V</text>
-<line x1="1520" y1="886" x2="1545" y2="886" class="w"/>
-<text x="1549" y="890" class="n">+5V_BUS</text>
-<text x="1278" y="906" class="p">80 GND</text>
-<line x1="1520" y1="902" x2="1545" y2="902" class="w"/>
-<text x="1549" y="906" class="n">GND</text>
-<text x="1278" y="922" class="p">82 GND</text>
+<text x="1549" y="806" class="n">/EF3</text>
+<text x="1278" y="822" class="p">2</text>
+<line x1="1520" y1="818" x2="1545" y2="818" class="w"/>
+<text x="1549" y="822" class="n">/EF1</text>
+<text x="1278" y="838" class="p">3</text>
+<line x1="1520" y1="834" x2="1545" y2="834" class="w"/>
+<text x="1549" y="838" class="n">Q</text>
+<text x="1278" y="854" class="p">4</text>
+<line x1="1520" y1="850" x2="1545" y2="850" class="w"/>
+<text x="1549" y="854" class="n">GND</text>
+<rect x="1270" y="878" width="250" height="386" class="b"/>
+<text x="1276" y="892" class="r">DM</text>
+<text x="1310" y="892" class="s">Harness to Elf II DM2-DM4 (no INT or </text>
+<text x="1310" y="904" class="s">X23; loader on EF1, EF3, Q) </text>
+<text x="1278" y="922" class="p">DM2-2 +5V</text>
 <line x1="1520" y1="918" x2="1545" y2="918" class="w"/>
-<text x="1549" y="922" class="n">GND</text>
-<text x="1278" y="938" class="p">62 D0</text>
+<text x="1549" y="922" class="n">+5V_BUS</text>
+<text x="1278" y="938" class="p">DM2-4 +5V</text>
 <line x1="1520" y1="934" x2="1545" y2="934" class="w"/>
-<text x="1549" y="938" class="n">D0</text>
-<text x="1278" y="954" class="p">58 D1</text>
+<text x="1549" y="938" class="n">+5V_BUS</text>
+<text x="1278" y="954" class="p">DM2-6 GND</text>
 <line x1="1520" y1="950" x2="1545" y2="950" class="w"/>
-<text x="1549" y="954" class="n">D1</text>
-<text x="1278" y="970" class="p">54 D2</text>
+<text x="1549" y="954" class="n">GND</text>
+<text x="1278" y="970" class="p">DM2-8 GND</text>
 <line x1="1520" y1="966" x2="1545" y2="966" class="w"/>
-<text x="1549" y="970" class="n">D2</text>
-<text x="1278" y="986" class="p">50 D3</text>
+<text x="1549" y="970" class="n">GND</text>
+<text x="1278" y="986" class="p">DM2-15 D0</text>
 <line x1="1520" y1="982" x2="1545" y2="982" class="w"/>
-<text x="1549" y="986" class="n">D3</text>
-<text x="1278" y="1002" class="p">46 D4</text>
+<text x="1549" y="986" class="n">D0</text>
+<text x="1278" y="1002" class="p">DM2-13 D1</text>
 <line x1="1520" y1="998" x2="1545" y2="998" class="w"/>
-<text x="1549" y="1002" class="n">D4</text>
-<text x="1278" y="1018" class="p">42 D5</text>
+<text x="1549" y="1002" class="n">D1</text>
+<text x="1278" y="1018" class="p">DM2-11 D2</text>
 <line x1="1520" y1="1014" x2="1545" y2="1014" class="w"/>
-<text x="1549" y="1018" class="n">D5</text>
-<text x="1278" y="1034" class="p">38 D6</text>
+<text x="1549" y="1018" class="n">D2</text>
+<text x="1278" y="1034" class="p">DM2-9 D3</text>
 <line x1="1520" y1="1030" x2="1545" y2="1030" class="w"/>
-<text x="1549" y="1034" class="n">D6</text>
-<text x="1278" y="1050" class="p">34 D7</text>
+<text x="1549" y="1034" class="n">D3</text>
+<text x="1278" y="1050" class="p">DM2-7 D4</text>
 <line x1="1520" y1="1046" x2="1545" y2="1046" class="w"/>
-<text x="1549" y="1050" class="n">D7</text>
-<text x="1278" y="1066" class="p">76 N0</text>
+<text x="1549" y="1050" class="n">D4</text>
+<text x="1278" y="1066" class="p">DM2-5 D5</text>
 <line x1="1520" y1="1062" x2="1545" y2="1062" class="w"/>
-<text x="1549" y="1066" class="n">N0</text>
-<text x="1278" y="1082" class="p">72 N1</text>
+<text x="1549" y="1066" class="n">D5</text>
+<text x="1278" y="1082" class="p">DM2-3 D6</text>
 <line x1="1520" y1="1078" x2="1545" y2="1078" class="w"/>
-<text x="1549" y="1082" class="n">N1</text>
-<text x="1278" y="1098" class="p">68 N2</text>
+<text x="1549" y="1082" class="n">D6</text>
+<text x="1278" y="1098" class="p">DM2-1 D7</text>
 <line x1="1520" y1="1094" x2="1545" y2="1094" class="w"/>
-<text x="1549" y="1098" class="n">N2</text>
-<text x="1278" y="1114" class="p">30 MRD</text>
+<text x="1549" y="1098" class="n">D7</text>
+<text x="1278" y="1114" class="p">DM3-1 N0</text>
 <line x1="1520" y1="1110" x2="1545" y2="1110" class="w"/>
-<text x="1549" y="1114" class="n">MRD</text>
-<text x="1278" y="1130" class="p">32 TPB</text>
+<text x="1549" y="1114" class="n">N0</text>
+<text x="1278" y="1130" class="p">DM3-3 N1</text>
 <line x1="1520" y1="1126" x2="1545" y2="1126" class="w"/>
-<text x="1549" y="1130" class="n">TPB</text>
-<text x="1278" y="1146" class="p">14 RUN</text>
+<text x="1549" y="1130" class="n">N1</text>
+<text x="1278" y="1146" class="p">DM3-5 N2</text>
 <line x1="1520" y1="1142" x2="1545" y2="1142" class="w"/>
-<text x="1549" y="1146" class="n">/CLEAR</text>
-<text x="1278" y="1162" class="p">20 INT</text>
+<text x="1549" y="1146" class="n">N2</text>
+<text x="1278" y="1162" class="p">DM3-6 EF2</text>
 <line x1="1520" y1="1158" x2="1545" y2="1158" class="w"/>
-<text x="1549" y="1162" class="n">/INT</text>
-<text x="1278" y="1178" class="p">70 EF2</text>
+<text x="1549" y="1162" class="n">/FLAG</text>
+<text x="1278" y="1178" class="p">DM4-8 MRD</text>
 <line x1="1520" y1="1174" x2="1545" y2="1174" class="w"/>
-<text x="1549" y="1178" class="n">/FLAG</text>
-<text x="1278" y="1194" class="p">23 X23</text>
+<text x="1549" y="1178" class="n">MRD</text>
+<text x="1278" y="1194" class="p">DM4-4 TPB</text>
 <line x1="1520" y1="1190" x2="1545" y2="1190" class="w"/>
-<text x="1549" y="1194" class="n">X23</text>
-<text x="20" y="1456" class="s">Power: the Elf II bus +5 V feeds U4, U6 and the pull-ups directly, and the module through D2. USB 5 V reaches the module only through D1, never the bus.</text>
-<text x="20" y="1474" class="s">Reset-safe: RP2350 GPIO start as inputs with pull-downs, so DOE, INT and FLAG read 0; U5 then releases OE5_N (R19 holds U4 off), /INT and /FLAG.</text>
-<text x="20" y="1492" class="s">Elf II settings: 1861 removed; /FLAG to EF2 (bus pin 70); JP3/JP4 off (the Elf II has 22 kΩ pull-ups); JP6 on only with no other card in the system.</text>
-<text x="20" y="1510" class="s">Main-board J4 stays on N2 while the card is on ports 2/3 (SW3 = 2). For ports 6/7 (SW3 = 6), move it to X23 and fit JP6.</text>
-<text x="20" y="1528" class="s">Bring-up uses the DM harness (ports 2/3, /INT not connected). The ELF slot pins are for the PCB, or a pogo-pin fixture pressed onto an empty slot.</text>
+<text x="1549" y="1194" class="n">TPB</text>
+<text x="1278" y="1210" class="p">DM4-10 RUN</text>
+<line x1="1520" y1="1206" x2="1545" y2="1206" class="w"/>
+<text x="1549" y="1210" class="n">/CLEAR</text>
+<text x="1278" y="1226" class="p">DM3-4 EF3</text>
+<line x1="1520" y1="1222" x2="1545" y2="1222" class="w"/>
+<text x="1549" y="1226" class="n">/EF3</text>
+<text x="1278" y="1242" class="p">DM3-8 EF1</text>
+<line x1="1520" y1="1238" x2="1545" y2="1238" class="w"/>
+<text x="1549" y="1242" class="n">/EF1</text>
+<text x="1278" y="1258" class="p">DM2-16 Q</text>
+<line x1="1520" y1="1254" x2="1545" y2="1254" class="w"/>
+<text x="1549" y="1258" class="n">Q</text>
+<rect x="1270" y="1282" width="250" height="370" class="b"/>
+<text x="1276" y="1296" class="r">ELF</text>
+<text x="1310" y="1296" class="s">Elf II bus slot (86-pin): the PCB, or </text>
+<text x="1310" y="1308" class="s">a pogo fixture </text>
+<text x="1278" y="1326" class="p">1 +5V</text>
+<line x1="1520" y1="1322" x2="1545" y2="1322" class="w"/>
+<text x="1549" y="1326" class="n">+5V_BUS</text>
+<text x="1278" y="1342" class="p">3 +5V</text>
+<line x1="1520" y1="1338" x2="1545" y2="1338" class="w"/>
+<text x="1549" y="1342" class="n">+5V_BUS</text>
+<text x="1278" y="1358" class="p">80 GND</text>
+<line x1="1520" y1="1354" x2="1545" y2="1354" class="w"/>
+<text x="1549" y="1358" class="n">GND</text>
+<text x="1278" y="1374" class="p">82 GND</text>
+<line x1="1520" y1="1370" x2="1545" y2="1370" class="w"/>
+<text x="1549" y="1374" class="n">GND</text>
+<text x="1278" y="1390" class="p">62 D0</text>
+<line x1="1520" y1="1386" x2="1545" y2="1386" class="w"/>
+<text x="1549" y="1390" class="n">D0</text>
+<text x="1278" y="1406" class="p">58 D1</text>
+<line x1="1520" y1="1402" x2="1545" y2="1402" class="w"/>
+<text x="1549" y="1406" class="n">D1</text>
+<text x="1278" y="1422" class="p">54 D2</text>
+<line x1="1520" y1="1418" x2="1545" y2="1418" class="w"/>
+<text x="1549" y="1422" class="n">D2</text>
+<text x="1278" y="1438" class="p">50 D3</text>
+<line x1="1520" y1="1434" x2="1545" y2="1434" class="w"/>
+<text x="1549" y="1438" class="n">D3</text>
+<text x="1278" y="1454" class="p">46 D4</text>
+<line x1="1520" y1="1450" x2="1545" y2="1450" class="w"/>
+<text x="1549" y="1454" class="n">D4</text>
+<text x="1278" y="1470" class="p">42 D5</text>
+<line x1="1520" y1="1466" x2="1545" y2="1466" class="w"/>
+<text x="1549" y="1470" class="n">D5</text>
+<text x="1278" y="1486" class="p">38 D6</text>
+<line x1="1520" y1="1482" x2="1545" y2="1482" class="w"/>
+<text x="1549" y="1486" class="n">D6</text>
+<text x="1278" y="1502" class="p">34 D7</text>
+<line x1="1520" y1="1498" x2="1545" y2="1498" class="w"/>
+<text x="1549" y="1502" class="n">D7</text>
+<text x="1278" y="1518" class="p">76 N0</text>
+<line x1="1520" y1="1514" x2="1545" y2="1514" class="w"/>
+<text x="1549" y="1518" class="n">N0</text>
+<text x="1278" y="1534" class="p">72 N1</text>
+<line x1="1520" y1="1530" x2="1545" y2="1530" class="w"/>
+<text x="1549" y="1534" class="n">N1</text>
+<text x="1278" y="1550" class="p">68 N2</text>
+<line x1="1520" y1="1546" x2="1545" y2="1546" class="w"/>
+<text x="1549" y="1550" class="n">N2</text>
+<text x="1278" y="1566" class="p">30 MRD</text>
+<line x1="1520" y1="1562" x2="1545" y2="1562" class="w"/>
+<text x="1549" y="1566" class="n">MRD</text>
+<text x="1278" y="1582" class="p">32 TPB</text>
+<line x1="1520" y1="1578" x2="1545" y2="1578" class="w"/>
+<text x="1549" y="1582" class="n">TPB</text>
+<text x="1278" y="1598" class="p">14 RUN</text>
+<line x1="1520" y1="1594" x2="1545" y2="1594" class="w"/>
+<text x="1549" y="1598" class="n">/CLEAR</text>
+<text x="1278" y="1614" class="p">20 INT</text>
+<line x1="1520" y1="1610" x2="1545" y2="1610" class="w"/>
+<text x="1549" y="1614" class="n">/INT</text>
+<text x="1278" y="1630" class="p">70 EF2</text>
+<line x1="1520" y1="1626" x2="1545" y2="1626" class="w"/>
+<text x="1549" y="1630" class="n">/FLAG</text>
+<text x="1278" y="1646" class="p">23 X23</text>
+<line x1="1520" y1="1642" x2="1545" y2="1642" class="w"/>
+<text x="1549" y="1646" class="n">X23</text>
+<text x="20" y="1690" class="s">Power: the Elf II bus +5 V feeds U4, U6 and the pull-ups directly, and the module through D2. USB 5 V reaches the module only through D1, never the bus.</text>
+<text x="20" y="1708" class="s">Reset-safe: RP2350 GPIO start as inputs with pull-downs, so DOE, INT and FLAG read 0; U5 then releases OE5_N (R19 holds U4 off), /INT and /FLAG.</text>
+<text x="20" y="1726" class="s">Elf II settings: 1861 removed; /FLAG to EF2 (bus pin 70); JP3/JP4 off (the Elf II has 22 kΩ pull-ups); JP6 on only with no other card in the system.</text>
+<text x="20" y="1744" class="s">Main-board J4 stays on N2 while the card is on ports 2/3 (SW3 = 2). For ports 6/7 (SW3 = 6), move it to X23 and fit JP6.</text>
+<text x="20" y="1762" class="s">Bring-up uses the DM harness (ports 2/3, /INT not connected). The ELF slot pins are for the PCB, or a pogo-pin fixture pressed onto an empty slot.</text>
+<text x="20" y="1780" class="s">cosmac-loader: Nano D2/D3 through 1 kΩ to /EF3 (clock) and /EF1 (data), Q to D4; run cosmac-load with --clock-ef 3 --data-ef 1. The Nano is USB powered only.</text>
 </svg>

@@ -9,6 +9,7 @@ The design is built on perfboard first. A PCB with edge fingers comes later
 
 ![Bus card netlist](buscard.svg)
 
+Parts: `BOM.md` and `bom-tht.csv` (upload it to DigiKey or Mouser).
 To build it, work from `checklist.html`: every placement, rail link and wire
 of the whole perfboard (stage 1 included), in build order, to tick off.
 It is generated from both netlists, so it always matches them.
@@ -99,6 +100,35 @@ holes locate it, and something has to hold it down against the springs: a
 clamp, or screws to the board's mounting holes through standoffs. It works,
 but it is fiddlier than the DM headers. Only take this route if you need INT
 or X23 before the PCB exists.
+
+### cosmac-loader on the card (optional)
+
+A socketed Arduino Nano (U7) runs the unmodified
+[cosmac-loader](https://github.com/jhitesma/cosmac-loader) firmware, so the
+Elf II can be loaded from the PC while the card is fitted. Its default lines
+won't do, because the card's /FLAG is on /EF2 and the demos test it with
+`B2`. So D2 (clock) goes through R23 to **/EF3**, and D3 (data) through R24 to
+**/EF1**, which is free while the 1861 is out. Q comes back to D4. J7, a
+1 × 4 header, carries these three lines and GND to the DM harness:
+
+| Signal | J7 pin | Elf II header pin |
+|---|---|---|
+| /EF3 (loader clock) | 1 | DM3-4 |
+| /EF1 (loader data) | 2 | DM3-8 |
+| Q | 3 | DM2-16 |
+| GND | 4 | (shared with J1) |
+
+```
+bin/cosmac-load keyin --host avi-elf-ii --clock-ef 3 --data-ef 1
+bin/cosmac-load send  --host avi-elf-ii --clock-ef 3 --data-ef 1 --port ... program.hex
+```
+
+The bootstrap's `B`/`BN` instructions follow the EF numbers, so key in the
+bootstrap that `keyin` prints with these options, not the default one. The
+Nano runs from its own USB only: its 5 V pin stays unconnected, so it
+never feeds the Elf's rail. SW4 is the loader's GO button (D5), for a
+payload built into the sketch. On the PCB, the RP2350 takes over the
+loader and there is no Nano (`BOM.md`, Q-16).
 
 ## How it works
 

@@ -244,6 +244,31 @@ inputs depend on jumpers: the Hyperboard can use EF2 (cassette, J18), EF3
 EF3; the VIP Keyboard puts its key on EF2, EF3 or EF4. /FLAG is optional
 (poll `STATUS` instead).
 
+### 3.4 Program loader (optional)
+
+A card may also be a [cosmac-loader](https://github.com/jhitesma/cosmac-loader)
+bridge, so programs can be loaded from a PC over the card's USB port. It
+then behaves exactly like that project's Arduino bridge:
+
+- **Lines:** two open-drain outputs, loader **clock** and loader **data**,
+  each with a jumper to disconnect it, and one input, **Q**, from the
+  1802's Q output. An output pulls its /EF line low when asserted and
+  releases it otherwise, so the host's pull-ups set the idle level and the
+  card never back-feeds a powered-off host. They are separate from J1,
+  which stays as in §3.1. The bus card brings them to the host's bus. A
+  cable adapter brings them out on a header of its own.
+- **USB:** the card's USB port presents a second serial interface, after
+  the console, that speaks the cosmac-loader serial protocol (its
+  `docs/PROTOCOL.md`, protocol 1). The `cosmac-load` tool then works
+  unchanged; it is pointed at the EF lines with `--clock-ef` and
+  `--data-ef`.
+- **EF lines:** chosen per host so they don't collide with /FLAG. On the
+  AVI Elf II, /FLAG is on EF2, the loader clock on **EF3** and the data on
+  **EF1**, which is free while the 1861 is out. Q is bus pin 18.
+- **Independence:** loading works whatever the video registers hold, and
+  neither function waits on the other. A load does not change the card's
+  registers or VRAM.
+
 ## 4. Programming model
 
 - **Write the control port:** select a register (0–255).
@@ -445,6 +470,11 @@ alone, so a host reset keeps the picture and any font it loaded.
   the 1802's bus cycles, 74LVC245 on inputs and 74AHCT245 for the data bus
   back to the host. Breadboard bring-up and the first firmware (a DVI test
   pattern) are in `bringup/` and `firmware/`.
+- **v1 AVI Elf II card:** the same circuit with the RP2350B, 16 MB flash and
+  8 MB PSRAM on a 4-layer card for the 86-pin bus, HDMI and USB-C, and the
+  program loader of §3.4 (`pcb/elf2/` on the `elf2-card` branch: routed,
+  parked until bring-up). The GPIO assignments match the
+  module's, so one firmware serves both.
 - **Possible v2:** an FPGA (for example a Tang Nano 20K with HDMI and
   64 Mbit SDRAM), with more VRAM bandwidth than QSPI PSRAM.
 
