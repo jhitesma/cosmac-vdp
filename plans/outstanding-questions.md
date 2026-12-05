@@ -449,6 +449,16 @@ CLEAR needs clock edges (check the data sheet), and so whether the host needs
 a card-driven "clock good" (a J1 change: pin 16 is /CLEAR *in*).
 **Action:** after the other agent's reply on #1, draft SPEC v0.3 (spec, then
 model, then firmware).
+**Idea logged 2026-12-05 (user), to settle before the card's design is
+final:** the card could also clock the AVI Elf II itself, since the clock is
+on its bus header: a jumper selects the card's clock, which defaults to the
+standard 3.579545 MHz and can then be changed by software. Same register as
+CLKOUT. To check then: which bus pin carries the clock and how the main
+board's own oscillator is disabled or isolated; whether 3.579545 MHz can be
+made exactly enough (an integer divider of clk_sys won't hit it; a PIO
+fractional divider adds jitter); level shifting to 5 V; what happens to the
+Elf II's timing (1861 video, cassette, serial) at other speeds. Like the
+loader (SPEC 3.4), it would go into the spec as an optional card function.
 
 ### Q-14 · Host bus timing above 6.4 MHz (GitHub #2)
 #2 proposes guaranteeing back-to-back accesses for a 12 MHz 1802 (1.33 us
