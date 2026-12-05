@@ -250,6 +250,34 @@ Open:
   silkscreen, `make pcb` clean, then `make pcb-fab` and quote. The board in
   `pcb/elf2/` is still the Freerouting pass and now fails DRC on 43 holes
   under 0.3 mm; it gets replaced.
+- **Resolved 2026-12-05: routing.** Quilter snapshot 12 (the run above)
+  is the board in `pcb/elf2/`, fixed in KiCad: every hole ≥ 0.3 mm, all
+  parts on top, In2 power only (Quilter had put 8 signal nets on it; they
+  were rerouted on the outer layers with Freerouting, everything else
+  locked), planes refilled with our rules and cut off the tab, +5V_BUS
+  joined by a band along the body's bottom edge instead of over the tab,
+  the core's zones and outer GND pours restored, power tracks widened.
+  `make pcb`: ERC clean, netlist matches, DRC clean, 0 unrouted. Details in
+  `pcb/elf2/README.md`. **User (2026-12-05):** Quilter has reached its
+  limits here; further changes are by hand in KiCad. Learned: Quilter
+  also widens keepouts to every layer, routes plane necks over the tab,
+  and its signal pours on a power layer don't survive our clearances.
+  **Next:** `make pcb-fab`, a JLCPCB quote (full SMD assembly), check the
+  placement against the Elf II.
+- **Resolved 2026-12-05: impedance** (JLCPCB's calculator, user). Coplanar
+  differential, 0.16 mm spacing, 0.25 mm to the pour: 100 Ω needs 0.181 mm
+  on JLC04161H-3313A (first listed, cheapest; L1-L2 0.206 mm) and 0.213 mm
+  on 7628A; 7628B/C need 0.249 mm. Our 0.201 mm pairs: ≈ 96 Ω on 3313A,
+  ≈ 103 Ω on 7628A. Pairs unchanged. **Decided 2026-12-05 (user):** no
+  impedance control. Choosing any of those stackups ("Special") rules out
+  Economic assembly; JLCPCB's standard build has about 0.2 mm of prepreg
+  under L1, like 3313A, so the pairs land at roughly 93-97 Ω, untested.
+  If the order page shows a thick multi-sheet stackup, check again.
+- **Decided 2026-12-05 (user): parked, not ordered.** Quote $156.49 for 5
+  boards, Economic SMD assembly ($46.35 of it extended-part fees; hand-
+  fitting or Basic swaps don't pay, see `pcb/elf2/ORDER.md`). Order once
+  the breadboard bring-up proves the design; spares could sell for
+  $40-50. The `elf2-card` branch stays unmerged until then.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

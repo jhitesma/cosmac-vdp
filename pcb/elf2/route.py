@@ -24,7 +24,7 @@ PAIRS = [('TMDS_D0P', 'TMDS_D0N'), ('TMDS_D1P', 'TMDS_D1N'), ('TMDS_D2P', 'TMDS_
          ('HSTX_D2P', 'HSTX_D2N'), ('HSTX_CKP', 'HSTX_CKN'), ('USB_DP', 'USB_DN'), ('USB_DP_C', 'USB_DN_C')]
 
 
-STITCH_SIZES = {(0.6, 0.3), (0.45, 0.2)}   # mm: this script's vias; the router's GND vias are 0.8/0.4
+STITCH_SIZES = {(0.6, 0.3), (0.45, 0.2)}   # mm: this script's vias (0.45/0.2 from before every hole was 0.3 mm), removed on a rerun
 
 
 def is_stitch(v):
@@ -58,7 +58,7 @@ def fill(board):
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
 
 
-def island_vias(board, drill=0.2, size=0.45):
+def island_vias(board, drill=0.3, size=0.6):
     """One small via into each top or bottom GND pour island that has none,
     where the other outer layer is also clear."""
     gnd = board.FindNet('GND')
@@ -98,6 +98,22 @@ def island_vias(board, drill=0.2, size=0.45):
     return n
 
 
+def silk_text_boxes(board, margin):
+    """Bounding boxes of the silkscreen text, front and back, grown by margin:
+    a via drilled through a letter takes a bite out of it."""
+    silk = (pcbnew.F_SilkS, pcbnew.B_SilkS)
+    items = [d for d in board.GetDrawings() if isinstance(d, pcbnew.PCB_TEXT) and d.GetLayer() in silk]
+    for fp in board.GetFootprints():
+        items += [t for t in (fp.Reference(), fp.Value()) if t.IsVisible() and t.GetLayer() in silk]
+        items += [t for t in fp.GraphicalItems() if isinstance(t, pcbnew.PCB_TEXT) and t.GetLayer() in silk]
+    boxes = []
+    for t in items:
+        b = t.GetBoundingBox()
+        b.Inflate(margin)
+        boxes.append(b)
+    return boxes
+
+
 def stitch(board, pitch=4.0, drill=0.3, size=0.6):
     """GND stitching vias on a grid, wherever both outer GND pours have room
     for one (so they tie the pours to the In1 plane, and pour islands to the rest)."""
@@ -113,6 +129,7 @@ def stitch(board, pitch=4.0, drill=0.3, size=0.6):
                 room.BooleanIntersection(f)
     bb = board.GetBoardEdgesBoundingBox()
     hs = holes(board)
+    text = silk_text_boxes(board, pcbnew.FromMM(size / 2 + 0.2))
     step = pcbnew.FromMM(pitch)
     n = 0
     x = bb.GetLeft() + step // 2
@@ -120,7 +137,7 @@ def stitch(board, pitch=4.0, drill=0.3, size=0.6):
         y = bb.GetTop() + step // 2
         while y < bb.GetBottom():
             p = pcbnew.VECTOR2I(x, y)
-            if room.Contains(p) and clear_of_holes(p, drill, hs):
+            if room.Contains(p) and clear_of_holes(p, drill, hs) and not any(b.Contains(p) for b in text):
                 add_via(board, p, drill, size)
                 hs.append((p, pcbnew.FromMM(drill / 2)))
                 n += 1

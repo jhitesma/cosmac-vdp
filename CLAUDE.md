@@ -60,7 +60,7 @@ module); the spec is the contract and hardware conforms to it.
   both netlists, republished by hand as the private claude.ai artifact "VDP
   bus card wiring" (ticks live in its db, so republishing keeps them).
 - `pcb/` KiCad boards. `pcb/elf2/` is the assembled AVI Elf II card (rev A,
-  routing moving to Quilter, Q-17): `card.py` is the netlist and writes the schematic
+  routed by Quilter then fixed by hand in KiCad, Q-17): `card.py` is the netlist and writes the schematic
   (edit it, not the .kicad_sch); `board.py` made the starting
   `.kicad_pcb`, which is now edited in KiCad; `README.md`. `pcb/sexpr.py`
   reads and writes KiCad files.
