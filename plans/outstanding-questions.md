@@ -389,6 +389,18 @@ U5 6A/6Y → JP9 → J7 pin 5 → harness wire to bus pin 12. **Resolved
 2026-12-06:** the Elf II already pulls EF1-EF4 up (RN3, 22 kΩ) and DMA-IN
 (RN1), so the bus card's R23/R24 are gone (Q-16). Still to do: Fig. 113
 timing and the firmware's DMA mode.
+**Decided 2026-12-06 (user's correction):** the Elf II has no reset
+button (RUN/LOAD/MEMORY PROTECT switches; RESET = RUN and LOAD down), and
+most resets are a stop and restart of the program in memory, so a DMA load
+happens only when the PC has armed one; an unarmed reset/RUN is untouched.
+To settle from Fig. 113 / the state timing: whether /DMA-IN asserted on
+/CLEAR's rising edge (seen on GPIO 32, JP5 on) is still sampled at the end
+of the 9-clock initialization cycle. If so, the card asserts it at that
+edge and never during RESET or LOAD; if not, it asserts it during RESET
+while armed, and aborts without driving the bus if TPB pulses arrive while
+/CLEAR is still low (that is LOAD mode). Also: JP5 on is needed to see
+/CLEAR, so whether a host reset resets the card's registers should become
+firmware policy rather than the jumper.
 
 ## 🟡 Open decisions
 

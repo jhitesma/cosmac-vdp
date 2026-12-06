@@ -267,15 +267,20 @@ then behaves exactly like that project's Arduino bridge:
   **EF1**, which is free while the 1861 is out. Q is bus pin 18.
 - **DMA loading (optional, being tried on the bring-up board, Q-19):** a
   third open-drain output with its own jumper, to the host's **/DMA-IN**
-  (Elf II bus pin 12). The card asserts it while the host is held in
-  RESET; when the host is switched to RUN, the 1802 performs DMA-in cycles
-  before its first fetch (RCA MPM-201A p. 71, Fig. 87), storing the bytes
-  the card drives at M(0000) upward through R(0). The card drives the bus
-  only during those cycles, ends the image with a long branch to the
+  (Elf II bus pin 12). It is used only for a load the PC has asked for:
+  a reset and RUN with nothing asked for is an ordinary restart, and the
+  card leaves /DMA-IN alone. A load goes: the PC sends the image and the
+  card arms; the user takes the host through RESET to RUN (on the Elf II:
+  RUN down, LOAD down, then RUN up); at that RUN the card asserts /DMA-IN,
+  and the 1802 performs DMA-in cycles before its first fetch (RCA MPM-201A
+  p. 71, Fig. 87), storing the bytes the card drives at M(0000) upward
+  through R(0). The card ends the image with a long branch to the
   program's start and releases /DMA-IN during the last byte, so the CPU's
-  first fetch is that branch. No bootstrap is keyed in. The host must be in
-  RUN, not LOAD: in LOAD the Elf II's keypad drives the bus on every DMA-in
-  cycle. The serial command set for it is not defined yet.
+  first fetch is that branch; then it disarms. No bootstrap is keyed in.
+  The card never asserts /DMA-IN while the host runs, and never drives the
+  bus while /CLEAR is low: in LOAD the Elf II's keypad drives the bus on
+  every DMA-in cycle, so a load needs RUN. An armed load that isn't used
+  within a timeout disarms. The serial command set is not defined yet.
 - **Independence:** loading works whatever the video registers hold, and
   neither function waits on the other. A load does not change the card's
   registers or VRAM.
