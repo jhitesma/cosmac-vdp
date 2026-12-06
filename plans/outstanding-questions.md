@@ -67,6 +67,13 @@ ring of pins on a 2.54 mm grid (not breadboard-friendly; perfboard fits),
 every GPIO 0-47 brought out (47 is PSRAM CS), and VBUS is the only 5 V
 input (no VSYS). Header positions are now known; the LED on GPIO 39 and the
 HSTX lane order are still to confirm on hardware.
+**2026-12-06 (user): first picture.** Stage 1 on perfboard (wired from
+`bringup/hdmi.html`, BOOTSEL and RESET buttons added that day) shows the
+test pattern "exactly as expected", the box moving. So the pad map, the
+HSTX pin order (Pico DVI Sock), the 270 Ω series resistors with
+straight-cut perfboard wires, and `dvi.c` work on real hardware. Still to
+note: colour order checked against `testpattern.png` (Q-02's lane-order
+item), the LED on GPIO 39, and the USB serial line (60 frames/s).
 
 ### Q-03 · Host connections for the user's three machines
 Spec §3.3 lists the adapters. Still to confirm from schematics:
