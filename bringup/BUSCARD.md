@@ -21,6 +21,12 @@ the AVI schematic.
 
 ## Building it
 
+**Easier: the bring-up PCB.** The same circuit, stage 1 included, on a
+2-layer through-hole board you can order for a few dollars or etch at home:
+[`pcb/README.md`](pcb/README.md). Stage 1 on perfboard showed how hard the
+module's two rings of pins are to wire by hand. The perfboard notes below
+still apply if you build it that way.
+
 The Core2350B is 25.4 mm square, with an outer and an inner ring of pins,
 all on a 2.54 mm grid (Waveshare's dimension drawing). It can't straddle a
 breadboard, but it fits perfboard directly. Solder female header strips into

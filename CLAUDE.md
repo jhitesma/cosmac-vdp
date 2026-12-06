@@ -31,7 +31,8 @@ module); the spec is the contract and hardware conforms to it.
 - `make fw` builds the RP2350 firmware to `build/fw/cosmac_vdp.uf2` (ARM
   toolchain + `PICO_SDK_PATH`, both in the dev container).
 - `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,
-  `bringup/checklist.html`, `bringup/hdmi.html`, `bringup/bom-tht.csv` and
+  `bringup/checklist.html`, `bringup/hdmi.html`, `bringup/bom-tht.csv`,
+  `bringup/pcb/bom.csv` and
   `bringup/testpattern.png`. It runs `make test` first, so after a netlist
   or template change run the generators (`python3 bringup/buscard.py`,
   `checklist.py`, `hdmiguide.py`, `bom.py`) by hand.
@@ -58,6 +59,13 @@ module); the spec is the contract and hardware conforms to it.
   wire; deployed with the site at `/bringup/hdmi.html` (ticks in
   localStorage) and republished by hand as the private artifact "VDP HDMI
   wiring" (ticks in its db).
+- `bringup/pcb/` the through-hole bring-up board (Q-18): stages 1 and 2 on a
+  2-layer PCB, to order or etch at home. `netlist.py` (from `wiring.py` and
+  `buscard.py`, checked in `make test`), `board.py` makes the board (once;
+  then the `.kicad_pcb` is the source), `route.py` routes it with
+  Freerouting, `fab.sh` (`make bringup-pcb`) runs DRC and writes renders,
+  Gerbers and etching films; `bom.csv` from `bom.py`. KiCad's Python
+  (`pcbnew`) for all but `netlist.py`.
 - The assembled AVI Elf II card (`pcb/`, KiCad, rev A) is on the
   `elf2-card` branch, not merged: routed and quoted, parked on 2026-12-05
   until the breadboard bring-up proves the design (Q-17; that branch's

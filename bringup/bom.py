@@ -113,6 +113,79 @@ THT = [
      'Harness: 40 female-female jumper wires, 150 mm (J1 to DM2-DM4)', 'female-female dupont jumper wires'),
 ]
 
+# ---------------------------------------------------------------- bring-up PCB
+# bringup/pcb/: the same circuit on a 2-layer through-hole board (netlist.py).
+# One line per kind of part, for DigiKey, Mouser (matches the MPN) and Tayda.
+# The last field says whether a parts drawer usually has it: 'common' lines
+# are on the list for completeness; skip them if you have them.
+# (refs, qty per board, spares, manufacturer, MPN, DigiKey PN, description,
+#  Tayda search, stash)
+BOARD = [
+    ('U2 U3', 2, 1, 'Texas Instruments', 'SN74LVC245AN', '296-8503-5-ND',
+     '74LVC245A octal transceiver, DIP-20 (data and control in, 5 V tolerant)', '', ''),
+    ('U4', 1, 1, 'Texas Instruments', 'SN74AHCT245N', '296-1476-5-ND',
+     '74AHCT245 octal transceiver, DIP-20 (data out at 5 V)', '', ''),
+    ('U5', 1, 1, 'Texas Instruments', 'SN74LVC06AD', '296-1696-5-ND',
+     '74LVC06A hex inverter, open drain, SOIC-14: solders straight to the board', '', ''),
+    ('U6', 1, 0, 'Texas Instruments', 'SN74HC27N', '296-12896-5-ND',
+     '74HC27 triple 3-input NOR, DIP-14 (74HCT27 also works)', '74HC27 or 74HCT27 DIP-14', 'common'),
+    ('D1 D2', 2, 3, 'onsemi', '1N5817G', '1N5817GOS-ND',
+     '1N5817 Schottky 1 A 20 V, DO-41', '1N5817 Schottky DO-41', 'common'),
+    ('D3', 1, 4, 'Vishay', '1N4148-TAP', '1N4148-TAPCT-ND',
+     '1N4148 signal diode, DO-35', '1N4148 DO-35', 'common'),
+    ('R1-R8', 8, 2, 'Yageo', 'MFR-25FBF52-270R', 'MFR-25FBF52-270R-ND',
+     '270 Ω 1% 1/4 W metal film (HSTX to HDMI)', '270R 1/4W metal film 1%', 'common'),
+    ('R11-R18', 8, 2, 'Yageo', 'MFR-25FBF52-220R', 'MFR-25FBF52-220R-ND',
+     '220 Ω 1% 1/4 W metal film (U4 to the bus)', '220R 1/4W metal film 1%', 'common'),
+    ('R19', 1, 4, 'Yageo', 'MFR-25FBF52-2K2', 'MFR-25FBF52-2K2-ND',
+     '2.2 kΩ 1% 1/4 W metal film (U4 /OE pull-up)', '2.2K 1/4W metal film 1%', 'common'),
+    ('R20 R21 R22', 3, 2, 'Yageo', 'MFR-25FBF52-10K', '10.0KXBK-ND',
+     '10 kΩ 1% 1/4 W metal film (pull-ups)', '10K 1/4W metal film 1%', 'common'),
+    ('R23 R24', 2, 8, 'Yageo', 'MFR-25FBF52-1K', '1.00KXBK-ND',
+     '1 kΩ 1% 1/4 W metal film (Nano loader lines; only with the Nano)', '1K 1/4W metal film 1%', 'common'),
+    ('C1-C6', 6, 4, 'TDK', 'FG18X7R1H104KNT06', '445-173265-1-ND',
+     '100 nF 50 V X7R ceramic, radial, 2.5 mm', '100nF 50V ceramic radial', 'common'),
+    ('C7', 1, 1, 'KEMET', 'ESK106M025AC3AA', '399-ESK106M025AC3AA-ND',
+     '10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch', '10uF 25V electrolytic radial', 'common'),
+    ('(sockets U2 U3 U4)', 3, 0, 'Mill-Max', '110-43-320-41-001000', 'ED90036-ND',
+     'DIP-20 socket 0.3 in (machined; a plain one is fine)', '20 pin IC socket', 'common'),
+    ('(socket U6)', 1, 0, 'Mill-Max', '110-43-314-41-001000', 'ED90033-ND',
+     'DIP-14 socket 0.3 in (machined; a plain one is fine)', '14 pin IC socket', 'common'),
+    ('(socket U1)', 4, 0, 'Sullins', 'PPPC082LFBN-RC', 'S7111-ND',
+     '2x8 female header 2.54 mm: the Core2350B\'s four 2x8 headers', '2x8 female header 2.54mm', 'common'),
+    ('SW1 SW2 SW4', 3, 1, 'Omron', 'B3F-1000', 'SW400-ND',
+     '6x6 mm tactile switch (BOOTSEL, RESET, loader GO)', '6x6mm tactile switch through-hole', 'common'),
+    ('SW3', 1, 0, 'CTS', '206-3ST', 'CT2063ST-ND',
+     '3-position DIP switch, through-hole', '3 position DIP switch', 'common'),
+    ('JP1-JP8 J3 J4 J5 J7', 1, 1, 'Sullins', 'PRPC040SAAN-RC', 'S1011EC-40-ND',
+     '1x40 break-away male header 2.54 mm (27 pins: jumpers, J3, J4, J5, J7)', '1x40 male header 2.54mm', 'common'),
+    ('(shunts JP1-JP8)', 8, 2, 'Sullins', 'QPC02SXGN-RC', 'S9337-ND',
+     'Jumper shunt 2.54 mm', 'jumper cap 2.54mm', 'common'),
+    ('J1', 1, 0, 'Würth Elektronik', '61202021621', '732-2096-ND',
+     '2x10 shrouded box header 2.54 mm, vertical (SPEC J1)', '2x10 box header IDC 2.54mm', 'common'),
+    ('J2', 1, 0, '', 'J-19P HDMI breakout', '',
+     'HDMI type A female breakout, two rows of ten 2.54 mm pins (sold as "HDMI female to DIP 2.54 mm" or '
+     '"J-19P"): the board takes this pin pattern, fitted connector side down', '', ''),
+    ('J6', 1, 0, '', 'USB-C 6-pin breakout', '',
+     'USB-C female breakout with D+ and D-, one row of six pins: CC2 D+ D- CC1 GND VBUS (check the order '
+     'printed on it; CC1 and CC2 need 5.1 kΩ to GND on the breakout)', '', ''),
+    ('U7', 1, 0, 'Arduino', 'A000005', '1050-1001-ND',
+     'Arduino Nano (5 V): cosmac-loader. Optional: the RP2350 can be the loader (JP7, JP8). Any clone works',
+     '', 'common'),
+    ('(socket U7)', 2, 0, 'Sullins', 'PPTC151LFBN-RC', 'S7013-ND',
+     '1x15 female header 2.54 mm, for the Nano (optional)', '1x15 female header 2.54mm', 'common'),
+    ('DM', 3, 0, 'Sullins', 'PRPC008DAAN-RC', '35-PRPC008DAAN-RC-ND',
+     'Harness: 2x8 male header 2.54 mm for Elf II DM2-DM4', '2x8 male header 2.54mm', 'common'),
+    ('(harness wires)', 1, 0, 'Adafruit', '266', '1528-1379-ND',
+     'Harness: 40 female-female jumper wires, 150 mm (J1 to DM2-DM4)', 'female-female dupont jumper wires', 'common'),
+    ('(standoffs)', 4, 0, 'Keystone', '25510', '',
+     'M3 x 10 mm nylon hex standoff, female-female, plus 4 M3 x 6 screws (optional feet)', 'M3 nylon standoff', 'common'),
+]
+BOARD_NOT_ORDERED = {'U1': 'the Waveshare Core2350B1, from Waveshare',
+                     'J3': 'debug probe (optional)', 'J4': 'USB-serial adapter (optional)'}
+BOARD_HEAD = ['Quantity', 'Manufacturer Part Number', 'Manufacturer', 'DigiKey Part Number',
+              'Customer Reference', 'Description', 'Per board', 'Tayda search', 'In most parts drawers']
+
 # Netlist parts that aren't bought: the module is on order separately; J3/J4
 # are tools you plug in; ELF is the PCB's edge connector.
 NOT_ORDERED = {
@@ -179,6 +252,36 @@ def check(W, B):
     return errors
 
 
+def load_board():
+    spec = importlib.util.spec_from_file_location('netlist', os.path.join(HERE, 'pcb', 'netlist.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def check_board(N):
+    errors, seen = [], set()
+    for refs, *_ in BOARD:
+        if refs.startswith('('):
+            continue
+        for r in expand(refs):
+            if r in seen:
+                errors.append('board BOM lists %s twice' % r)
+            seen.add(r)
+    for r in sorted(N.PARTS):
+        if r not in seen and r not in BOARD_NOT_ORDERED:
+            errors.append('board part %s is not on bringup/pcb/bom.csv' % r)
+    for r in seen - set(N.PARTS) - {'DM'}:
+        errors.append('board BOM part %s is not on the board' % r)
+    return errors
+
+
+def rows_board(boards):
+    for refs, qty, spare, mfr, mpn, dk, desc, tayda, stash in BOARD:
+        yield [qty * boards + spare, mpn, mfr, dk, refs.strip('()'), desc, qty, tayda,
+               'yes' if stash else '']
+
+
 def rows_tht(boards):
     for refs, qty, spare, mfr, mpn, dk, desc, tayda in THT:
         cref = refs.strip('()')
@@ -217,13 +320,15 @@ if __name__ == '__main__':
         boards = int(args[i + 1])
         del args[i:i + 2]
     outdir = args[0] if args else HERE
-    errors = check(load('wiring'), load('buscard'))
+    errors = check(load('wiring'), load('buscard')) + check_board(load_board())
     for e in errors:
         print('FAIL', e)
     os.makedirs(outdir, exist_ok=True)
     write(os.path.join(outdir, 'bom-tht.csv'), THT_HEAD, rows_tht(boards))
     if load_card():
         write(os.path.join(outdir, 'bom-pcb.csv'), PCB_HEAD, rows_pcb())
+    os.makedirs(os.path.join(outdir, 'pcb'), exist_ok=True)
+    write(os.path.join(outdir, 'pcb', 'bom.csv'), BOARD_HEAD, rows_board(boards))
     if not errors:
         print('ok   BOMs cover both netlists%s: %d THT lines'
               % (' and the Elf II card' if load_card() else ' (no pcb/elf2/card.py here: bom-pcb.csv skipped)', len(THT)))

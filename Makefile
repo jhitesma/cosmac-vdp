@@ -7,7 +7,9 @@
 #   make fw      RP2350 firmware -> build/fw/cosmac_vdp.uf2 (needs the ARM
 #                toolchain and PICO_SDK_PATH; both are in the dev container)
 #   make docs    regenerate bringup/wiring.svg, buscard.svg, checklist.html,
-#                hdmi.html, bom-tht.csv and testpattern.png
+#                hdmi.html, bom-tht.csv, pcb/bom.csv and testpattern.png
+#   make bringup-pcb   DRC, renders and Gerbers of the bring-up board
+#                (bringup/pcb/; KiCad in the dev container)
 #   make all     test + fw
 #   make tools   print toolchain versions
 #   make flash   load build/fw/cosmac_vdp.uf2 with picotool (board in BOOTSEL
@@ -38,7 +40,7 @@ UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f77
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo
+.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo bringup-pcb
 all: test fw
 
 test:
@@ -66,6 +68,10 @@ test:
 	@cmp -s $(BUILD)/bom/bom-tht.csv bringup/bom-tht.csv \
 	  && echo "ok   bringup/bom-tht.csv is up to date" \
 	  || { echo "FAIL bringup/bom-tht.csv is stale: run make docs"; exit 1; }
+	@cmp -s $(BUILD)/bom/pcb/bom.csv bringup/pcb/bom.csv \
+	  && echo "ok   bringup/pcb/bom.csv is up to date" \
+	  || { echo "FAIL bringup/pcb/bom.csv is stale: run make docs"; exit 1; }
+	$(PY) bringup/pcb/netlist.py
 	$(NODE) --test --test-reporter=dot model/test/
 	$(NODE) conformance/run.mjs $(BUILD)/conformance
 	$(PY) tools/mksite.py $(BUILD)/site
@@ -119,7 +125,11 @@ docs: test
 	cp $(BUILD)/checklist.html bringup/checklist.html
 	cp $(BUILD)/hdmi.html bringup/hdmi.html
 	cp $(BUILD)/bom/bom-tht.csv bringup/
+	cp $(BUILD)/bom/pcb/bom.csv bringup/pcb/
 	$(PY) -c "from PIL import Image; Image.open('$(BUILD)/testpattern.ppm').save('bringup/testpattern.png')"
+
+bringup-pcb:
+	bringup/pcb/fab.sh $(BUILD)/bringup-pcb
 
 flash: fw
 	picotool load -x $(BUILD)/fw/cosmac_vdp.uf2

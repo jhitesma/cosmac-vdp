@@ -296,6 +296,30 @@ Open:
   the breadboard bring-up proves the design; spares could sell for
   $40-50. The `elf2-card` branch stays unmerged until then.
 
+### Q-18 · Through-hole bring-up PCB
+Stage 1 on perfboard was hard to wire (Q-02, 2026-12-06), so stages 1 and 2
+go on a 2-layer through-hole board instead (`bringup/pcb/`): the cheapest
+way to prove the bus interface before the Elf II card (Q-17) is ordered.
+**Decided 2026-12-06 (user):** 2 layers if at all possible (4 if needed);
+designed to be etched at home (photo resist) as well as ordered; BOM for
+Tayda, Mouser and DigiKey that lists common parts too.
+Design choices: same netlist as the perfboard, plus the card's loader
+circuit (U5 spare gates on GPIO 40/41 to /EF3, /EF1 via JP7/JP8; Q on U3's
+spare channel to GPIO 42) with the Nano kept as an option; U5 as SOIC-14 on
+the board; 100 × 100 mm (JLCPCB's cheapest size); 0.3/0.25 mm tracks and
+gaps, 1.4/0.7 mm vias; no top tracks under parts that sit flat; the
+module's inner ring fanned out by script, the rest by Freerouting steered to
+the bottom layer.
+**Paused 2026-12-06 (user):** stage 2 goes on perfboard first (the HSTX
+pairs, the hard part, are already wired). Route at the pause (Freerouting,
+60 passes): 5 connections unrouted, 84 vias, 8 track-width and 8 starved-
+thermal DRC errors, 27 top-side joints all on DIP sockets and SW3. The Nano
+is dropped (the RP2350 is the loader, Q-16), so on resuming remove U7, R23,
+R24 and SW4 from the board, re-place, and re-route.
+**Open:** a clean route (DRC with nothing unrouted); the HDMI and USB-C
+breakout pin patterns are the user's two (J-19P, 6-pin USB-C) and aren't
+sold by distributors.
+
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
 640 × 480 needs 5 × 25.2 MHz. The full card wants a faster CPU for bus capture,
