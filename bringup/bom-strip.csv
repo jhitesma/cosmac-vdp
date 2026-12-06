@@ -1,0 +1,22 @@
+Quantity,Manufacturer Part Number,Manufacturer,DigiKey Part Number,Customer Reference,Description,Per board,Tayda search,In most parts drawers
+3,SN74LVC245AN,Texas Instruments,296-8503-5-ND,U2 U3,"74LVC245A octal transceiver, DIP-20 (data and control in, 5 V tolerant, Ioff)",2,,
+2,SN74AHCT245N,Texas Instruments,296-1476-5-ND,U4,"74AHCT245 octal transceiver, DIP-20 (data out at 5 V)",1,,
+2,SN74LVC06AD,Texas Instruments,296-1696-5-ND,U5,"74LVC06A hex inverter, open drain, SOIC-14 (no DIP exists): solder to the adapter",1,,
+2,PA0003C,Chip Quik,315-PA0003C-ND,U5 adapter,SOIC-14 to DIP-14 adapter for U5 (pins from the 1x40 header),1,,
+1,SN74HC27N,Texas Instruments,296-12896-5-ND,U6,"74HC27 triple 3-input NOR, DIP-14 (74HCT27 also works)",1,74HC27 or 74HCT27 DIP-14,yes
+3,1N5817G,onsemi,1N5817GOS-ND,D2,"1N5817 Schottky 1 A 20 V, DO-41 (bus 5 V to the module)",1,1N5817 Schottky DO-41,yes
+5,1N4148-TAP,Vishay,1N4148-TAPCT-ND,D3,"1N4148 signal diode, DO-35 (X23)",1,1N4148 DO-35,yes
+10,MFR-25FBF52-220R,Yageo,MFR-25FBF52-220R-ND,R11-R18,220 Ω 1% 1/4 W metal film (U4 to the bus),8,220R 1/4W metal film 1%,yes
+5,MFR-25FBF52-2K2,Yageo,MFR-25FBF52-2K2-ND,R19,2.2 kΩ 1% 1/4 W metal film (U4 /OE pull-up),1,2.2K 1/4W metal film 1%,yes
+5,MFR-25FBF52-10K,Yageo,10.0KXBK-ND,R20 R21 R22,10 kΩ 1% 1/4 W metal film (pull-ups),3,10K 1/4W metal film 1%,yes
+10,FG18X7R1H104KNT06,TDK,445-173265-1-ND,C1-C6,"100 nF 50 V X7R ceramic, radial, 2.5 mm",6,100nF 50V ceramic radial,yes
+2,ESK106M025AC3AA,KEMET,399-ESK106M025AC3AA-ND,C7,"10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch",1,10uF 25V electrolytic radial,yes
+3,110-43-320-41-001000,Mill-Max,ED90036-ND,sockets U2 U3 U4,DIP-20 socket 0.3 in (machined; a plain one is fine),3,20 pin IC socket,yes
+2,110-43-314-41-001000,Mill-Max,ED90033-ND,sockets U5 U6,DIP-14 socket 0.3 in (U5's adapter plugs in; machined or plain),2,14 pin IC socket,yes
+1,206-3ST,CTS,CT2063ST-ND,SW3,"3-position DIP switch, through-hole (on the perfboard, by header P)",1,3 position DIP switch,yes
+4,PRPC040SAAN-RC,Sullins,S1011EC-40-ND,J1 J5 J7 JP1-JP9,"1x40 break-away male header 2.54 mm: about 130 pins (stripboard headers S, T, J1, J7, J5, the jumpers; header P on the perfboard; U5's adapter pins)",4,1x40 male header 2.54mm,yes
+10,QPC02SXGN-RC,Sullins,S9337-ND,shunts JP1-JP9,Jumper shunt 2.54 mm,9,jumper cap 2.54mm,yes
+3,PRPC008DAAN-RC,Sullins,35-PRPC008DAAN-RC-ND,DM,Harness: 2x8 male header 2.54 mm for Elf II DM2-DM4,3,2x8 male header 2.54mm,yes
+2,266,Adafruit,1528-1379-ND,jumper wires,"40 female-female jumper wires, 150 mm: 35 between the boards, about 25 for the harness",2,female-female dupont jumper wires,yes
+1,,,,stripboard,"Stripboard 2.54 mm, at least 41 strips x 34 holes (the layout in bus.html)",1,stripboard,yes
+1,,,,link wire,"Insulated hook-up wire for the 40 links, about 1 m (30 AWG wire-wrap wire is easiest)",1,30AWG wire wrap wire,yes

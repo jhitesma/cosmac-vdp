@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """COSMAC VDP bills of materials, generated from the two netlists.
 
-Two BOMs:
+Four BOMs:
 
 - bom-tht.csv: the through-hole perfboard build (stage 1 video, wiring.py,
   plus the stage 2 bus card, buscard.py), with the Core2350B module in
@@ -9,6 +9,9 @@ Two BOMs:
   match on "Manufacturer Part Number" and take "Quantity". Lines marked
   commodity can come from Tayda instead (its "Tayda search" column; Tayda
   sells by its own SKUs and blocks automated lookups, so none are listed).
+- bom-strip.csv: stage 2 on a stripboard beside the stage 1 perfboard
+  (busguide.py), the build in progress: only the stage 2 parts.
+- pcb/bom.csv: the paused through-hole bring-up PCB.
 - bom-pcb.csv: the assembled AVI Elf II card (pcb/elf2/card.py), in
   JLCPCB's columns (Comment, Designator, Footprint, LCSC Part #) plus the
   MPN for PCBWay. Parts fitted by hand (P1 is the edge fingers; J3, J4
@@ -195,6 +198,87 @@ PCB_REPLACED = {
 }
 
 
+# ---------------------------------------------------------------- stripboard
+# Stage 2 on a stripboard beside the stage 1 perfboard (busguide.py, bus.html):
+# the chips and their parts on the stripboard, header P and SW3 on the
+# perfboard, jumper wires between. Stage 1's parts (module, R1-R8, D1, SW1,
+# SW2, the breakouts) are already built and not on it. Same columns as
+# pcb/bom.csv; 'common' lines are the ones a parts drawer usually has.
+STRIP = [
+    ('U2 U3', 2, 1, 'Texas Instruments', 'SN74LVC245AN', '296-8503-5-ND',
+     '74LVC245A octal transceiver, DIP-20 (data and control in, 5 V tolerant, Ioff)', '', ''),
+    ('U4', 1, 1, 'Texas Instruments', 'SN74AHCT245N', '296-1476-5-ND',
+     '74AHCT245 octal transceiver, DIP-20 (data out at 5 V)', '', ''),
+    ('U5', 1, 1, 'Texas Instruments', 'SN74LVC06AD', '296-1696-5-ND',
+     '74LVC06A hex inverter, open drain, SOIC-14 (no DIP exists): solder to the adapter', '', ''),
+    ('(U5 adapter)', 1, 1, 'Chip Quik', 'PA0003C', '315-PA0003C-ND',
+     'SOIC-14 to DIP-14 adapter for U5 (pins from the 1x40 header)', '', ''),
+    ('U6', 1, 0, 'Texas Instruments', 'SN74HC27N', '296-12896-5-ND',
+     '74HC27 triple 3-input NOR, DIP-14 (74HCT27 also works)', '74HC27 or 74HCT27 DIP-14', 'common'),
+    ('D2', 1, 2, 'onsemi', '1N5817G', '1N5817GOS-ND',
+     '1N5817 Schottky 1 A 20 V, DO-41 (bus 5 V to the module)', '1N5817 Schottky DO-41', 'common'),
+    ('D3', 1, 4, 'Vishay', '1N4148-TAP', '1N4148-TAPCT-ND',
+     '1N4148 signal diode, DO-35 (X23)', '1N4148 DO-35', 'common'),
+    ('R11-R18', 8, 2, 'Yageo', 'MFR-25FBF52-220R', 'MFR-25FBF52-220R-ND',
+     '220 Ω 1% 1/4 W metal film (U4 to the bus)', '220R 1/4W metal film 1%', 'common'),
+    ('R19', 1, 4, 'Yageo', 'MFR-25FBF52-2K2', 'MFR-25FBF52-2K2-ND',
+     '2.2 kΩ 1% 1/4 W metal film (U4 /OE pull-up)', '2.2K 1/4W metal film 1%', 'common'),
+    ('R20 R21 R22', 3, 2, 'Yageo', 'MFR-25FBF52-10K', '10.0KXBK-ND',
+     '10 kΩ 1% 1/4 W metal film (pull-ups)', '10K 1/4W metal film 1%', 'common'),
+    ('C1-C6', 6, 4, 'TDK', 'FG18X7R1H104KNT06', '445-173265-1-ND',
+     '100 nF 50 V X7R ceramic, radial, 2.5 mm', '100nF 50V ceramic radial', 'common'),
+    ('C7', 1, 1, 'KEMET', 'ESK106M025AC3AA', '399-ESK106M025AC3AA-ND',
+     '10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch', '10uF 25V electrolytic radial', 'common'),
+    ('(sockets U2 U3 U4)', 3, 0, 'Mill-Max', '110-43-320-41-001000', 'ED90036-ND',
+     'DIP-20 socket 0.3 in (machined; a plain one is fine)', '20 pin IC socket', 'common'),
+    ('(sockets U5 U6)', 2, 0, 'Mill-Max', '110-43-314-41-001000', 'ED90033-ND',
+     'DIP-14 socket 0.3 in (U5\'s adapter plugs in; machined or plain)', '14 pin IC socket', 'common'),
+    ('SW3', 1, 0, 'CTS', '206-3ST', 'CT2063ST-ND',
+     '3-position DIP switch, through-hole (on the perfboard, by header P)', '3 position DIP switch', 'common'),
+    ('J1 J5 J7 JP1-JP9', 4, 0, 'Sullins', 'PRPC040SAAN-RC', 'S1011EC-40-ND',
+     '1x40 break-away male header 2.54 mm: about 130 pins (stripboard headers S, T, J1, J7, J5, '
+     'the jumpers; header P on the perfboard; U5\'s adapter pins)', '1x40 male header 2.54mm', 'common'),
+    ('(shunts JP1-JP9)', 9, 1, 'Sullins', 'QPC02SXGN-RC', 'S9337-ND',
+     'Jumper shunt 2.54 mm', 'jumper cap 2.54mm', 'common'),
+    ('DM', 3, 0, 'Sullins', 'PRPC008DAAN-RC', '35-PRPC008DAAN-RC-ND',
+     'Harness: 2x8 male header 2.54 mm for Elf II DM2-DM4', '2x8 male header 2.54mm', 'common'),
+    ('(jumper wires)', 2, 0, 'Adafruit', '266', '1528-1379-ND',
+     '40 female-female jumper wires, 150 mm: 35 between the boards, about 25 for the harness',
+     'female-female dupont jumper wires', 'common'),
+    ('(stripboard)', 1, 0, '', '', '',
+     'Stripboard 2.54 mm, at least 41 strips x 34 holes (the layout in bus.html)', 'stripboard', 'common'),
+    ('(link wire)', 1, 0, '', '', '',
+     'Insulated hook-up wire for the 40 links, about 1 m (30 AWG wire-wrap wire is easiest)',
+     '30AWG wire wrap wire', 'common'),
+]
+STRIP_NOT_ORDERED = {}
+
+
+def check_strip():
+    """Every part busguide places (and SW3) once; nothing else."""
+    BG = load('busguide')
+    want = set(BG.SB) | {'SW3'}
+    errors, seen = [], set()
+    for refs, *_ in STRIP:
+        if refs.startswith('('):
+            continue
+        for r in expand(refs):
+            if r in seen:
+                errors.append('stripboard BOM lists %s twice' % r)
+            seen.add(r)
+    for r in sorted(want - seen):
+        errors.append('stripboard part %s is not on bom-strip.csv' % r)
+    for r in sorted(seen - want - {'DM'}):
+        errors.append('bom-strip.csv part %s is not in the stripboard build' % r)
+    return errors
+
+
+def rows_strip(boards):
+    for refs, qty, spare, mfr, mpn, dk, desc, tayda, stash in STRIP:
+        yield [qty * boards + spare, mpn, mfr, dk, refs.strip('()'), desc, qty, tayda,
+               'yes' if stash else '']
+
+
 CARD = os.path.join(HERE, '..', 'pcb', 'elf2', 'card.py')
 
 
@@ -306,16 +390,17 @@ if __name__ == '__main__':
         boards = int(args[i + 1])
         del args[i:i + 2]
     outdir = args[0] if args else HERE
-    errors = check(load('wiring'), load('buscard')) + check_board(load_board())
+    errors = check(load('wiring'), load('buscard')) + check_board(load_board()) + check_strip()
     for e in errors:
         print('FAIL', e)
     os.makedirs(outdir, exist_ok=True)
     write(os.path.join(outdir, 'bom-tht.csv'), THT_HEAD, rows_tht(boards))
+    write(os.path.join(outdir, 'bom-strip.csv'), BOARD_HEAD, rows_strip(boards))
     if load_card():
         write(os.path.join(outdir, 'bom-pcb.csv'), PCB_HEAD, rows_pcb())
     os.makedirs(os.path.join(outdir, 'pcb'), exist_ok=True)
     write(os.path.join(outdir, 'pcb', 'bom.csv'), BOARD_HEAD, rows_board(boards))
     if not errors:
-        print('ok   BOMs cover both netlists%s: %d THT lines'
+        print('ok   BOMs cover both netlists and the stripboard build%s: %d THT lines'
               % (' and the Elf II card' if load_card() else ' (no pcb/elf2/card.py here: bom-pcb.csv skipped)', len(THT)))
     sys.exit(1 if errors else 0)

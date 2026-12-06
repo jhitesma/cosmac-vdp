@@ -9,9 +9,22 @@ ordering.
 
 | File | For | Status |
 |---|---|---|
+| [`bom-strip.csv`](bom-strip.csv) | **Stage 2 now:** the bus card on a stripboard beside the stage 1 perfboard (`bus.html`), stage 2 parts only | Ready to order |
 | [`bom-tht.csv`](bom-tht.csv) | The perfboard build: stage 1 video, the stage 2 bus card (the RP2350 is also the program loader), with the Core2350B module in sockets | Ready to order |
 | [`pcb/bom.csv`](pcb/bom.csv) | The through-hole bring-up PCB (`pcb/README.md`): the perfboard's circuit on a 2-layer board, loader as on the Elf II card | Ready to order with the board |
 | `bom-pcb.csv` | The assembled AVI Elf II card (`pcb/elf2/`), for JLCPCB or PCBWay | On the `elf2-card` branch, parked until bring-up proves the design |
+
+## Stage 2 on stripboard: `bom-strip.csv`
+
+The parts for the build in `bus.html`: the five chips and their passives
+on the stripboard, header P and SW3 on the stage 1 perfboard, and the
+jumper wires between them and to the Elf II. Stage 1's parts are already
+on the perfboard, so they're not on it. Upload it to DigiKey or Mouser as
+below; *In most parts drawers* marks the lines to skip if you have them,
+and *Tayda search* the lines Tayda can supply (everything but the three
+logic chips and U5's adapter). The stripboard and the link wire have no
+part number: any 2.54 mm stripboard of at least 41 × 34 holes, any thin
+insulated wire.
 
 ## The through-hole build: `bom-tht.csv`
 
