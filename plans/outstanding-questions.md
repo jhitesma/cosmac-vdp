@@ -194,6 +194,13 @@ interface and loader bridge.
 the RP2350 is the loader everywhere, wired as on the card (U5 4/5 to /EF3,
 /EF1 via JP7/JP8; Q via U3 B7/A7 to GPIO 42), and porting the bridge to the
 firmware is the next priority.
+**2026-12-06:** firmware done, untested on hardware: `src/loader.c` (the
+sketch's commands, and its wire edge for edge, checked by
+`test/loader_test.c` in `make test`) on the second USB CDC port, with the
+bit timing from a timer alarm. The unmodified `cosmac-load send` drove a
+host build of it over a pty: 135/135 bytes (stage 2 + qblink) arrived as
+the tool computed them. Still open: a hardware test on the Elf II; the USB
+IDs are the SDK's (2E8A:0009) until we get a PID of our own.
 
 ### Q-17 · AVI Elf II card PCB (rev A)
 **On the `elf2-card` branch, parked (2026-12-05):** routed, DRC clean,

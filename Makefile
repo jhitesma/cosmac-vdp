@@ -48,6 +48,9 @@ test:
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/pattern_test \
 	  firmware/test/pattern_test.c firmware/src/pattern.c
 	$(BUILD)/pattern_test $(BUILD)/testpattern.ppm
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/loader_test \
+	  firmware/test/loader_test.c firmware/src/loader.c
+	$(BUILD)/loader_test
 	$(PY) bringup/wiring.py $(BUILD)/wiring.svg
 	@cmp -s $(BUILD)/wiring.svg bringup/wiring.svg \
 	  && echo "ok   bringup/wiring.svg is up to date" \

@@ -78,8 +78,10 @@ to it. The board restarts and runs the firmware.
   - a 1-pixel white border;
   - a white box bouncing across the bars.
 - **The LED** (GPIO 39) toggles once a second.
-- **USB serial** (`/dev/ttyACM0`, or a COM port on Windows) prints a line once
-  a second. It should report `clk_sys 126000000 Hz, 60 frames/s`.
+- **USB serial:** the board shows up as two serial ports. The first
+  (`/dev/ttyACM0`, or the lower-numbered COM port on Windows) prints a line
+  once a second. It should report `clk_sys 126000000 Hz, 60 frames/s`. The
+  second is the program loader for stage 2 (`BUSCARD.md`).
 
 ## If it doesn't work
 

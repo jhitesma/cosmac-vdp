@@ -15,11 +15,27 @@ add_executable(cosmac_vdp
     src/main.c
     src/dvi.c
     src/pattern.c
+    src/loader.c
+    src/loader_rp.c
+    src/usb_descriptors.c
 )
+target_include_directories(cosmac_vdp PRIVATE src)   # tusb_config.h
 target_compile_options(cosmac_vdp PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cosmac_vdp
     pico_stdlib
     hardware_dma
+    tinyusb_device          # our own descriptors: two CDC ports (usb_descriptors.c)
+    pico_unique_id
+    pico_usb_reset
+)
+# The reset interface (picotool) and the 1200-baud reset, which the SDK only
+# turns on by itself when it owns the descriptors.
+target_compile_definitions(cosmac_vdp PRIVATE
+    PICO_ENABLE_USB_RESET_VIA_VENDOR_INTERFACE=1
+    PICO_ENABLE_USB_RESET_VIA_BAUD_RATE=1
+    PICO_USB_RESET_SUPPORT_MS_OS_20_DESCRIPTOR=1
+    PICO_USB_RESET_MS_OS_20_DESCRIPTOR_ITF=4
+    PICO_USB_RESET_INCLUDE_DEFAULT_APP_DRIVER_CB=1
 )
 pico_enable_stdio_usb(cosmac_vdp 1)
 pico_enable_stdio_uart(cosmac_vdp 1)

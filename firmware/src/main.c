@@ -1,13 +1,16 @@
 // COSMAC VDP bring-up firmware: a 640 x 480 DVI test pattern with a moving
-// box, a blinking LED, and a status line once a second over USB serial (and
-// UART0 on GPIO 0/1, 115200 baud). No 1802 bus yet.
+// box, a blinking LED, and a status line once a second on the first USB
+// serial port (and UART0 on GPIO 0/1, 115200 baud). The second USB serial
+// port is the program loader (SPEC 3.4, loader.c). No 1802 bus yet.
 
 #include <stdio.h>
 
 #include "hardware/clocks.h"
 #include "pico/stdlib.h"
+#include "tusb.h"
 
 #include "dvi.h"
+#include "loader_rp.h"
 #include "pattern.h"
 
 static uint8_t framebuf[DVI_WIDTH * DVI_HEIGHT];
@@ -15,7 +18,9 @@ static uint8_t framebuf[DVI_WIDTH * DVI_HEIGHT];
 int main(void) {
     // 126 MHz: the HSTX serialiser runs from clk_sys and needs 5 x 25.2 MHz.
     set_sys_clock_khz(126000, true);
+    tusb_init();            // before stdio: it expects TinyUSB running (usb_descriptors.c)
     stdio_init_all();
+    loader_rp_init();
 
 #ifdef PICO_DEFAULT_LED_PIN
     gpio_init(PICO_DEFAULT_LED_PIN);
@@ -47,6 +52,7 @@ int main(void) {
                    (unsigned long)(f - frames_at_second), (unsigned long)f);
             frames_at_second = f;
         }
-        tight_loop_contents();
+        tud_task();
+        loader_rp_task();
     }
 }

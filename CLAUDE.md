@@ -7,7 +7,8 @@ module); the spec is the contract and hardware conforms to it.
 
 ## Commands
 
-- `make test` builds and runs the host tests (test pattern, bring-up wiring
+- `make test` builds and runs the host tests (test pattern, the program
+  loader against cosmac-loader's protocol, bring-up wiring
   and bus-card netlist checks, that their SVGs are current, the reference model's
   unit tests, and the conformance suite). Run it before every commit; CI runs the same thing and
   also builds the firmware.
@@ -72,7 +73,10 @@ module); the spec is the contract and hardware conforms to it.
   `pickup-prompt.md` says how to resume). Keep main's `bringup/` and
   `SPEC.md` changes mergeable into it.
 - `firmware/` Pico SDK project (`PICO_BOARD=waveshare_core2350b`):
-  `src/dvi.c` HSTX DVI, `src/pattern.c` test pattern, `test/` host tests.
+  `src/dvi.c` HSTX DVI, `src/pattern.c` test pattern, `src/loader.c` the
+  program loader (SPEC §3.4: cosmac-loader's Arduino bridge ported, no SDK
+  calls; `loader_rp.c` binds it to GPIO 40-42, a timer alarm and the second
+  USB CDC port, `usb_descriptors.c`), `test/` host tests.
 - `model/` the JavaScript reference model (ES modules, no dependencies):
   `vdp.js` the card (SPEC.md v0.2), `machine.js` an 1802 host with the card
   on ports 2/3, `fonts.js` generated power-on fonts, `cpu1802.js` the CPU,
