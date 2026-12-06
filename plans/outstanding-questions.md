@@ -158,6 +158,11 @@ automated access, so commodity lines carry a search term, not a SKU; it
 appears to stock no LVC/AHCT logic. Still open: the Saiko BRK-HDMI-A
 breakout's pin labels.
 **Action:** build on perfboard after stage 1 works; record results here.
+**Decided 2026-12-06 (user):** build stage 2 on a stripboard (41 strips ×
+34 holes) beside the stage 1 perfboard, joined by loose jumper wires:
+`bringup/bus.html` (busguide.py) is the step-by-step guide, `bom-strip.csv`
+the parts. The Nano is dropped (Q-16): the RP2350 is the loader. Not built
+yet; parts to order.
 
 ### Q-16 · cosmac-loader on the card, and the chip-down PCB
 **Decided 2026-12-04 (user):** the card carries
