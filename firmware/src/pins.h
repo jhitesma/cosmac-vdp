@@ -40,6 +40,7 @@
 #define PIN_LDR_CLK     40  // 1 = pull the loader clock /EF low (SPEC 3.4; 74LVC06A)
 #define PIN_LDR_DAT     41  // 1 = pull the loader data /EF low
 #define PIN_LDR_Q       42  // the host's Q, via 74LVC245 (1 = Q on)
+#define PIN_LDR_DMA     43  // 1 = pull /DMA_IN low (SPEC 3.4, DMA loading; 74LVC06A)
                             // GPIO 47 is the PSRAM chip select, on the module and the card
 
 #endif

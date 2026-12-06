@@ -12,11 +12,15 @@ The design is built on perfboard first. A PCB with edge fingers comes later
 Parts: `BOM.md` and `bom-tht.csv` (upload it to DigiKey or Mouser).
 To build it, work from `checklist.html`: every placement, rail link and wire
 of the whole perfboard (stage 1 included), in build order, to tick off.
-It is generated from both netlists, so it always matches them. For where
-the parts go and the route each wire takes, see `bus.html`
-([live](https://jhitesma.github.io/cosmac-vdp/bringup/bus.html)): a proposed
-layout to the right of and below the stage 1 build, all 137 wires drawn,
-inner-ring wires first.
+It is generated from both netlists, so it always matches them. **Built on two
+boards** (the plan now): the module stays on the stage 1 perfboard with a
+header (P) below it, the chips go on a 41 × 34 stripboard, and jumper wires
+join the two. `bus.html`
+([live](https://jhitesma.github.io/cosmac-vdp/bringup/bus.html)) is the
+step-by-step guide: the perfboard wires (inner ring first), every track
+cut, link and part of the stripboard, and the jumpers, generated and
+checked against this netlist by `busguide.py`. `checklist.html` is the
+older single-perfboard plan.
 
 `buscard.svg` is generated from `buscard.py`, which also checks the design.
 `make test` fails if any net has fewer than two pins, if a module GPIO
@@ -122,17 +126,19 @@ first is the console, the second speaks cosmac-loader's protocol, so
 the card's /FLAG is on /EF2 and the demos test it with `B2`. So GPIO 40
 (clock) drives **/EF3** and GPIO 41 (data) drives **/EF1**, which is free
 while the 1861 is out, through U5's spare open-drain gates and jumpers JP7
-and JP8. Q comes back through U3's spare channel to GPIO 42. R23 and R24
-pull /EF3 and /EF1 up, since it isn't confirmed that the Elf II does
-(Q-16). J7, a 1 × 4 header, carries these three lines and GND to the DM
+and JP8. Q comes back through U3's spare channel to GPIO 42. The Elf II
+already pulls the EF lines up (RN3, 22 kΩ). For DMA loading (SPEC §3.4,
+Q-19; firmware still to come), GPIO 43 drives **/DMA_IN** through U5's
+last gate and JP9. J7, a 1 × 5 header, carries these lines and GND to the
 harness:
 
-| Signal | J7 pin | Elf II header pin |
+| Signal | J7 pin | Elf II pin |
 |---|---|---|
 | /EF3 (loader clock) | 1 | DM3-4 |
-| /EF1 (loader data) | 2 | DM3-8 |
-| Q | 3 | DM2-16 |
+| Q | 2 | DM2-16 |
+| /EF1 (loader data) | 3 | DM3-8 |
 | GND | 4 | (shared with J1) |
+| /DMA_IN (DMA loading) | 5 | bus pin 12 of an empty slot, or RN1's DMA_IN pin: not on the DM headers |
 
 ```
 bin/cosmac-load keyin --host avi-elf-ii --clock-ef 3 --data-ef 1
@@ -173,6 +179,7 @@ firmware raises DOE only then, and drops it when N returns to 0 (SPEC §3.2).
 | JP5 | Your choice | On: the card resets whenever the Elf is in RESET or LOAD. Off: the picture survives a host reset. |
 | JP6 | On only with no other expansion card | Drives X23 |
 | JP7, JP8 | On | The loader's clock on /EF3 and data on /EF1 |
+| JP9 | Off until DMA loading is tried | /DMA_IN |
 | SW3 | 2 for first tests; 6 for normal use | See below |
 
 Main board: remove the 1861 (it answers every odd port).

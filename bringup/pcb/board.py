@@ -56,13 +56,13 @@ PLACE = {
     'C1': (22, 70, 0), 'C2': (50, 66, 0), 'C3': (57, 31, 0), 'C4': (19, 20, 90), 'C5': (70, 58, 0),
     'C6': (88, 22, 0), 'C7': (93, 82, 0),
     'R19': (84, 64, 0), 'R20': (84, 67, 0), 'R21': (84, 70, 0), 'R22': (84, 73, 0),
-    'R23': (60, 80, 0), 'R24': (60, 83, 0),
 }
 for _i in range(8):
     # R1-R8 in the HDMI pins' order, GPIO end (pad 1) towards the module
     PLACE['R%d' % (5, 6, 7, 8, 1, 2, 3, 4)[_i]] = (20.6, 37 + 3.1 * _i, 180)
     PLACE['R%d' % (_i + 11)] = (62, 6 + 3.1 * _i, 0)
     PLACE['JP%d' % (_i + 1)] = (60 + 3.6 * _i, 93, 0)
+PLACE['JP9'] = (60 + 3.6 * 8, 93, 0)   # paused: not yet re-placed, may collide
 
 # Parts that sit flat on their pins (sockets, headers, breakouts): no top-side
 # tracks under them, so every joint can be soldered from below on a board

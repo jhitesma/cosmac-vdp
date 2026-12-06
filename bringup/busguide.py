@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""Stage 2 wiring guide: the bus card's parts placed hole for hole on the
-perfboard next to the stage 1 build, every wire drawn on the path it can
-really take, one tick-off item per wire. Generated from buscard.py.
+"""Stage 2 build guide, split over two boards: the stage 1 perfboard keeps the
+module, and the bus card's chips go on a stripboard, joined by loose jumper
+wires (Dupont) between two sets of single-row headers. Generated from
+buscard.py; the stripboard's track cuts and links are worked out here from
+the parts' places, and every net is checked.
 
-The stage 1 build fixes the frame: the module's top-left pad is hole (0, 0),
-the HDMI breakout and the video resistors fill the left side (connector
-over the left edge), the USB-C breakout sits above (connector over the top
-edge). So stage 2 goes to the right of the module and below it.
+Perfboard: the stage 1 build fixes the frame (module top-left pad is hole
+(0, 0); HDMI on the left, USB-C above). Below the module go header P (three
+rows of 12) and the port switch SW3. Each module pad stage 2 uses is wired
+to its P pin; wires may cross pins (leave slack), inner ring first.
 
-Wires leave the module the way they can on the wiring side: an outer-ring
-pad straight out, an inner-ring pad between two outer-ring pads. The ten bus
-outputs on the left (GPIO 2-11) can't go left, through the video wiring, so
-they go over the top, between the module and the USB breakout. A wire that
-would cross a chip goes round its end. Inner-ring wires come first, while
-the outer pads are still free to work between.
+Stripboard: 41 strips running top to bottom, 34 holes each, the corner
+2 x 2 holes missing (the mounting pads). Strip x, hole y from the top-left
+as seen from the component side. Each chip lies across the strips, so every
+pin has a strip of its own; its module-side pins run straight down (or up)
+their strips to a single-row header S or T, so most module signals need no
+wire on the stripboard at all. Where two nets share a strip a cut goes
+between them (at a free hole, or with a knife between two holes); the
+pieces of a net left apart are joined by links, shortest first.
 
-Run: python3 bringup/busguide.py [out.html]  (default bringup/bus.html)
-     python3 bringup/busguide.py --svg out.svg   (a static preview)
+Run: python3 bringup/busguide.py [out.html]   (default bringup/bus.html)
 Exit status 1 if the layout and the netlist disagree."""
 import collections, importlib.util, json, math, os, sys
 
@@ -32,349 +35,321 @@ def load(name):
 
 B, G = load('buscard'), load('hdmiguide')
 PITCH = 2.54
-
-# ---------------------------------------------------------------- the module
-CORE = G.CORE
-PAD = {}                                  # label -> [(x, y)]
-for r, row in enumerate(CORE):
-    for c, v in enumerate(row):
-        if v:
-            PAD.setdefault(v, []).append((c, r))
-INNER = {(c, r) for c in range(1, 9) for r in range(1, 9) if c in (1, 8) or r in (1, 8)}
-
-
-def side(c, r):
-    """Which way a pad's wire leaves the module."""
-    if c <= 1 and 1 <= r <= 7:
-        return 'L'
-    if c >= 8 and 1 <= r <= 7:
-        return 'R'
-    if r >= 8:
-        return 'R' if c >= 8 and r == 8 else 'B'
-    return 'T'
-
-
-def exits(c, r, toward):
-    """Points from the pad to just outside the module. An inner-ring pad goes
-    between the two outer pads nearest `toward` (y for L/R, x for T/B)."""
-    s, inner = side(c, r), (c, r) in INNER
-    if s == 'L':
-        y = r if not inner else (r + 0.5 if toward > r else r - 0.5)
-        return [(c, r), (-0.6, y)] if inner else [(c, r), (-0.6, r)]
-    if s == 'R':
-        y = r if not inner else (r + 0.5 if toward > r else r - 0.5)
-        return [(c, r), (9.6, y)] if inner else [(c, r), (9.6, r)]
-    if s == 'B':
-        x = c if not inner else (c + 0.5 if toward > c else c - 0.5)
-        return [(c, r), (x, 9.6)] if inner else [(c, r), (c, 9.6)]
-    x = c if not inner else (c + 0.5 if toward > c else c - 0.5)
-    return [(c, r), (x, -0.6)] if inner else [(c, r), (c, -0.6)]
-
+CHIP = {'U2': '74LVC245A', 'U3': '74LVC245A', 'U4': '74AHCT245', 'U5': '74LVC06A', 'U6': '74HC27',
+        'SW3': 'DIP switch'}
 
 # ---------------------------------------------------------------- footprints
 def dip(n, x, y, orient):
-    """Pin -> hole. 'down': notch up, pin 1 top-left, rows 3 holes apart.
-    'right': notch right, pin 1 top-right (A side of a '245 on top)."""
+    """Pin -> hole. 'up': notch left, pin 1 bottom-left (pins 1..n/2 along the
+    lower row, the rest back along the upper row). 'right': notch right,
+    pin 1 top-right. Rows 3 holes apart."""
     h, p = n // 2, {}
     for i in range(1, n + 1):
-        if orient == 'down':
-            p[str(i)] = (x, y + i - 1) if i <= h else (x + 3, y + n - i)
+        if orient == 'up':
+            p[str(i)] = (x + i - 1, y + 3) if i <= h else (x + n - i, y)
         else:
             p[str(i)] = (x + h - i, y) if i <= h else (x + i - h - 1, y + 3)
     return p
 
 
-def two(x, y, dx=3, dy=0):
-    return {'1': (x, y), '2': (x + dx, y + dy)}
+def two(a, b):
+    return {'1': a, '2': b}
 
 
-# where everything goes, in holes from the module's top-left pad
-FOOT = {
-    'U5': ('dip', dip(14, 12, 0, 'down')),
-    'SW3': ('dip', dip(6, 12, 8, 'down')),
-    'U4': ('dip', dip(20, 22, 0, 'down')),
-    'U2': ('dip', dip(20, 0, 13, 'right')),
-    'U3': ('dip', dip(20, 13, 14, 'right')),
-    'U6': ('dip', dip(14, 26, 14, 'right')),
-    # J1 lies along the bottom, pin 1 left: odd pins on the upper row
-    'J1': ('hdr', {str(2 * k + 1 + j): (6 + k, 20 + j) for k in range(10) for j in (0, 1)}),
-    'J7': ('hdr', {str(k + 1): (33, 2 + k) for k in range(4)}),
-    'J5': ('hdr', {'1': (35, 23)}),
+# ================================================================ perfboard
+CORE = G.CORE
+PAD = {}
+for r, row in enumerate(CORE):
+    for c, v in enumerate(row):
+        if v:
+            PAD.setdefault(v, []).append((c, r))
+INNER = {(c, r) for c in range(1, 9) for r in range(1, 9) if c in (1, 8) or r in (1, 8)}
+SILK = {'+3V3': '3V', '+5V_MOD': 'VB'}
+P_COLS, P_ROWS, P_X, P_Y = 12, 3, -1, 12          # header P: 3 rows of 12 below the module
+PERF_SW3 = dip(6, 7, 16, 'right')
+
+# ================================================================ stripboard
+SB_W, SB_H = 41, 34
+MISSING = {(x, y) for x in (0, 1, SB_W - 2, SB_W - 1) for y in (0, 1, SB_H - 2, SB_H - 1)}
+
+SB = {   # ref -> pin -> hole
+    'U4': dip(20, 0, 5, 'up'), 'U2': dip(20, 10, 5, 'up'), 'U3': dip(20, 20, 5, 'up'),
+    'U5': dip(14, 31, 5, 'up'), 'U6': dip(14, 14, 22, 'up'),
+    'J1': {**{str(n): (9 + n, 1) for n in range(1, 11)}, **{str(n): (11 + n, 1) for n in range(11, 20)}},
+    'J7': {'1': (37, 0), '2': (36, 0), '3': (35, 0), '4': (34, 0), '5': (33, 0)},
+    'J5': {'1': (24, 28)},
+    'R19': two((0, 3), (1, 3)),                     # +5 V (strip 0, U4's VCC) to OE5_N (strip 1)
+    'R22': two((20, 4), (27, 4)),
+    'JP5': two((27, 2), (27, 3)), 'JP7': two((37, 4), (37, 3)), 'JP8': two((35, 4), (35, 3)),
+    'JP9': two((33, 4), (33, 3)),
+    'JP1': two((34, 13), (35, 13)), 'JP2': two((36, 13), (37, 13)),
+    'JP3': two((35, 16), (35, 15)), 'JP4': two((37, 16), (37, 15)),
+    'R20': two((38, 18), (35, 18)), 'R21': two((38, 20), (37, 20)),
+    'JP6': two((23, 31), (24, 31)),
+    'C1': two((10, 3), (11, 3)), 'C2': two((20, 2), (21, 2)), 'C3': two((31, 2), (32, 2)),
+    'C4': two((0, 12), (1, 12)), 'C5': two((14, 20), (13, 20)), 'C6': two((0, 14), (1, 14)),
+    'C7': two((38, 24), (40, 24)),
+    'D2': {'K': (39, 12), 'A': (39, 16)}, 'D3': {'A': (19, 29), 'K': (23, 29)},
 }
-for i in range(8):                              # 220 Ω: U4 B side to the bus
-    FOOT['R%d' % (11 + i)] = ('res', two(27, 2 + i))
-for ref, at in {'R19': (26, -1), 'C3': (16, 0), 'C4': (24, -2),
-                'C1': (-2, 16), 'C2': (11, 18), 'C5': (27, 12), 'C6': (2, 23), 'C7': (2, 25),
-                'R20': (20, 24), 'R21': (20, 26), 'R22': (12, 23), 'R23': (36, 2), 'R24': (36, 3),
-                'D2': (14, -3), 'D3': (30, 21)}.items():
-    span = {'C': (1, 0), 'D': (4, 0)}.get(ref[0], (3, 0))
-    p = two(at[0], at[1], *span)
-    if ref == 'D2':                             # band (cathode) left, towards the module's VB
-        p = {'K': p['1'], 'A': p['2']}
-    elif ref[0] == 'D':                         # anode left, band (cathode) right
-        p = {'A': p['1'], 'K': p['2']}
-    FOOT[ref] = ('res' if ref[0] == 'R' else 'cap' if ref[0] == 'C' else 'dio', p)
-for ref, at in {'JP1': (17, 2), 'JP2': (17, 4), 'JP3': (17, 24), 'JP4': (17, 26), 'JP5': (17, 22),
-                'JP6': (35, 21), 'JP7': (17, 6), 'JP8': (17, 8)}.items():
-    FOOT[ref] = ('jp', two(at[0], at[1], 1))
-CHIP = {'U2': '74LVC245A', 'U3': '74LVC245A', 'U4': '74AHCT245', 'U5': '74LVC06A', 'U6': '74HC27',
-        'SW3': 'DIP switch'}
-STAGE1 = ('U1', 'J6', 'J2', 'D1')               # already on the board
+for k in range(8):                                 # across a cut on U4's B strips: DB below, D above
+    SB['R%d' % (11 + k)] = two((2 + k, 4), (2 + k, 1))
+KIND = {'U': 'dip', 'J': 'hdr', 'R': 'res', 'C': 'cap', 'D': 'dio'}
 
-# the long way round, for the left-side pads: over the top, under the USB breakout
-TOP = -1.6
-RIGHT = 10.6
+# module-side headers: S (in line with the chips' module pins), T (above U5)
+S_ROW, T_ROW = 10, 3
+S_PINS = [(1 + k, 'DOUT%d' % k) for k in range(8)] + [(9, 'GND')] + \
+         [(11 + k, 'DIN%d' % k) for k in range(8)] + [(19, 'GND')] + \
+         [(21 + i, n) for i, n in enumerate(['N0_3V', 'N1_3V', 'N2_3V', 'MRD_3V', 'TPB_3V', 'CLEAR_3V', 'Q_3V'])] + \
+         [(29, 'GND'), (31, 'DOE'), (33, 'INT_3V'), (35, 'FLAG_3V'), (37, 'GND'), (39, '+5V_MOD')]
+T_PINS = [(31, '+3V3'), (32, 'DMA_3V'), (34, 'LDR_DAT_3V'), (36, 'LDR_CLK_3V')]
+HEAD = [('S%d' % (i + 1), (x, S_ROW), n) for i, (x, n) in enumerate(S_PINS)] + \
+       [('T%d' % (i + 1), (x, T_ROW), n) for i, (x, n) in enumerate(T_PINS)]
 
-
-def boxes(skip):
-    out = []
-    for ref, (kind, pins) in FOOT.items():
-        if ref in skip or kind != 'dip':
-            continue
-        xs = [p[0] for p in pins.values()]
-        ys = [p[1] for p in pins.values()]
-        out.append((ref, min(xs) - .45, min(ys) - .7, max(xs) + .45, max(ys) + .7))
-    return out
+GROUP_OF = {}
+for g, ns in [('Data bus', ['D%d' % i for i in range(8)] + ['DB%d' % i for i in range(8)]),
+              ('Control', ['N0', 'N1', 'N2', 'MRD', 'TPB', 'CLEAR_IN', '/CLEAR', 'Q', 'OE5_N']),
+              ('Interrupt, flag', ['INT_OD', 'FLAG_OD', 'PU_INT', 'PU_FLAG', '/INT', '/FLAG']),
+              ('Loader', ['LDR_CLK_OD', 'LDR_DAT_OD', '/EF3', '/EF1', 'DMA_OD', '/DMA_IN']),
+              ('X23', ['N2_N', 'X23_DRV', 'X23_D', 'X23']),
+              ('Ground', ['GND']), ('+3.3 V', ['+3V3']), ('+5 V', ['+5V_BUS', '+5V_MOD'])]:
+    for n in ns:
+        GROUP_OF[n] = g
+LANE = {'Inner ring': 'in', 'Outer ring': 'out', 'Module power': 'v5', 'Port switch': 'x',
+        'Data bus': 'd', 'Control': 'c', 'Interrupt, flag': 'o', 'Loader': 'l', 'X23': 'x',
+        'Ground': 'g', '+3.3 V': 'v3', '+5 V': 'v5', 'Cuts': 'cut', 'Jumpers': 'j', 'Parts': 'part'}
+for _g in list(LANE):
+    if _g in ('Data bus', 'Control', 'Interrupt, flag', 'Loader', 'X23', 'Ground', '+3.3 V', '+5 V'):
+        LANE['Links: ' + _g] = LANE[_g]
 
 
-def hits(a, b, box):
-    """Does segment a-b pass through the box (Liang-Barsky)?"""
-    x0, y0, x1, y1 = box
-    t0, t1, dx, dy = 0.0, 1.0, b[0] - a[0], b[1] - a[1]
-    for p, q in ((-dx, a[0] - x0), (dx, x1 - a[0]), (-dy, a[1] - y0), (dy, y1 - a[1])):
-        if p == 0:
-            if q < 0:
-                return False
-            continue
-        t = q / p
-        if p < 0:
-            t0 = max(t0, t)
-        else:
-            t1 = min(t1, t)
-        if t0 > t1:
-            return False
-    return t1 - t0 > 1e-6
+def nets_of(ref):
+    return {pin: net for pin, _, net in B.PARTS[ref][1]}
 
 
-def detour(path, skip):
-    """Bend a path round any chip its last leg crosses (one corner, the
-    shorter way)."""
-    for _ in range(3):
-        a, b = path[-2], path[-1]
-        for ref, *box in boxes(skip):
-            if hits(a, b, box):
-                corners = [(box[0], box[1]), (box[2], box[1]), (box[0], box[3]), (box[2], box[3])]
-                best = min((c for c in corners if not hits(a, c, box) and not hits(c, b, box)),
-                           key=lambda c: math.dist(a, c) + math.dist(c, b), default=None)
-                if best:
-                    path = path[:-1] + [best, b]
-                    break
-        else:
-            break
-    return path
+def labels_of(ref):
+    return {pin: label for pin, label, _ in B.PARTS[ref][1]}
 
 
-def route(a, b, skip):
-    """Path from pin a to pin b; a module pad is always a."""
-    if a[2] is None:
-        return detour([a[:2], b[:2]], skip)
-    c, r = a[:2]
-    s = side(c, r)
-    path = exits(c, r, b[1] if s in 'LR' else b[0])
-    e = path[-1]
-    if s in 'LT':                                # over the top, then down a lane
-        lane = b[0] - 1 if b[0] > RIGHT else RIGHT
-        if s == 'L':
-            path += [(e[0], TOP - .2 * (b[1] % 5))]
-        else:
-            path += [(e[0], TOP - .2 * (b[1] % 5))]
-        path += [(lane, path[-1][1]), (lane, b[1])]
-    elif s == 'B' and b[1] < 10:
-        path += [(e[0], 10.6), (RIGHT, 10.6)]
-    elif s == 'R' and b[0] < RIGHT:
-        path += [(RIGHT, e[1])]
-    path.append(b[:2])
-    return detour(path, skip)
-
-
-def length(path):
-    return sum(math.dist(p, q) for p, q in zip(path, path[1:])) * PITCH
-
-
-# ---------------------------------------------------------------- nets
-def pins():
-    """net -> [(ref, pin, (x, y), module-pad or None)]"""
-    nets = collections.defaultdict(list)
-    for ref, (title, plist) in B.PARTS.items():
-        if ref in ('DM', 'ELF', 'J6', 'J2', 'D1'):
-            continue
-        for pin, label, net in plist:
-            if ref == 'U1':
-                silk = {'VBUS': 'VB', '3V3': '3V', 'GND': 'G'}.get(label, label.replace('GPIO', ''))
-                for xy in PAD[silk]:
-                    nets[net].append((ref, silk, xy, (xy[0], xy[1])))
+def stripboard():
+    errors = []
+    pins = {}                                     # hole -> (ref, pin, net)
+    for ref, p in SB.items():
+        nets = nets_of(ref)
+        for pin, xy in p.items():
+            if xy in pins:
+                errors.append('%s.%s and %s.%s share hole %s' % (ref, pin, pins[xy][0], pins[xy][1], xy))
+            if xy in MISSING or not (0 <= xy[0] < SB_W and 0 <= xy[1] < SB_H):
+                errors.append('%s.%s at %s is off the board' % (ref, pin, xy))
+            pins[xy] = (ref, pin, nets.get(pin, 'nc:%s.%s' % (ref, pin)))
+    for name, xy, net in HEAD:
+        if xy in pins:
+            errors.append('header %s and %s.%s share hole %s' % (name, pins[xy][0], pins[xy][1], xy))
+        pins[xy] = (name, '', net)
+    # cuts: between neighbouring pins of different nets on a strip
+    cuts, cut_holes = [], set()
+    segs = []                                     # [x, y0, y1]
+    for x in range(SB_W):
+        col = sorted((y, pins[(x, y)][2]) for y in range(SB_H) if (x, y) in pins)
+        bounds = []
+        for (ya, na), (yb, nb) in zip(col, col[1:]):
+            if na == nb:
+                continue
+            free = [y for y in range(ya + 1, yb) if (x, y) not in MISSING]
+            if free:
+                y = free[len(free) // 2]
+                cuts.append({'x': x, 'y': y, 'gap': False, 'between': [ya, yb]})
+                cut_holes.add((x, y))
+                bounds.append((y - 1, y + 1))
             else:
-                nets[net].append((ref, pin, FOOT[ref][1][pin], None))
-    return nets
+                cuts.append({'x': x, 'y': ya + 0.5, 'gap': True, 'between': [ya, yb]})
+                bounds.append((ya, yb))
+        lo = 0
+        for a, b in bounds:
+            segs.append([x, lo, a])
+            lo = b
+        segs.append([x, lo, SB_H - 1])
+    seg_net, seg_free = [], []
+    for s in segs:
+        x, y0, y1 = s
+        ns = {pins[(x, y)][2] for y in range(y0, y1 + 1) if (x, y) in pins}
+        seg_net.append(ns.pop() if len(ns) == 1 else None)
+        seg_free.append([(x, y) for y in range(y0, y1 + 1)
+                         if (x, y) not in pins and (x, y) not in MISSING and (x, y) not in cut_holes])
+    # links: per net, join its segments shortest first
+    by_net = collections.defaultdict(list)
+    for i, n in enumerate(seg_net):
+        if n and not n.startswith('nc:'):
+            by_net[n].append(i)
+    links, used = [], set()
 
+    def overlap(ha, hb):
+        # links lying along the same row over each other's holes are hard to fit
+        if ha[1] != hb[1]:
+            return 0
+        lo, hi = sorted((ha[0], hb[0]))
+        return sum(1 for l in links if l['a'][1] == l['b'][1] == ha[1]
+                   and min(l['a'][0], l['b'][0]) < hi and max(l['a'][0], l['b'][0]) > lo)
 
-GROUPS = [   # (group, nets), in build order after the module wires
-    ('Data bus', ['D%d' % i for i in range(8)] + ['DB%d' % i for i in range(8)]),
-    ('Control in', ['N0', 'N1', 'N2', 'MRD', 'TPB', 'CLEAR_IN', '/CLEAR', 'Q']),
-    ('Bus outputs', ['OE5_N', 'INT_OD', 'FLAG_OD', 'PU_INT', 'PU_FLAG', '/INT', '/FLAG']),
-    ('Loader', ['LDR_CLK_OD', 'LDR_DAT_OD', '/EF3', '/EF1']),
-    ('X23 decode', ['N2_N', 'X23_DRV', 'X23_D', 'X23']),
-    ('Ground', ['GND']),
-    ('+3.3 V', ['+3V3']),
-    ('+5 V', ['+5V_BUS', '+5V_MOD']),
-]
-LANE = {'Inner ring': 'in', 'Outer ring': 'out', 'Data bus': 'd', 'Control in': 'c', 'Bus outputs': 'o',
-        'Loader': 'l', 'X23 decode': 'x', 'Ground': 'g', '+3.3 V': 'v3', '+5 V': 'v5'}
-
-
-def wires():
-    nets, out, errors = pins(), [], []
-    group_of = {n: g for g, ns in GROUPS for n in ns}
-    for net, members in sorted(nets.items()):
-        mod = [m for m in members if m[0] == 'U1']
-        rest = [m for m in members if m[0] != 'U1']
-        if net == '+5V_MOD':                     # stage 1 already joins D1, VB and HDMI 18
-            mod = [m for m in mod]
-        # Prim's tree: the module's pads count as one node (joined inside it),
-        # and on a module net the wire leaves from the pad nearest the rest.
-        nodes = [('M', mod)] if mod else []
-        nodes += [('P', [m]) for m in rest]
-        if len(nodes) < 2:
-            errors.append('net %s: nothing to wire' % net)
-            continue
-        done, todo, edges = [nodes[0]], nodes[1:], []
+    for net, ss in sorted(by_net.items()):
+        done, todo = [ss[0]], ss[1:]
         while todo:
             best = None
-            for d in done:
-                for t in todo:
-                    for a in d[1]:
-                        for b in t[1]:
-                            dd = math.dist(a[2], b[2]) + (6 if a[3] or b[3] else 0)
-                            if best is None or dd < best[0]:
-                                best = (dd, a, b, t)
-            _, a, b, t = best
-            edges.append((a, b) if a[3] or not b[3] else (b, a))
-            done.append(t)
-            todo.remove(t)
-        for a, b in edges:
-            skip = {a[0], b[0]}
-            path = route((a[2][0], a[2][1], a[3]), (b[2][0], b[2][1], b[3]), skip)
-            if a[3]:
-                grp = 'Inner ring' if a[3] in INNER else 'Outer ring'
+            for a in done:
+                for b in todo:
+                    for ha in seg_free[a]:
+                        if ha in used:
+                            continue
+                        for hb in seg_free[b]:
+                            if hb in used:
+                                continue
+                            d = math.dist(ha, hb) + 0.3 * (ha[1] != hb[1]) + 3 * overlap(ha, hb)
+                            if best is None or d < best[0]:
+                                best = (d, ha, hb, b)
+            if best is None:
+                errors.append('net %s: no free hole to link a piece of strip' % net)
+                break
+            _, ha, hb, b = best
+            used |= {ha, hb}
+            links.append({'net': net, 'a': list(ha), 'b': list(hb), 'mm': round(math.dist(ha, hb) * PITCH)})
+            done.append(b)
+            todo.remove(b)
+    # every stripboard pin with a net shares it with something
+    count = collections.Counter(v[2] for v in pins.values())
+    for xy, (ref, pin, net) in pins.items():
+        if not net.startswith('nc:') and count[net] < 2:
+            errors.append('%s%s on net %s is connected to nothing' % (ref, '.' + pin if pin else '', net))
+    return pins, cuts, segs, seg_net, links, errors
+
+
+def perfboard():
+    """Header P pins in the order of S then T, three to a column, and the
+    module wires to them."""
+    order = [(n, name) for name, _, n in HEAD]
+    P = []
+    for i, (net, sname) in enumerate(order):
+        col, row = divmod(i, P_ROWS)
+        P.append({'name': 'P%d' % (i + 1), 'at': [P_X + col, P_Y + row], 'net': net, 'to': sname})
+    wires, errors = [], []
+    u1 = {}
+    for _, label, net in B.PARTS['U1'][1]:
+        u1[net] = SILK.get(net, {'GND': 'G'}.get(net, label.replace('GPIO', '')))
+    gnd_pads = PAD['G']
+    prev = None
+    for p in P:
+        net = p['net']
+        if net == 'GND':                           # chain the ground pins, first one to a module G pad
+            if prev is None:
+                pad = min(gnd_pads, key=lambda q: math.dist(q, p['at']))
+                wires.append(('Module power', 'G', pad, p))
             else:
-                grp = group_of.get(net)
-                if grp is None:
-                    errors.append('net %s is in no group' % net)
-                    grp = 'Other'
-            out.append({'net': net, 'group': grp, 'a': [a[0], a[1]], 'b': [b[0], b[1]],
-                        'path': [[round(x, 2), round(y, 2)] for x, y in path],
-                        'ah': list(a[2]), 'bh': list(b[2]),
-                        'mm': round(length(path))})
-    order = ['Inner ring', 'Outer ring'] + [g for g, _ in GROUPS]
-    side_rank = {'T': 0, 'L': 1, 'R': 2, 'B': 3}
-    def key(w):
-        g = order.index(w['group'])
-        if w['a'][0] == 'U1':
-            c, r = PAD[w['a'][1]][0] if len(PAD[w['a'][1]]) == 1 else w['path'][0]
-            return (g, side_rank[side(int(c), int(r))], r, c)
-        return (g, w['net'], w['a'])
-    out.sort(key=key)
-    for i, w in enumerate(out):
-        w['id'] = '%s|%s.%s|%s.%s' % (w['net'], w['a'][0], w['a'][1], w['b'][0], w['b'][1])
-    return out, errors
-
-
-def parts():
+                wires.append(('Module power', prev['name'], prev['at'], p))
+            prev = p
+            continue
+        if net not in u1:
+            errors.append('P pin net %s is not a module pad' % net)
+            continue
+        pad = PAD[u1[net]][0]
+        grp = 'Module power' if net in ('+3V3', '+5V_MOD') else 'Inner ring' if pad in INNER else 'Outer ring'
+        wires.append((grp, u1[net], pad, p))
     out = []
-    for ref, (kind, p) in FOOT.items():
-        title = B.PARTS[ref][0]
-        nets = {pin: net for pin, _, net in B.PARTS[ref][1]}
-        labels = {pin: label for pin, label, _ in B.PARTS[ref][1]}
-        part = {'ref': ref, 'kind': kind, 'title': title,
-                'pins': [{'n': n, 'at': list(xy), 'net': nets.get(n, ''), 'l': labels.get(n, n)}
-                         for n, xy in p.items()]}
-        if kind == 'dip':
-            part['orient'] = 'down' if p['1'][0] == p['2'][0] else 'right'
-            part['chip'] = CHIP.get(ref, '')
-        out.append(part)
-    return out
+    for grp, a, at, p in wires:
+        out.append({'board': 'perf', 'group': grp, 'net': p['net'], 'a': a, 'ah': list(at), 'b': p['name'],
+                    'bh': p['at'], 'mm': round(math.dist(at, p['at']) * PITCH)})
+    # SW3: the port switch, on the perfboard beside the module
+    sw = nets_of('SW3')
+    for pin, xy in PERF_SW3.items():
+        net = sw[pin]
+        if net == 'GND':
+            continue
+        pad = PAD[u1[net]][0]
+        out.append({'board': 'perf', 'group': 'Port switch', 'net': net, 'a': u1[net], 'ah': list(pad),
+                    'b': 'SW3.' + pin, 'bh': list(xy), 'mm': round(math.dist(pad, xy) * PITCH)})
+    gp = [PERF_SW3[k] for k in ('4', '5', '6')]
+    for a, b in zip(gp, gp[1:]):
+        out.append({'board': 'perf', 'group': 'Port switch', 'net': 'GND', 'a': 'SW3', 'ah': list(a), 'b': 'SW3',
+                    'bh': list(b), 'mm': round(math.dist(a, b) * PITCH)})
+    g = min((q for q in P if q['net'] == 'GND'), key=lambda q: math.dist(q['at'], gp[0]))
+    out.append({'board': 'perf', 'group': 'Port switch', 'net': 'GND', 'a': 'SW3', 'ah': list(gp[0]),
+                'b': g['name'], 'bh': g['at'], 'mm': round(math.dist(gp[0], g['at']) * PITCH)})
+    # module signals all covered?
+    want = {net for _, label, net in B.PARTS['U1'][1] if label.startswith('GPIO')} - set(sw.values())
+    have = {p['net'] for p in P}
+    for n in sorted(want - have):
+        errors.append('module net %s has no P pin' % n)
+    return P, out, errors
 
 
 def build():
-    ws, errors = wires()
-    # every placed pin on a net has a wire; no two parts share a hole
-    holes = {}
-    for ref, (kind, p) in FOOT.items():
-        for n, xy in p.items():
-            if xy in holes:
-                errors.append('%s.%s and %s share hole %s' % (ref, n, holes[xy], xy))
-            holes[xy] = '%s.%s' % (ref, n)
-            if not (xy[0] >= 11 or xy[1] >= 11):
-                errors.append('%s.%s at %s is on the stage 1 build' % (ref, n, xy))
+    pins, cuts, segs, seg_net, links, errors = stripboard()
+    P, pwires, e2 = perfboard()
+    errors += e2
+    # the netlist must be fully covered: every bus card part placed somewhere
     for ref in B.PARTS:
-        if ref not in FOOT and ref not in STAGE1 and ref not in ('DM', 'ELF'):
+        if ref not in SB and ref not in ('U1', 'SW3', 'J6', 'J2', 'D1', 'DM', 'ELF'):
             errors.append('%s is not placed' % ref)
+    for ref, p in SB.items():
+        for pin, _, net in B.PARTS[ref][1]:
+            if pin not in p:
+                errors.append('%s pin %s (%s) has no hole' % (ref, pin, net))
+    items = []
+    order = {'Inner ring': 0, 'Outer ring': 1, 'Module power': 2, 'Port switch': 3}
+    pwires.sort(key=lambda w: (order[w['group']], w['ah'][1] if w['group'] != 'Module power' else 0, w['ah'][0]))
+    for w in pwires:
+        w['id'] = 'p|%s|%s' % (w['a'], w['b']) if w['a'] != 'SW3' else 'p|%s|%s' % (w['ah'], w['bh'])
+        items.append(w)
+    for i, c in enumerate(sorted(cuts, key=lambda c: (c['y'], c['x']))):
+        items.append({'board': 'strip', 'group': 'Cuts', 'id': 'c|%s|%s' % (c['x'], c['y']), 'cut': c})
+    gorder = ['Data bus', 'Control', 'Interrupt, flag', 'Loader', 'X23', 'Ground', '+3.3 V', '+5 V']
+    for l in sorted(links, key=lambda l: (gorder.index(GROUP_OF.get(l['net'], 'Ground')), l['net'], l['a'])):
+        l.update({'board': 'strip', 'group': 'Links: ' + GROUP_OF.get(l['net'], 'Ground'),
+                  'id': 'l|%s|%s|%s' % (l['net'], l['a'], l['b'])})
+        items.append(l)
+    # parts, low ones first
+    rank = {'R': 0, 'D': 1, 'C': 2, 'J': 4, 'U': 5}
+    for ref in sorted(SB, key=lambda r: (rank[r[0]] + (2 if r.startswith('JP') else 0), r)):
+        items.append({'board': 'strip', 'group': 'Parts', 'id': 'f|' + ref, 'ref': ref})
+    for hname, rows in (('S', [h for h in HEAD if h[0][0] == 'S']), ('T', [h for h in HEAD if h[0][0] == 'T'])):
+        items.append({'board': 'strip', 'group': 'Parts', 'id': 'f|' + hname, 'ref': hname,
+                      'pins': [[h[0], list(h[1]), h[2]] for h in rows]})
+    for p in P:
+        s = next(h for h in HEAD if h[0] == p['to'])
+        items.append({'board': 'both', 'group': 'Jumpers', 'id': 'j|%s|%s' % (p['name'], s[0]), 'net': p['net'],
+                      'a': p['name'], 'b': s[0], 'ah': p['at'], 'bh': list(s[1])})
+    parts = []
+    for ref, p in SB.items():
+        lab, nets = labels_of(ref), nets_of(ref)
+        part = {'ref': ref, 'kind': KIND[ref[0]], 'title': B.PARTS[ref][0], 'chip': CHIP.get(ref, ''),
+                'pins': [{'n': n, 'at': list(xy), 'net': nets.get(n, ''), 'l': lab.get(n, n)} for n, xy in p.items()]}
+        if ref.startswith('JP'):
+            part['kind'] = 'jp'
+        parts.append(part)
+    stats = {'perf': len(pwires), 'inner': sum(1 for w in pwires if w['group'] == 'Inner ring'),
+             'cuts': len(cuts), 'knife': sum(1 for c in cuts if c['gap']), 'links': len(links),
+             'jumpers': len(P), 'linkmm': sum(l['mm'] for l in links)}
     core = [{'l': v, 'at': [c, r], 'inner': (c, r) in INNER} for r, row in enumerate(CORE)
             for c, v in enumerate(row) if v]
-    tot = sum(w['mm'] for w in ws)
-    stats = {'wires': len(ws), 'mm': tot, 'module': sum(1 for w in ws if w['a'][0] == 'U1'),
-             'inner': sum(1 for w in ws if w['group'] == 'Inner ring'),
-             'top': sum(1 for w in ws if w['a'][0] == 'U1' and side(*PAD[w['a'][1]][0]) == 'L'),
-             'longest': max(w['mm'] for w in ws)}
-    return {'core': core, 'parts': parts(), 'wires': ws, 'stats': stats, 'lanes': LANE,
-            'coreNames': G.CORE_NAMES}, errors
-
-
-def svg(data):
-    U = 18
-    xs = [p[0] for w in data['wires'] for p in w['path']] + [-7, 46]
-    ys = [p[1] for w in data['wires'] for p in w['path']] + [-4, 37]
-    x0, y0 = min(xs) - 1, min(ys) - 1
-    W, H = (max(xs) - x0 + 1) * U, (max(ys) - y0 + 1) * U
-    X, Y = lambda x: (x - x0) * U, lambda y: (y - y0) * U
-    s = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d"><rect width="100%%" height="100%%" fill="#f4ead8"/>' % (W, H)]
-    s.append('<rect x="%g" y="%g" width="%g" height="%g" fill="#1c3f8f" opacity=".25"/>' % (X(-.6), Y(-.6), 10.2 * U, 10.2 * U))
-    s.append('<rect x="%g" y="%g" width="%g" height="%g" fill="#1d7a3a" opacity=".25"/>' % (X(-6.5), Y(-1.5), 3.3 * U, 12 * U))
-    s.append('<rect x="%g" y="%g" width="%g" height="%g" fill="#c22a2a" opacity=".25"/>' % (X(.5), Y(-4.5), 7 * U, 2 * U))
-    col = {'in': '#d0302f', 'out': '#2263d6', 'd': '#178a48', 'c': '#7d45d0', 'o': '#c8740c', 'l': '#0f8a8a',
-           'x': '#a0287a', 'g': '#333', 'v3': '#e0a000', 'v5': '#e05000'}
-    for w in data['wires']:
-        pts = ' '.join('%g,%g' % (X(x), Y(y)) for x, y in w['path'])
-        s.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.6" opacity=".8"/>' % (pts, col[data['lanes'][w['group']]]))
-    for p in data['core']:
-        s.append('<circle cx="%g" cy="%g" r="5" fill="%s"/>' % (X(p['at'][0]), Y(p['at'][1]), '#b8860b' if p['inner'] else '#806020'))
-    for p in data['parts']:
-        for q in p['pins']:
-            s.append('<circle cx="%g" cy="%g" r="4" fill="#555"/>' % (X(q['at'][0]), Y(q['at'][1])))
-        q = p['pins'][0]['at']
-        s.append('<text x="%g" y="%g" font-size="10" font-family="sans-serif">%s</text>' % (X(q[0]) + 4, Y(q[1]) - 5, p['ref']))
-    s.append('</svg>')
-    return '\n'.join(s)
+    sw3 = {'ref': 'SW3', 'kind': 'dip', 'chip': 'DIP switch', 'title': B.PARTS['SW3'][0],
+           'pins': [{'n': n, 'at': list(xy), 'net': nets_of('SW3')[n], 'l': n} for n, xy in PERF_SW3.items()]}
+    return {'items': items, 'parts': parts, 'segs': [s + [n] for s, n in zip(segs, seg_net)],
+            'head': [{'name': n, 'at': list(xy), 'net': net} for n, xy, net in HEAD], 'P': P,
+            'core': core, 'sw3': sw3, 'size': [SB_W, SB_H], 'missing': sorted(MISSING), 'stats': stats,
+            'lanes': LANE, 'coreNames': G.CORE_NAMES}, errors
 
 
 def main():
     data, errors = build()
     for e in errors:
         print('FAIL', e)
-    a = sys.argv[1:]
-    if a and a[0] == '--svg':
-        open(a[1], 'w').write(svg(data))
-    else:
-        out = a[0] if a else os.path.join(HERE, 'bus.html')
-        blob = json.dumps(data, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
-        tpl = open(os.path.join(HERE, 'busguide.in.html'), encoding='utf-8').read()
-        with open(out, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(tpl.replace('__DATA__', blob))
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, 'bus.html')
+    blob = json.dumps(data, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
+    tpl = open(os.path.join(HERE, 'busguide.in.html'), encoding='utf-8').read()
+    with open(out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(tpl.replace('__DATA__', blob))
     st = data['stats']
     if not errors:
-        print('ok   stage 2 wiring guide: %d wires (%d at the module, %d inner ring, %d over the top), '
-              '%.1f m in all, longest %d mm' % (st['wires'], st['module'], st['inner'], st['top'],
-                                                st['mm'] / 1000, st['longest']))
+        print('ok   stage 2 build guide: perfboard %d wires (%d inner ring), %d jumpers, stripboard %d cuts '
+              '(%d with a knife), %d links (%.1f m)' % (st['perf'], st['inner'], st['jumpers'], st['cuts'],
+                                                         st['knife'], st['links'], st['linkmm'] / 1000))
     sys.exit(1 if errors else 0)
 
 

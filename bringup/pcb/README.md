@@ -3,8 +3,9 @@
 > **Paused 2026-12-06, not ready to order or etch.** The route is
 > unfinished (5 connections, DRC errors; Q-18), and the routed board still
 > carries the Nano (U7, SW4), which has since been dropped (the RP2350 is
-> the loader), and R23/R24 have become pull-ups. `netlist.py` and
-> `board.py` are current; the `.kicad_pcb` needs re-placing and re-routing.
+> the loader); R23/R24 are gone (the Elf II pulls the EF lines up) and
+> JP9 and J7 pin 5 (DMA loading) are new. `netlist.py` is current;
+> `board.py` and the `.kicad_pcb` need re-placing and re-routing.
 > Stage 2 is going on perfboard first.
 
 The perfboard build (`../BRINGUP.md`, `../BUSCARD.md`) works for stage 1, but

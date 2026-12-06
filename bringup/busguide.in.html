@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VDP bus card wiring map</title>
+<title>VDP stage 2 build: perfboard + stripboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE everyday workshop: a builder at the bench deciding whether perfboard is worth it, then wiring one wire at a time
-   IDEA the HDMI guide's sibling: the whole stage 2 board drawn hole for hole, every wire on the path it can take
-   PICTURE perfboard grid, stage 1 greyed, chips and passives in place, the chosen wire bold along its route, its holes ringed
-   COLOUR solder-mask green band, gold pads, wire colours by job (inner ring red, outer ring blue, data green, control violet, outputs orange)
+/* VOICE everyday workshop: a builder at the bench, one cut, link or wire at a time
+   IDEA the HDMI guide's sibling for stage 2: two boards drawn hole for hole, joined by jumper wires
+   PICTURE the module's perfboard with its header, the stripboard with copper strips, cuts and links, the chosen step bold and ringed
+   COLOUR solder-mask green band, copper strips, gold pads, links by job (data green, control violet, outputs orange, loader teal)
    TYPE Barlow Condensed headings + Barlow text
-   LAYOUT green band with title, the numbers and progress; drawing and step card left (sticky), wire list right; phone stacks */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1411);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b62,#9db0a5);--rule:light-dark(#dde5e0,#24342c);--pcb:light-dark(#1d5a3c,#163f2b);--pcbink:#f1f7f3;--soft:light-dark(#f2f6f3,#121d18);--done:light-dark(#21804e,#4fc184);--perf:light-dark(#f1e3c9,#2c2217);--hole:light-dark(#c9ac85,#6d5639);
---in:light-dark(#cf2e2e,#ff6b6b);--out:light-dark(#2263d6,#6b9cff);--d:light-dark(#178a48,#4fc184);--c:light-dark(#7d45d0,#b48cff);--o:light-dark(#c8740c,#f0a040);--l:light-dark(#0f8a8a,#4fd1d1);--x:light-dark(#a0287a,#f07ac8);--g:light-dark(#3d4a43,#b7c4bc);--v3:light-dark(#b58900,#e8c547);--v5:light-dark(#d4400f,#ff8a5c)}
+   LAYOUT green band with title, numbers and progress; board tabs, drawing and step card left (sticky), step list right; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1411);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b62,#9db0a5);--rule:light-dark(#dde5e0,#24342c);--pcb:light-dark(#1d5a3c,#163f2b);--pcbink:#f1f7f3;--soft:light-dark(#f2f6f3,#121d18);--done:light-dark(#21804e,#4fc184);--perf:light-dark(#f1e3c9,#2c2217);--hole:light-dark(#c9ac85,#6d5639);--board:light-dark(#e9d8b4,#3a2e1f);--cu:light-dark(#d39a62,#9a6a3c);
+--in:light-dark(#cf2e2e,#ff6b6b);--out:light-dark(#2263d6,#6b9cff);--d:light-dark(#178a48,#4fc184);--c:light-dark(#7d45d0,#b48cff);--o:light-dark(#c8740c,#f0a040);--l:light-dark(#0f8a8a,#4fd1d1);--x:light-dark(#a0287a,#f07ac8);--g:light-dark(#3d4a43,#b7c4bc);--v3:light-dark(#b58900,#e8c547);--v5:light-dark(#d4400f,#ff8a5c);--cut:light-dark(#d01f1f,#ff5a5a);--j:light-dark(#2263d6,#6b9cff);--part:light-dark(#555f66,#aab4bb)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
 h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:-.01em}
@@ -29,15 +29,15 @@ h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;margin:0 0 8px;font-weight:
 .meter{height:10px;border-radius:5px;background:color-mix(in srgb,var(--pcbink) 22%,transparent);overflow:hidden;margin:10px 0 6px}
 .meter i{display:block;height:100%;background:#f3b47a;width:0;transition:width .3s}
 #status{font-size:14px;opacity:.85}
-.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:18px}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:18px}
 .nums div{background:color-mix(in srgb,var(--pcbink) 10%,transparent);border-radius:10px;padding:8px 12px}
 .nums b{display:block;font:700 28px "Barlow Condensed",sans-serif;line-height:1.1}
 .nums span{font-size:14px;opacity:.85}
 main .in{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:28px;align-items:start}
 .stage{position:sticky;top:12px}
 .fig{background:var(--soft);border-radius:14px;padding:8px}
-.fig svg{display:block;width:100%;height:auto;max-height:66vh}
-.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:8px 2px 0;font-size:15px;color:var(--mute)}
+.fig svg{display:block;width:100%;height:auto;max-height:64vh}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 2px 8px;font-size:15px;color:var(--mute)}
 .seg{display:inline-flex;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
 .seg button{border:0;border-radius:0;min-height:38px;padding:0 12px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -54,7 +54,8 @@ button[disabled]{opacity:.45;cursor:default}
 .chip{display:inline-block;font:600 14px Barlow,sans-serif;padding:2px 9px;border-radius:99px;color:#fff;white-space:nowrap}
 .list h3{font:700 20px "Barlow Condensed",sans-serif;margin:18px 0 2px;display:flex;justify-content:space-between;gap:8px}
 .list h3 small{font:500 14px Barlow,sans-serif;color:var(--mute)}
-.list h3:first-child{margin-top:0}
+.list h4{font:700 15px Barlow,sans-serif;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:26px 0 0;border-top:2px solid var(--rule);padding-top:10px}
+.list h4:first-child{margin-top:0}
 .list .sub{margin:0 0 4px;font-size:14px;color:var(--mute)}
 .row{display:flex;align-items:center;gap:4px;border-radius:10px}
 .row.sel{background:var(--soft);box-shadow:inset 3px 0 0 var(--ink)}
@@ -81,12 +82,12 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
 <body>
 <header class="band top"><div class="in">
   <div>
-    <h1>Stage 2 on perfboard: every wire of the bus card</h1>
-    <p>The bus card's parts placed next to your stage 1 build, hole for hole, and every wire drawn on the path it can really take on the wiring side. Wires to the module's inner ring come first, while the outer pads are still free to work between. Pick a wire to see both ends, then tick it off.</p>
+    <h1>Stage 2 on two boards: the module's perfboard and a stripboard</h1>
+    <p>The module stays on your stage 1 perfboard with a header below it; the bus card's chips go on the stripboard; jumper wires join the two headers pin for pin. Every perfboard wire, track cut, link, part and jumper is a step here. Pick one to see it on its board, then tick it off.</p>
     <div class="nums" id="nums"></div>
   </div>
   <div>
-    <div class="big"><span id="n">0</span><small> / <span id="tot">0</span> wires done</small></div>
+    <div class="big"><span id="n">0</span><small> / <span id="tot">0</span> steps done</small></div>
     <div class="meter"><i id="bar"></i></div>
     <div id="status">Saved in this browser</div>
   </div>
@@ -94,12 +95,11 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
 
 <main class="band"><div class="in">
   <div class="stage">
-    <div class="fig"><svg id="pic" role="img" aria-label="The perfboard with the stage 2 parts and the chosen wire drawn along its route"></svg></div>
     <div class="bar">
-      <span>Seen from</span>
-      <span class="seg"><button class="sm" data-view="top" aria-pressed="true">Above (parts)</button><button class="sm" data-view="bottom" aria-pressed="false">Below (wiring side)</button></span>
-      <span class="seg"><button class="sm" data-show="all" aria-pressed="true">All wires</button><button class="sm" data-show="group" aria-pressed="false">This group</button><button class="sm" data-show="left" aria-pressed="false">Still to do</button></span>
+      <span class="seg"><button class="sm" data-board="perf">Perfboard</button><button class="sm" data-board="strip">Stripboard</button></span>
+      <span class="seg"><button class="sm" data-view="top">Parts side</button><button class="sm" data-view="bottom">Copper side</button></span>
     </div>
+    <div class="fig"><svg id="pic" role="img" aria-label="The board with the chosen step drawn on it"></svg></div>
     <div class="card" id="card"></div>
   </div>
   <div class="list" id="list"></div>
@@ -107,208 +107,261 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
 
 <section class="band foot"><div class="in">
   <div>
-    <h2>Is perfboard worth it?</h2>
-    <ul id="verdict"></ul>
-  </div>
-  <div>
-    <h2>Before you start</h2>
+    <h2>The perfboard</h2>
     <ul>
-      <li>Use insulated wire for everything: 30 AWG wire-wrap (Kynar) wire is thin enough to pass between two module pads and can cross other wires. Bare resistor leads are what made stage 1 so hard.</li>
-      <li>Fit all the sockets, the resistors, capacitors, jumpers and J1 first, then wire. Coordinates are holes counted from the module's top-left pad (its G corner): column right, row down, as seen from above.</li>
-      <li>"Below" mirrors the drawing left to right, the way the board looks when you turn it over to solder.</li>
-      <li>Power: a bare tinned wire along a row makes a good ground or 5 V rail; the page wires each power pin to its nearest neighbour so you can tick them off either way.</li>
+      <li>Header P (three rows of 12, the last row one pin short) goes below the module, SW3 (the port switch) beside it. Shift them to suit your board: only the pin order matters.</li>
+      <li>Each wire runs from a module pad to its P pin. They may cross pins: leave slack so you can push them aside to solder. Inner-ring pads first.</li>
+      <li>Holes are counted from the module's top-left pad (its G corner), column right and row down, seen from the parts side.</li>
     </ul>
   </div>
   <div>
-    <h2>When it's done</h2>
-    <p style="margin:0 0 12px">Set the jumpers and follow the bring-up steps in <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/BUSCARD.md"><code>bringup/BUSCARD.md</code></a>. The parts list is <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/bom-tht.csv"><code>bom-tht.csv</code></a>.</p>
+    <h2>The stripboard</h2>
+    <ul>
+      <li>41 strips running top to bottom, 34 holes each, numbered from the top-left seen from the parts side.</li>
+      <li>Cuts first, on the copper side ("Copper side" shows it mirrored, as you'll see it): a 3 mm drill bit turned by hand in the hole, or where it says "knife", two scores across the track between two holes with the copper lifted out. Check each with a meter.</li>
+      <li>Then the links (insulated wire on the parts side), then the parts, lowest first: sockets, headers and jumpers last.</li>
+      <li>Most module signals need no wire here: each chip's module-side pins run straight along their strips to header S or T.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Jumpers, and then</h2>
+    <p style="margin:0 0 12px">Each jumper wire goes from a P pin to the S or T pin of the same signal. Then set the jumpers (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/BUSCARD.md"><code>BUSCARD.md</code></a>; JP9 off until DMA loading is tried) and follow its bring-up steps.</p>
     <button id="reset">Clear all ticks</button>
     <span id="confirm"><span>Clear every tick?</span><button id="yes" class="go">Clear</button><button id="no">Keep</button></span>
   </div>
 </div></section>
-<footer class="band" style="padding-top:0;color:var(--mute);font-size:15px"><div class="in">Stage 2 bring-up of <a href="https://github.com/jhitesma/cosmac-vdp">COSMAC VDP</a>, a DVI video card for CDP1802 systems. Generated from the bus card netlist by <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/busguide.py"><code>bringup/busguide.py</code></a>; the layout is a proposal, the netlist is checked. Ticks are kept in this browser.</div></footer>
+<footer class="band" style="padding-top:0;color:var(--mute);font-size:15px"><div class="in">Stage 2 bring-up of <a href="https://github.com/jhitesma/cosmac-vdp">COSMAC VDP</a>, a DVI video card for CDP1802 systems. Generated from the bus card netlist by <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/busguide.py"><code>bringup/busguide.py</code></a>, which also works out the stripboard's cuts and links and checks every net. Ticks are kept in this browser.</div></footer>
 
 <script type="application/json" id="data">__DATA__</script>
 <script>
 {
 const D = JSON.parse(document.getElementById('data').textContent);
-const W = D.wires, PARTS = {}, NOTE = {
-  'Inner ring': 'Module pads on the inner ring. Each wire leaves between two outer-ring pads; do these while the outer pads are bare.',
-  'Outer ring': 'The rest of the module pads: straight out from the edge.',
-  'Data bus': 'D0-D7 and U4\'s outputs through the 220 Ω resistors to J1.',
-  'Control in': 'N0-N2, MRD, TPB, /CLEAR and Q from J1 to U3.',
-  'Bus outputs': 'U4 enable, /INT and /FLAG through their jumpers and pull-ups.',
-  'Loader': 'The loader\'s clock and data to J7, with their pull-ups.',
-  'X23 decode': 'U6 and the X23 diode (Elf II slot use only).',
-  'Ground': 'Every ground pin, nearest first. A bare rail works too.',
-  '+3.3 V': 'The module\'s 3V3 to the 3.3 V chips and R22.',
-  '+5 V': 'J1\'s 5 V to U4, U6, the pull-ups, and D2 to the module.'};
+const IT = D.items, PARTS = {}, P = {};
 for (const p of D.parts) PARTS[p.ref] = p;
-const GROUPS = [...new Set(W.map(w => w.group))];
-const U = 28, PITCH = 2.54;
+for (const p of D.P) P[p.name] = p;
+const NOTE = {
+  'Inner ring': 'A module pad on the inner ring: do these while the outer pads are bare. Leave slack.',
+  'Outer ring': 'A module pad on the outer ring, to its P pin.',
+  'Module power': 'Ground, 3.3 V out and the 5 V feed to the module, and the ground pins of P chained together.',
+  'Port switch': 'SW3 sets the card\'s ports: each switch from a module pad to ground.',
+  'Cuts': 'Cut the strip on the copper side so its two parts carry different signals.',
+  'Parts': 'Fit and solder the part in the holes shown.',
+  'Jumpers': 'A jumper wire from the perfboard\'s P pin to the stripboard pin of the same signal.'};
+const U = 26;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
-const lc = w => 'var(--' + D.lanes[w.group] + ')';
-const KEY = 'vdp-bus-ticks';
-let ticks = {}, cur = 0, view = 'top', show = 'all', ref = null, writing = false, again = false, timer = 0;
+const lc = it => 'var(--' + (D.lanes[it.group] || 'g') + ')';
+const KEY = 'vdp-bus2-ticks';
+let ticks = {}, cur = 0, board = 'perf', view = 'top', ref = null, writing = false, again = false, timer = 0;
 try { ticks = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
 const say = t => { document.getElementById('status').textContent = t; };
-
-// ---- names ----
+const sh = xy => `strip ${xy[0] + 1}, hole ${xy[1] + 1}`;
+const ph = xy => `column ${xy[0] >= 0 ? xy[0] + 1 : xy[0]}, row ${xy[1] + 1}`;
 const coreLabel = l => /^\d+$/.test(l) ? 'GPIO ' + l : (D.coreNames[l] || l);
-function endName(e, long) {
-  const [r, n] = e;
-  if (r === 'U1') return long ? `module pad <b>${esc(n)}</b> (${esc(coreLabel(n))})` : 'GP' + n.replace('3V', '3V3').replace(/^G$/, 'G');
-  const p = PARTS[r], pin = p.pins.find(q => q.n === n);
-  if (!long) return p.kind === 'dip' || p.kind === 'hdr' ? `${r}.${n}` : `${r}`;
-  const lab = pin.l && pin.l !== n ? ` (${esc(pin.l)})` : '';
-  const what = {res: 'end', cap: 'lead', jp: 'pin', dio: n === 'K' ? 'cathode (band)' : 'anode'}[p.kind];
-  return p.kind === 'dip' || p.kind === 'hdr' ? `<b>${esc(r)}</b> pin <b>${esc(n)}</b>${lab}` : `<b>${esc(r)}</b> ${what}${p.kind === 'dio' ? '' : ' ' + esc(n)}`;
+
+function title(it) {
+  if (it.group === 'Cuts') return it.cut.gap ? `Knife: strip ${it.cut.x + 1}, holes ${it.cut.between[0] + 1}|${it.cut.between[1] + 1}` : `Cut ${sh([it.cut.x, it.cut.y])}`;
+  if (it.group === 'Parts') return it.pins ? `Header ${it.ref} (1 × ${it.pins.length})` : `${it.ref}${PARTS[it.ref].chip ? ' ' + PARTS[it.ref].chip : ''}`;
+  if (it.group === 'Jumpers') return `${it.a} → ${it.b} (${it.net})`;
+  if (it.board === 'strip') return `Link ${it.net}: ${it.a[0] + 1}/${it.a[1] + 1} → ${it.b[0] + 1}/${it.b[1] + 1}`;
+  const a = it.a === 'G' ? 'module G' : it.a === 'SW3' ? 'SW3' : /^\d+$/.test(it.a) ? 'GP' + it.a : /^P\d/.test(it.a) ? it.a : 'module ' + it.a;
+  return `${a} → ${it.b}`;
 }
-const shortName = w => (w.a[0] === 'U1' ? (/^\d+$/.test(w.a[1]) ? 'GP' + w.a[1] : 'module ' + w.a[1]) : endName(w.a)) + ' → ' + endName(w.b);
 
-const at = (xy) => `column ${xy[0] >= 0 ? xy[0] + 1 : xy[0]}, row ${xy[1] >= 0 ? xy[1] + 1 : xy[1]}`;
-
-// ---- drawing ----
-function draw() {
-  const xs = [], ys = [];
-  for (const w of W) for (const p of w.path) { xs.push(p[0]); ys.push(p[1]); }
-  for (const p of D.parts) for (const q of p.pins) { xs.push(q.at[0]); ys.push(q.at[1]); }
-  xs.push(-6.5); ys.push(-4.5);
-  const x0 = Math.min(...xs) - 1.2, x1 = Math.max(...xs) + 1.5, y0 = Math.min(...ys) - 1.2, y1 = Math.max(...ys) + 1.5;
-  const flip = view === 'bottom';
+function frame(x0, y0, x1, y1, flip) {
   const X = x => flip ? (x1 - x) * U : (x - x0) * U, Y = y => (y - y0) * U;
-  const svg = document.getElementById('pic');
-  svg.setAttribute('viewBox', `0 0 ${(x1 - x0) * U} ${(y1 - y0) * U}`);
-  let s = '';
-  s += `<rect width="100%" height="100%" fill="var(--perf)"/>`;
-  for (let gx = Math.ceil(x0); gx <= x1; gx++) for (let gy = Math.ceil(y0); gy <= y1; gy++)
-    s += `<circle cx="${X(gx)}" cy="${Y(gy)}" r="3.2" fill="var(--hole)" opacity=".5"/>`;
-  const rect = (ax, ay, bx, by, attrs) => { const l = Math.min(X(ax), X(bx)), r = Math.max(X(ax), X(bx)); return `<rect x="${l}" y="${Y(ay)}" width="${r - l}" height="${Y(by) - Y(ay)}" ${attrs}/>`; };
-  const text = (x, y, t, attrs) => `<text x="${X(x)}" y="${Y(y)}" ${attrs}>${esc(t)}</text>`;
-  // stage 1, greyed
-  s += rect(-6.4, -1, -3.4, 10, `rx="8" fill="#1d7a3a" opacity=".22"`) + text(-4.9, 11.3, 'HDMI (stage 1)', `font-size="15" text-anchor="middle" fill="var(--mute)"`);
-  s += rect(-3.2, 0.5, -1.1, 9.5, `rx="6" fill="#c8a060" opacity=".22"`) + text(-2.2, 4.5, 'R1-R8', `font-size="13" text-anchor="middle" fill="var(--mute)"`);
-  s += rect(1.3, -4.4, 7.7, -2.6, `rx="6" fill="#c22a2a" opacity=".22"`) + text(4.5, -3.2, 'USB-C (stage 1)', `font-size="14" text-anchor="middle" fill="var(--mute)"`);
-  s += rect(-0.6, -0.6, 9.6, 9.6, `rx="10" fill="#1c3f8f" opacity=".16"`);
-  // parts
+  const rect = (ax, ay, bx, by, a) => { const l = Math.min(X(ax), X(bx)), r = Math.max(X(ax), X(bx)); return `<rect x="${l}" y="${Y(ay)}" width="${r - l}" height="${Y(by) - Y(ay)}" ${a}/>`; };
+  const text = (x, y, t, a) => `<text x="${X(x)}" y="${Y(y)}" ${a}>${esc(t)}</text>`;
+  const line = (a, b, attrs) => `<line x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}" ${attrs}/>`;
+  return {X, Y, rect, text, line, w: (x1 - x0) * U, h: (y1 - y0) * U};
+}
+const ring = (F, xy, col) => `<circle class="pulse" cx="${F.X(xy[0])}" cy="${F.Y(xy[1])}" r="${U * .62}" fill="none" stroke="${col}" stroke-width="4.5" pointer-events="none"/>`;
+
+function drawPerf(it) {
+  const xs = [-7, 11], ys = [-4.6, 20.5];
+  const F = frame(xs[0], ys[0], xs[1], ys[1], view === 'bottom');
+  let s = `<rect width="100%" height="100%" fill="var(--perf)"/>`;
+  for (let gx = Math.ceil(xs[0]); gx <= xs[1]; gx++) for (let gy = Math.ceil(ys[0]); gy <= ys[1]; gy++)
+    s += `<circle cx="${F.X(gx)}" cy="${F.Y(gy)}" r="3" fill="var(--hole)" opacity=".5"/>`;
+  s += F.rect(-6.4, -1, -3.4, 10, `rx="8" fill="#1d7a3a" opacity=".22"`) + F.text(-4.9, 10.9, 'HDMI', `font-size="15" text-anchor="middle" fill="var(--mute)"`);
+  s += F.rect(-3.2, .5, -1.1, 9.5, `rx="6" fill="#c8a060" opacity=".22"`) + F.text(-2.2, 4.5, 'R1-R8', `font-size="13" text-anchor="middle" fill="var(--mute)"`);
+  s += F.rect(1.3, -4.4, 7.7, -2.6, `rx="6" fill="#c22a2a" opacity=".22"`) + F.text(4.5, -3.2, 'USB-C', `font-size="14" text-anchor="middle" fill="var(--mute)"`);
+  s += F.rect(-.6, -.6, 9.6, 9.6, `rx="10" fill="#1c3f8f" opacity=".16"`);
+  s += F.rect(-1.5, 11.4, 10.5, 14.6, `rx="4" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4" opacity=".6"`);
+  s += F.text(-1.7, 13.2, 'P', `font-size="18" font-weight="700" fill="var(--ink)" text-anchor="middle"`);
+  const sw = D.sw3, sx = sw.pins.map(q => q.at[0]), sy = sw.pins.map(q => q.at[1]);
+  s += F.rect(Math.min(...sx) - .4, Math.min(...sy) + .5, Math.max(...sx) + .4, Math.max(...sy) - .5, `rx="4" fill="#26292d" opacity=".85"`);
+  s += F.text((Math.min(...sx) + Math.max(...sx)) / 2, (Math.min(...sy) + Math.max(...sy)) / 2 + .2, 'SW3', `font-size="14" font-weight="700" fill="#e9eef2" text-anchor="middle"`);
+  for (const w of IT) {
+    if (w.board !== 'perf' || w === it) continue;
+    const d = ticks[w.id];
+    s += F.line(w.ah, w.bh, `stroke="${lc(w)}" stroke-width="${d ? 3 : 2}" stroke-opacity="${d ? .85 : .35}" ${d ? '' : 'stroke-dasharray="5 5"'} data-k="${IT.indexOf(w)}" style="cursor:pointer"`);
+  }
+  for (const c of D.core) {
+    s += `<circle cx="${F.X(c.at[0])}" cy="${F.Y(c.at[1])}" r="11" fill="#d9b979" stroke="${c.inner ? 'var(--in)' : 'none'}" stroke-width="2.5"/>`;
+    s += `<text x="${F.X(c.at[0])}" y="${F.Y(c.at[1]) + 4}" font-size="${c.l.length > 2 ? 8.5 : 10.5}" font-weight="600" fill="#20180c" text-anchor="middle" pointer-events="none">${esc(c.l)}</text>`;
+  }
+  for (const p of D.P) {
+    s += F.rect(p.at[0] - .38, p.at[1] - .38, p.at[0] + .38, p.at[1] + .38, `fill="#2a2a2a"`);
+    s += `<text x="${F.X(p.at[0])}" y="${F.Y(p.at[1]) + 3.5}" font-size="8.5" font-weight="700" fill="#f3d38a" text-anchor="middle" pointer-events="none">${esc(p.name.slice(1))}</text>`;
+  }
+  for (const q of sw.pins) s += `<circle cx="${F.X(q.at[0])}" cy="${F.Y(q.at[1])}" r="6" fill="#c9a75f"/>`;
+  if (it.board === 'perf') {
+    s += F.line(it.ah, it.bh, `stroke="var(--soft)" stroke-width="11" stroke-linecap="round"`) + F.line(it.ah, it.bh, `stroke="${lc(it)}" stroke-width="5.5" stroke-linecap="round"`);
+    s += ring(F, it.ah, lc(it)) + ring(F, it.bh, lc(it));
+  } else if (it.group === 'Jumpers') s += ring(F, it.ah, lc(it));
+  s += `<text x="12" y="${.8 * U}" font-size="16" font-weight="700" fill="var(--mute)">Perfboard, ${view === 'bottom' ? 'wiring side (mirrored)' : 'parts side'}</text>`;
+  return [F, s];
+}
+
+function drawStrip(it) {
+  const [W, H] = D.size, miss = new Set(D.missing.map(m => m.join()));
+  const copper = view === 'bottom';
+  const F = frame(-1.8, -2.2, W + .8, H + .6, copper);
+  let s = `<rect width="100%" height="100%" fill="var(--soft)"/>` + F.rect(-.6, -.6, W - .4, H - .4, `rx="6" fill="var(--board)"`);
+  for (let x = 0; x < W; x++) {
+    s += F.rect(x - .4, -.45, x + .4, H - .55, `fill="var(--cu)" opacity="${copper ? .95 : .28}"`);
+    if (x % 5 === 0 || x === W - 1) s += F.text(x, -1, String(x + 1), `font-size="12" text-anchor="middle" fill="var(--mute)"`);
+  }
+  for (let y = 0; y < H; y++) if (y % 5 === 0 || y === H - 1) s += F.text(-1.2, y + .15, String(y + 1), `font-size="12" text-anchor="middle" fill="var(--mute)"`);
+  for (const k of [[0, 0], [W - 2, 0], [0, H - 2], [W - 2, H - 2]]) s += F.rect(k[0] - .5, k[1] - .5, k[0] + 1.5, k[1] + 1.5, `rx="4" fill="#d9b979"`);
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (!miss.has(x + ',' + y)) s += `<circle cx="${F.X(x)}" cy="${F.Y(y)}" r="3.6" fill="var(--soft)"/>`;
+  for (const c of IT) {
+    if (c.group !== 'Cuts') continue;
+    const k = c.cut, d = ticks[c.id], col = d ? 'var(--done)' : 'var(--cut)', on = c === it, op = copper || on ? 1 : .6;
+    if (k.gap) s += F.rect(k.x - .5, k.y - .09, k.x + .5, k.y + .09, `fill="${col}" opacity="${op}" data-k="${IT.indexOf(c)}"`);
+    else s += `<g opacity="${op}" stroke="${col}" stroke-width="${on ? 4 : 2.6}" stroke-linecap="round" data-k="${IT.indexOf(c)}"><line x1="${F.X(k.x - .3)}" y1="${F.Y(k.y - .3)}" x2="${F.X(k.x + .3)}" y2="${F.Y(k.y + .3)}"/><line x1="${F.X(k.x + .3)}" y1="${F.Y(k.y - .3)}" x2="${F.X(k.x - .3)}" y2="${F.Y(k.y + .3)}"/></g>`;
+  }
+  const pop = copper ? .3 : .92;
   for (const p of D.parts) {
     const px = p.pins.map(q => q.at[0]), py = p.pins.map(q => q.at[1]);
     const a = [Math.min(...px), Math.min(...py)], b = [Math.max(...px), Math.max(...py)];
+    const sel = it.group === 'Parts' && it.ref === p.ref;
     if (p.kind === 'dip') {
-      s += rect(a[0] + .45, a[1] - .4, b[0] - .45, b[1] + .4, `rx="4" fill="#26292d" opacity="${flip ? .35 : .9}"`);
-      if (p.orient === 'down') s += `<circle cx="${X((a[0] + b[0]) / 2)}" cy="${Y(a[1] - .4)}" r="7" fill="var(--perf)"/>`;
-      else s += `<circle cx="${X(b[0] + .45)}" cy="${Y((a[1] + b[1]) / 2)}" r="7" fill="var(--perf)"/>`;
-      const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2, vert = p.orient === 'down';
-      s += `<text x="${X(cx)}" y="${Y(cy)}" font-size="17" font-weight="700" fill="#e9eef2" text-anchor="middle" ${vert ? `transform="rotate(-90 ${X(cx)} ${Y(cy)})"` : ''} dy="6">${esc(p.ref)}</text>`;
-      if (p.chip) s += `<text x="${X(cx)}" y="${Y(cy)}" font-size="11" fill="#aab3bb" text-anchor="middle" ${vert ? `transform="rotate(-90 ${X(cx)} ${Y(cy)})"` : ''} dy="20">${esc(p.chip)}</text>`;
-    } else if (p.kind === 'hdr' && p.pins.length > 4) {
-      s += rect(a[0] - .6, a[1] - .75, b[0] + .6, b[1] + .75, `rx="3" fill="none" stroke="var(--ink)" stroke-width="2.5" opacity=".7"`);
-      s += text(a[0] - .9, (a[1] + b[1]) / 2 + .2, p.ref, `font-size="17" font-weight="700" text-anchor="end" fill="var(--ink)"`);
+      s += F.rect(a[0] - .45, a[1] + .45, b[0] + .45, b[1] - .45, `rx="4" fill="#26292d" opacity="${pop}" ${sel ? 'stroke="var(--o)" stroke-width="4"' : ''}`);
+      s += `<circle cx="${F.X(a[0] - .45)}" cy="${F.Y((a[1] + b[1]) / 2)}" r="6" fill="var(--board)" opacity="${pop}"/>`;
+      s += F.text((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + .1, p.ref, `font-size="15" font-weight="700" fill="#e9eef2" text-anchor="middle" opacity="${pop}"`);
+      s += F.text((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + .6, p.chip, `font-size="10" fill="#aab3bb" text-anchor="middle" opacity="${pop}"`);
+    } else if (p.kind === 'hdr' || p.kind === 'jp') {
+      s += F.rect(a[0] - .42, a[1] - .42, b[0] + .42, b[1] + .42, `rx="2" fill="#2a2a2a" opacity="${pop * .8}" ${sel ? 'stroke="var(--o)" stroke-width="4"' : ''}`);
+      const v = p.kind === 'jp' && a[0] === b[0];
+      const top = !v && a[1] <= 1;   // J1 and J7 on the top rows: label to the left
+      s += F.text(v ? a[0] + .55 : top ? a[0] - .6 : (a[0] + b[0]) / 2, v ? (a[1] + b[1]) / 2 + .15 : top ? a[1] + .15 : a[1] - .55, p.ref, `font-size="11" font-weight="700" fill="var(--ink)" text-anchor="${v ? 'start' : top ? 'end' : 'middle'}" opacity="${copper ? .5 : 1}"`);
     } else {
-      const [A, B] = [p.pins[0].at, p.pins[p.pins.length - 1].at];
-      if (p.kind === 'res' || p.kind === 'dio') {
-        const vx = (A[0] + B[0]) / 2, vy = (A[1] + B[1]) / 2;
-        s += `<line x1="${X(A[0])}" y1="${Y(A[1])}" x2="${X(B[0])}" y2="${Y(B[1])}" stroke="#9aa0a6" stroke-width="2"/>`;
-        s += rect(vx - (p.kind === 'dio' ? 1.3 : .9), vy - .28, vx + (p.kind === 'dio' ? 1.3 : .9), vy + .28, `rx="4" fill="${p.kind === 'dio' ? '#2a2a2a' : '#e6d3b0'}" stroke="#8d7b5a"`);
-        if (p.kind === 'dio') { const k = p.pins.find(q => q.n === 'K').at, bx = vx + (k[0] < vx ? -1 : 1) * 1.0; s += rect(bx - .12, vy - .28, bx + .12, vy + .28, `fill="#dcdcdc"`); }
-      } else if (p.kind === 'cap') {
-        s += `<circle cx="${X((A[0] + B[0]) / 2)}" cy="${Y(A[1])}" r="${U * (p.ref === 'C7' ? .75 : .55)}" fill="${p.ref === 'C7' ? '#26408f' : '#d8a23a'}" opacity=".85"/>`;
-      } else if (p.kind === 'jp' || p.kind === 'hdr') {
-        s += rect(a[0] - .4, a[1] - .4, b[0] + .4, b[1] + .4, `rx="3" fill="#2a2a2a" opacity=".75"`);
+      const A = p.pins[0].at, B = p.pins[p.pins.length - 1].at, vx = (A[0] + B[0]) / 2, vy = (A[1] + B[1]) / 2, vert = A[0] === B[0];
+      s += `<g opacity="${pop}">` + F.line(A, B, `stroke="#8d949b" stroke-width="2"`);
+      if (p.kind === 'cap') s += `<circle cx="${F.X(vx)}" cy="${F.Y(vy)}" r="${U * (p.ref === 'C7' ? .62 : .42)}" fill="${p.ref === 'C7' ? '#26408f' : '#d8a23a'}"/>`;
+      else {
+        const hw = Math.min(.9, Math.max(.3, Math.hypot(B[0] - A[0], B[1] - A[1]) / 2 - .35));
+        const f = p.kind === 'dio' ? '#2a2a2a' : '#e6d3b0';
+        s += vert ? F.rect(vx - .28, vy - hw, vx + .28, vy + hw, `rx="4" fill="${f}" stroke="#8d7b5a"`) : F.rect(vx - hw, vy - .28, vx + hw, vy + .28, `rx="4" fill="${f}" stroke="#8d7b5a"`);
+        if (p.kind === 'dio') { const k = p.pins.find(q => q.n === 'K').at; s += vert ? F.rect(vx - .28, k[1] < vy ? vy - hw : vy + hw - .18, vx + .28, k[1] < vy ? vy - hw + .18 : vy + hw, `fill="#ddd"`) : F.rect(k[0] < vx ? vx - hw : vx + hw - .18, vy - .28, k[0] < vx ? vx - hw + .18 : vx + hw, vy + .28, `fill="#ddd"`); }
       }
-      if (p.kind === 'res') s += text((a[0] + b[0]) / 2, a[1] + .16, p.ref, `font-size="11" font-weight="700" text-anchor="middle" fill="#3a2c12"`);
-      else s += text((a[0] + b[0]) / 2, a[1] - .55, p.ref, `font-size="13" font-weight="600" text-anchor="middle" fill="var(--ink)"`);
+      s += '</g>';
+      if (sel) s += F.line(A, B, `stroke="var(--o)" stroke-width="5" stroke-opacity=".7"`);
+      s += vert ? `<text x="${F.X(vx)}" y="${F.Y(vy)}" font-size="8.5" font-weight="700" fill="#3a2c12" text-anchor="middle" dy="3" transform="rotate(-90 ${F.X(vx)} ${F.Y(vy)})" opacity="${copper ? .4 : 1}">${esc(p.ref)}</text>`
+                : F.text(vx, vy - .45, p.ref, `font-size="10.5" font-weight="700" fill="var(--ink)" text-anchor="middle" opacity="${copper ? .5 : 1}"`);
     }
+    for (const q of p.pins) s += `<circle cx="${F.X(q.at[0])}" cy="${F.Y(q.at[1])}" r="5" fill="#c9a75f" stroke="#5b4a2a"/>`;
   }
-  // wires
-  const it = W[cur];
-  const pts = w => w.path.map(p => `${X(p[0])},${Y(p[1])}`).join(' ');
-  W.forEach((w, i) => {
-    if (i === cur) return;
-    if (show === 'group' && w.group !== it.group) return;
-    if (show === 'left' && ticks[w.id]) return;
-    const done = ticks[w.id];
-    s += `<polyline points="${pts(w)}" fill="none" stroke="${lc(w)}" stroke-width="${done ? 3 : 2}" stroke-opacity="${done ? .85 : .4}" ${done ? '' : 'stroke-dasharray="5 5"'} stroke-linejoin="round" data-k="${i}" style="cursor:pointer"/>`;
-  });
-  // pads and pins
-  const used = {};
-  W.forEach((w, i) => { for (const [e, h] of [[w.a, w.ah], [w.b, w.bh]]) { const k = e[0] === 'U1' ? 'U1@' + h : e.join('.'); if (used[k] === undefined || i === cur) used[k] = i; } });
-  for (const c of D.core) {
-    const k = 'U1@' + c.at, i = used[k], done = i !== undefined && ticks[W[i].id];
-    s += `<circle cx="${X(c.at[0])}" cy="${Y(c.at[1])}" r="12" fill="${done ? lc(W[i]) : i !== undefined ? '#d9b979' : '#b8a888'}" stroke="${c.inner ? 'var(--in)' : 'none'}" stroke-width="${c.inner ? 2.5 : 0}" ${i !== undefined ? `data-k="${i}" style="cursor:pointer"` : ''}/>`;
-    s += `<text x="${X(c.at[0])}" y="${Y(c.at[1]) + 4}" font-size="${c.l.length > 2 ? 9 : 11}" font-weight="600" fill="${done ? '#fff' : '#20180c'}" text-anchor="middle" pointer-events="none">${esc(c.l)}</text>`;
+  for (const h of D.head) {
+    const sel = it.group === 'Parts' && it.ref === h.name[0];
+    s += F.rect(h.at[0] - .38, h.at[1] - .38, h.at[0] + .38, h.at[1] + .38, `fill="#2a2a2a" opacity="${copper ? .4 : 1}" ${sel ? 'stroke="var(--o)" stroke-width="3"' : ''}`);
+    s += `<text x="${F.X(h.at[0])}" y="${F.Y(h.at[1]) + 3}" font-size="8" font-weight="700" fill="#f3d38a" text-anchor="middle" opacity="${copper ? .4 : 1}">${esc(h.name.slice(1))}</text>`;
   }
-  for (const p of D.parts) for (const q of p.pins) {
-    const i = used[p.ref + '.' + q.n], done = i !== undefined && ticks[W[i].id];
-    s += `<circle cx="${X(q.at[0])}" cy="${Y(q.at[1])}" r="6.5" fill="${done ? lc(W[i]) : '#c9a75f'}" stroke="#5b4a2a" stroke-width="1" ${i !== undefined ? `data-k="${i}" style="cursor:pointer"` : ''}/>`;
+  s += F.text(-1.2, 10.2, 'S', `font-size="14" font-weight="700" fill="var(--ink)" text-anchor="middle"`) + F.text(30, 3.2, 'T', `font-size="14" font-weight="700" fill="var(--ink)" text-anchor="middle"`);
+  for (const l of IT) {
+    if (l.board !== 'strip' || !l.net || l === it) continue;
+    const d = ticks[l.id];
+    s += F.line(l.a, l.b, `stroke="${lc(l)}" stroke-width="${d ? 3.4 : 2.4}" stroke-opacity="${copper ? .3 : d ? .95 : .6}" stroke-linecap="round" data-k="${IT.indexOf(l)}" style="cursor:pointer"`);
   }
-  s += `<polyline points="${pts(it)}" fill="none" stroke="var(--soft)" stroke-width="11" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
-  s += `<polyline points="${pts(it)}" fill="none" stroke="${lc(it)}" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
-  for (const h of [it.ah, it.bh]) { s += `<circle class="pulse" cx="${X(h[0])}" cy="${Y(h[1])}" r="18" fill="none" stroke="${lc(it)}" stroke-width="4.5" pointer-events="none"/>`; }
-  s += `<text x="14" y="${.9 * U}" font-size="17" font-weight="700" fill="var(--mute)">${flip ? 'Seen from below, the wiring side (mirrored)' : 'Seen from above'}</text>`;
+  if (it.board === 'strip' && it.net) {
+    s += F.line(it.a, it.b, `stroke="var(--soft)" stroke-width="11" stroke-linecap="round"`) + F.line(it.a, it.b, `stroke="${lc(it)}" stroke-width="5.5" stroke-linecap="round"`);
+    s += ring(F, it.a, lc(it)) + ring(F, it.b, lc(it));
+  }
+  if (it.group === 'Cuts') s += ring(F, [it.cut.x, it.cut.y], 'var(--cut)');
+  if (it.group === 'Jumpers') s += ring(F, it.bh, lc(it));
+  if (it.group === 'Parts') { const q = it.pins ? it.pins[0][1] : PARTS[it.ref].pins[0].at; s += ring(F, q, 'var(--o)'); }
+  s += `<text x="12" y="${.7 * U}" font-size="16" font-weight="700" fill="var(--mute)">Stripboard, ${copper ? 'copper side (mirrored): cut here' : 'parts side'}</text>`;
+  return [F, s];
+}
+
+function draw() {
+  const [F, s] = board === 'perf' ? drawPerf(IT[cur]) : drawStrip(IT[cur]);
+  const svg = document.getElementById('pic');
+  svg.setAttribute('viewBox', `0 0 ${F.w} ${F.h}`);
   svg.innerHTML = s;
 }
 
-// ---- card and list ----
 function card() {
-  const w = W[cur], done = !!ticks[w.id];
-  const rows = [['From', endName(w.a, true) + ` · ${at(w.ah)}`], ['To', endName(w.b, true) + ` · ${at(w.bh)}`],
-    ['Signal', esc(w.net)], ['Length', `about ${w.mm} mm along the drawn path; cut ${Math.ceil((w.mm + 15) / 5) * 5} mm`]];
-  let note = NOTE[w.group] || '';
-  if (w.a[0] === 'U1') {
-    const c = {at: w.ah};
-    const left = c.at[0] <= 1 && c.at[1] >= 1 && c.at[1] <= 7;
-    if (left) note += ' This pad is on the HDMI side: the wire goes up the gap left of the module and over the top, under the USB breakout, with the other left-side wires.';
+  const it = IT[cur], done = !!ticks[it.id], rows = [];
+  let note = NOTE[it.group] || '';
+  if (it.board === 'perf') {
+    const nameA = it.a === 'G' ? 'module G pad' : it.a === 'SW3' ? 'SW3' : /^P\d/.test(it.a) ? it.a : `module pad <b>${esc(it.a)}</b> (${esc(coreLabel(it.a))})`;
+    rows.push(['From', `${nameA} · ${ph(it.ah)}`], ['To', `<b>${esc(it.b)}</b> · ${ph(it.bh)}`], ['Signal', esc(it.net)], ['Length', `about ${it.mm} mm straight; cut ${Math.ceil((it.mm + 25) / 5) * 5} mm for slack`]);
+    if (P[it.b]) rows.push(['Then', `a jumper to stripboard <b>${esc(P[it.b].to)}</b>`]);
+  } else if (it.group === 'Cuts') {
+    const k = it.cut;
+    rows.push(['Where', k.gap ? `strip <b>${k.x + 1}</b>, between holes <b>${k.between[0] + 1}</b> and <b>${k.between[1] + 1}</b>: no free hole, so score across the track twice with a knife and lift the copper between` : `strip <b>${k.x + 1}</b>, hole <b>${k.y + 1}</b>: a drill bit turned by hand`]);
+    rows.push(['Why', `holes ${k.between[0] + 1} and ${k.between[1] + 1} of this strip carry different signals`]);
+    note = 'From the copper side the board is mirrored: strip 1 is on your right. Check the cut with a meter.';
+  } else if (it.group === 'Parts') {
+    if (it.pins) rows.push(['Header', `1 × ${it.pins.length}, hole row ${it.pins[0][1][1] + 1}`], ['Pins', it.pins.map(p => `${p[0]} ${esc(p[2])} (strip ${p[1][0] + 1})`).join(', ')]);
+    else {
+      const p = PARTS[it.ref];
+      rows.push(['Part', esc(p.title)]);
+      rows.push(['Holes', p.pins.map(q => `${esc(q.n)}${q.l && q.l !== q.n ? ' ' + esc(q.l) : ''} → ${q.at[0] + 1}/${q.at[1] + 1}`).join(', ') + ' (strip/hole)']);
+      if (p.kind === 'dip') note = 'Pin 1 is bottom-left, notch to the left, as drawn. Use a socket.';
+    }
+  } else if (it.group === 'Jumpers') {
+    rows.push(['From', `perfboard <b>${esc(it.a)}</b> · ${ph(it.ah)}`], ['To', `stripboard <b>${esc(it.b)}</b> · ${sh(it.bh)}`], ['Signal', esc(it.net)]);
+  } else {
+    rows.push(['From', sh(it.a)], ['To', sh(it.b)], ['Signal', esc(it.net)], ['Length', `about ${it.mm} mm; insulated wire on the parts side`]);
+    note = 'A link joins two pieces of strip that carry the same signal. Any free hole on each piece would do; these are the closest.';
   }
   document.getElementById('card').innerHTML = `
-    <h2><span>${shortName(w)}</span><span class="chip" style="background:${lc(w)}">${esc(w.group)}</span></h2>
+    <h2><span>${esc(title(it))}</span><span class="chip" style="background:${lc(it)}">${esc(it.group)}</span></h2>
     <div class="where">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')}</div>
     <p class="note">${note}</p>
     <div class="btns"><button id="prev" ${cur ? '' : 'disabled'}>Previous</button>
-      <button id="tick" class="go">${done ? 'Undo tick' : cur < W.length - 1 ? 'Wired, next' : 'Wired'}</button>
-      <button id="next" ${cur < W.length - 1 ? '' : 'disabled'}>Next</button></div>
-    <p class="note" style="margin:10px 0 0">Wire ${cur + 1} of ${W.length}${done ? ' · done' : ''} · <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> tick</p>`;
+      <button id="tick" class="go">${done ? 'Undo tick' : cur < IT.length - 1 ? 'Done, next' : 'Done'}</button>
+      <button id="next" ${cur < IT.length - 1 ? '' : 'disabled'}>Next</button></div>
+    <p class="note" style="margin:10px 0 0">Step ${cur + 1} of ${IT.length}${done ? ' · done' : ''} · <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> tick</p>`;
 }
+const BOARDNAME = {perf: 'Perfboard', strip: 'Stripboard', both: 'Between the boards'};
 function list() {
-  let html = '', g = '';
-  W.forEach((w, i) => {
-    if (w.group !== g) {
-      g = w.group;
-      const ws = W.filter(x => x.group === g), n = ws.filter(x => ticks[x.id]).length;
-      html += `<h3><span style="color:${lc(w)}">${esc(g)}</span><small>${n} / ${ws.length}</small></h3><p class="sub">${esc(NOTE[g] || '')}</p>`;
+  let html = '', g = '', b = '';
+  IT.forEach((it, i) => {
+    if (it.board !== b) { b = it.board; html += `<h4>${BOARDNAME[b]}</h4>`; }
+    if (it.group !== g) {
+      g = it.group;
+      const gs = IT.filter(x => x.group === g), n = gs.filter(x => ticks[x.id]).length;
+      html += `<h3><span style="color:${lc(it)}">${esc(g)}</span><small>${n} / ${gs.length}</small></h3>`;
+      if (NOTE[g]) html += `<p class="sub">${esc(NOTE[g])}</p>`;
     }
-    const done = !!ticks[w.id];
+    const done = !!ticks[it.id];
     html += `<div class="row${i === cur ? ' sel' : ''}${done ? ' done' : ''}">
-      <input type="checkbox" data-i="${i}" ${done ? 'checked' : ''} aria-label="Done: ${esc(shortName(w))}">
-      <button data-i="${i}"><span class="t">${shortName(w)}</span><span class="mm">${w.mm} mm</span></button></div>`;
+      <input type="checkbox" data-i="${i}" ${done ? 'checked' : ''} aria-label="Done: ${esc(title(it))}">
+      <button data-i="${i}"><span class="t">${esc(title(it))}</span>${it.mm !== undefined ? `<span class="mm">${it.mm} mm</span>` : ''}</button></div>`;
   });
   document.getElementById('list').innerHTML = html;
 }
 function stats() {
   const st = D.stats;
   document.getElementById('nums').innerHTML = [
-    [st.wires, 'wires'], [(st.mm / 1000).toFixed(1) + ' m', 'of wire'], [st.module, 'at the module pads'],
-    [st.inner, 'on the inner ring'], [st.top, 'over the top'], [st.longest + ' mm', 'longest']]
+    [st.perf, `perfboard wires (${st.inner} inner ring)`], [st.jumpers, 'jumper wires'], [st.cuts, `track cuts (${st.knife} by knife)`],
+    [st.links, 'stripboard links'], [(st.linkmm / 1000).toFixed(1) + ' m', 'of link wire']]
     .map(([b, t]) => `<div><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
-  document.getElementById('verdict').innerHTML = [
-    `<b>${st.wires} wires, about ${(st.mm / 1000).toFixed(1)} m in all.</b> Stage 1 was 17 wires. Most of these are chip to chip and easy; the hard part is the ${st.module} at the module.`,
-    `<b>${st.inner} go to the inner ring.</b> Each passes between two outer-ring pads (a 0.5 mm gap on perfboard): wire them first, with 30 AWG insulated wire.`,
-    `<b>${st.top} start on the HDMI side</b> (GPIO 2-11: data out, DOE, TPB), where the video resistors are. They squeeze up the gap left of the module and run over the top as one bundle. This is the step to try first: if it goes, the rest will.`,
-    `Stripboard doesn't help at the module (every hole in a row is joined, so each strip under the 10 × 10 ring needs cutting between every pad), but it suits the chip area: a '245 across the strips gives each pin its own strip, and the power rails are free.`,
-    `The PCB (paused) removes all of this: it routes every one of these wires, inner ring included, on two layers.`]
-    .map(t => `<li>${t}</li>`).join('');
 }
 function render() {
   draw(); card(); list();
-  const n = W.filter(w => ticks[w.id]).length;
+  const n = IT.filter(it => ticks[it.id]).length;
   document.getElementById('n').textContent = n;
-  document.getElementById('tot').textContent = W.length;
-  document.getElementById('bar').style.width = (100 * n / W.length) + '%';
-  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
-  for (const b of document.querySelectorAll('[data-show]')) b.setAttribute('aria-pressed', String(b.dataset.show === show));
+  document.getElementById('tot').textContent = IT.length;
+  document.getElementById('bar').style.width = (100 * n / IT.length) + '%';
+  for (const x of document.querySelectorAll('[data-board]')) x.setAttribute('aria-pressed', String(x.dataset.board === board));
+  for (const x of document.querySelectorAll('[data-view]')) x.setAttribute('aria-pressed', String(x.dataset.view === view));
 }
 
-// ---- saving: this browser, and the artifact's db where there is one ----
 function local() { try { localStorage.setItem(KEY, JSON.stringify(ticks)); } catch (e) {} }
 async function flush() {
   if (!ref) return;
@@ -325,22 +378,29 @@ function changed() {
   else say('Saved in this browser');
 }
 function toggle(i, on) {
-  const id = W[i].id;
+  const id = IT[i].id;
   if (on === undefined ? !ticks[id] : on) ticks[id] = Date.now(); else delete ticks[id];
   changed();
 }
-const go = i => { cur = Math.max(0, Math.min(W.length - 1, i)); render(); };
-document.getElementById('list').addEventListener('click', ev => { const b = ev.target.closest('button[data-i]'); if (b) go(+b.dataset.i); });
+function go(i) {
+  cur = Math.max(0, Math.min(IT.length - 1, i));
+  const it = IT[cur];
+  if (it.board !== 'both') board = it.board;
+  if (it.group === 'Cuts') view = 'bottom';
+  else if (it.board === 'strip' && view === 'bottom') view = 'top';
+  render();
+}
+document.getElementById('list').addEventListener('click', ev => { const x = ev.target.closest('button[data-i]'); if (x) go(+x.dataset.i); });
 document.getElementById('list').addEventListener('change', ev => { const i = +ev.target.dataset.i; cur = i; toggle(i, ev.target.checked); });
 document.getElementById('card').addEventListener('click', ev => {
   const id = ev.target.id;
   if (id === 'prev') go(cur - 1);
   else if (id === 'next') go(cur + 1);
-  else if (id === 'tick') { const was = ticks[W[cur].id]; toggle(cur); if (!was && cur < W.length - 1) go(cur + 1); }
+  else if (id === 'tick') { const was = ticks[IT[cur].id]; toggle(cur); if (!was && cur < IT.length - 1) go(cur + 1); }
 });
-document.getElementById('pic').addEventListener('click', ev => { const k = ev.target.dataset && ev.target.dataset.k; if (k) go(+k); });
-for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => { view = b.dataset.view; render(); });
-for (const b of document.querySelectorAll('[data-show]')) b.addEventListener('click', () => { show = b.dataset.show; render(); });
+document.getElementById('pic').addEventListener('click', ev => { const t = ev.target.closest('[data-k]'); if (t) go(+t.dataset.k); });
+for (const x of document.querySelectorAll('[data-board]')) x.addEventListener('click', () => { board = x.dataset.board; render(); });
+for (const x of document.querySelectorAll('[data-view]')) x.addEventListener('click', () => { view = x.dataset.view; render(); });
 document.addEventListener('keydown', ev => {
   if (ev.target.closest('input,textarea') && ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
   if (ev.key === 'ArrowDown' || ev.key === 'j') { ev.preventDefault(); go(cur + 1); }
@@ -353,13 +413,12 @@ document.getElementById('no').addEventListener('click', () => { conf.classList.r
 document.getElementById('yes').addEventListener('click', () => { ticks = {}; conf.classList.remove('on'); rb.hidden = false; changed(); });
 
 stats();
-cur = Math.max(0, W.findIndex(w => !ticks[w.id]));
-render();
+go(Math.max(0, IT.findIndex(it => !ticks[it.id])));
 const C = window.claude;
 if (C && C.use) {
   C.use('db').then(db => {
     if (!db) return;
-    const r = db.doc('bus/ticks');
+    const r = db.doc('bus2/ticks');
     let first = true;
     const slow = setTimeout(() => say('Cloud copy not reachable yet; kept in this browser'), 10000);
     r.onSnapshot(snap => {

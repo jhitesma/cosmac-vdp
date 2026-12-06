@@ -50,8 +50,8 @@ STEPS = [
     ('u6', 'U6, X23 decode', '74HC27 at 5 V. Port 4 decoded for the Elf II keypad and display; JP6 stays off with the DM harness.',
      ['U6', 'C5', 'D3', 'JP6', 'J5']),
     ('sw', 'Port switch', 'Three switches to GND. Closed = 1, S1 = bit 0; set 2 for ports 2 and 3.', ['SW3']),
-    ('loader', 'Program loader', 'The RP2350 is the cosmac-loader bridge (second USB serial port). Its clock reaches /EF3 and its data /EF1 through JP7 and JP8; Q comes back through U3.',
-     ['JP7', 'JP8', 'R23', 'R24', 'J7']),
+    ('loader', 'Program loader', 'The RP2350 is the cosmac-loader bridge (second USB serial port). Its clock reaches /EF3 and its data /EF1 through JP7 and JP8; Q comes back through U3. JP9 and J7 pin 5 are for DMA loading: one more harness wire, to an empty slot\'s pin 12.',
+     ['JP7', 'JP8', 'JP9', 'J7']),
     ('harness', 'Harness to the Elf II', 'Dupont wires or a pigtail from J1 (and J7 for the loader) to the main board\'s DM2-DM4 headers. Check pin 1 of each header on the silkscreen first.',
      ['DM']),
 ]

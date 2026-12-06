@@ -174,8 +174,8 @@ To do for the PCB:
 - Netlist: U5 4A/5A from two free GPIO (40, 41 proposed) to /EF3 and /EF1
   (open drain, so nothing back-feeds a powered-off Elf); Q through U3 B7 to
   GPIO 42. Check that the Elf II pulls EF1 and EF3 up (it pulls EF2: RN1/RN3).
-  Until then the perfboard fits its own 10 kΩ pull-ups (R23, R24); the
-  card has none, so add them there if the Elf II turns out not to.
+  **Resolved 2026-12-06:** it does: RN3 (22 kΩ) pulls EF1-EF4 up
+  (AVIELF2v1-Sch.pdf), so no pull-ups on the card or the perfboard.
 - Firmware: a second USB CDC interface speaking the loader's serial
   protocol (`docs/PROTOCOL.md` there: 'I', 'T', ... at the bridge); the
   `cosmac-load` tool then works unchanged. Maybe a `vdp` host profile in
@@ -336,7 +336,10 @@ sold by distributors.
 out next to the stage 1 build and routes every wire: 137 wires, about
 3.4 m, 34 at the module (15 on the inner ring), and the 10 left-side GPIO
 (2-11) can only leave over the top, past the video resistors. User to
-decide perfboard vs PCB from it.
+decide perfboard vs PCB from it. **Decided 2026-12-06 (user):** keep stage 1
+on its perfboard and build stage 2 on a stripboard (41 strips × 34 holes),
+joined by loose jumper wires; `bus.html` is now that two-board guide
+(41 perfboard wires, 35 jumpers, 75 cuts, 40 links).
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
@@ -380,8 +383,12 @@ Manual for the CDP1802, 1976):
 - **Effect on SPEC §3.4:** the EF clock/data lines, J7's EF pins, JP7/JP8
   and R23/R24 would give way to one /DMA_IN line, and the PC side becomes
   a new mode rather than cosmac-loader's protocol 1.
-**Action:** user to decide; then SPEC §3.4 first, then the netlists and
-firmware.
+**Decided 2026-12-06 (user):** include DMA loading in the hardware, but
+test the EF-line loader first. SPEC §3.4 has a DMA paragraph; GPIO 43 →
+U5 6A/6Y → JP9 → J7 pin 5 → harness wire to bus pin 12. **Resolved
+2026-12-06:** the Elf II already pulls EF1-EF4 up (RN3, 22 kΩ) and DMA-IN
+(RN1), so the bus card's R23/R24 are gone (Q-16). Still to do: Fig. 113
+timing and the firmware's DMA mode.
 
 ## 🟡 Open decisions
 

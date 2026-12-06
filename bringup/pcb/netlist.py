@@ -56,11 +56,11 @@ FOOTPRINTS = {
     'SW1': 'Button_Switch_THT:SW_PUSH_6mm', 'SW2': 'Button_Switch_THT:SW_PUSH_6mm',
     'SW3': 'Button_Switch_THT:SW_DIP_SPSTx03_Slide_9.78x9.8mm_W7.62mm_P2.54mm',
     'J1': 'Connector_IDC:IDC-Header_2x10_P2.54mm_Vertical',
-    'J3': HDR % 3, 'J4': HDR % 3, 'J5': HDR % 1, 'J7': HDR % 4,
+    'J3': HDR % 3, 'J4': HDR % 3, 'J5': HDR % 1, 'J7': HDR % 5,
 }
 for i in range(1, 7):
     FOOTPRINTS['C%d' % i] = 'Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P2.50mm'
-for i in range(1, 9):
+for i in range(1, 10):
     FOOTPRINTS['JP%d' % i] = HDR % 2
 for r in list(range(1, 9)) + list(range(11, 25)):
     FOOTPRINTS['R%d' % r] = R_H

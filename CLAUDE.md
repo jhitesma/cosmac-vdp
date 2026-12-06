@@ -60,10 +60,11 @@ module); the spec is the contract and hardware conforms to it.
   wire; deployed with the site at `/bringup/hdmi.html` (ticks in
   localStorage) and republished by hand as the private artifact "VDP HDMI
   wiring" (ticks in its db). `busguide.py` + `busguide.in.html` generate
-  `bus.html` from `buscard.py`: a proposed perfboard layout for stage 2
-  next to the stage 1 build, every wire routed (left-side GPIO over the
-  top, inner ring first), one item per wire; deployed at
-  `/bringup/bus.html`.
+  `bus.html` from `buscard.py`: stage 2 split over the stage 1 perfboard
+  (module pads to header P, SW3) and a 41 × 34 stripboard (chips, J1),
+  joined by jumper wires; the stripboard's cuts and links are computed
+  from the placement and every net checked. One tick-off step per wire,
+  cut, link, part and jumper; deployed at `/bringup/bus.html`.
 - `bringup/pcb/` the through-hole bring-up board (Q-18): stages 1 and 2 on a
   2-layer PCB, to order or etch at home. `netlist.py` (from `wiring.py` and
   `buscard.py`, checked in `make test`), `board.py` makes the board (once;

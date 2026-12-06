@@ -265,6 +265,17 @@ then behaves exactly like that project's Arduino bridge:
 - **EF lines:** chosen per host so they don't collide with /FLAG. On the
   AVI Elf II, /FLAG is on EF2, the loader clock on **EF3** and the data on
   **EF1**, which is free while the 1861 is out. Q is bus pin 18.
+- **DMA loading (optional, being tried on the bring-up board, Q-19):** a
+  third open-drain output with its own jumper, to the host's **/DMA-IN**
+  (Elf II bus pin 12). The card asserts it while the host is held in
+  RESET; when the host is switched to RUN, the 1802 performs DMA-in cycles
+  before its first fetch (RCA MPM-201A p. 71, Fig. 87), storing the bytes
+  the card drives at M(0000) upward through R(0). The card drives the bus
+  only during those cycles, ends the image with a long branch to the
+  program's start and releases /DMA-IN during the last byte, so the CPU's
+  first fetch is that branch. No bootstrap is keyed in. The host must be in
+  RUN, not LOAD: in LOAD the Elf II's keypad drives the bus on every DMA-in
+  cycle. The serial command set for it is not defined yet.
 - **Independence:** loading works whatever the video registers hold, and
   neither function waits on the other. A load does not change the card's
   registers or VRAM.
