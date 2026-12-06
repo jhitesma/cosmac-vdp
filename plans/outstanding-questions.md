@@ -346,6 +346,43 @@ the blitter and PSRAM: for example clk_sys 252 MHz with clk_hstx divided by 2
 **Action:** decide when the bus-capture firmware starts; measure PSRAM
 bandwidth against the 8 bpp full-screen mode.
 
+### Q-19 · Loading over DMA instead of the EF-line loader
+Raised 2026-12-06 (user): load programs by DMA, so nothing is keyed in.
+Findings, from the AVI ELF II schematic (AVIELF2v1-Sch.pdf, 2023-10-23, in
+github.com/awasson/AVI-ELF-II `notes/ELF-II/`) and RCA MPM-201A (User
+Manual for the CDP1802, 1976):
+- **LOAD mode collides with the on-board keypad.** The keypad's 4016
+  switches (A3, A4) put its 74C173/74C922 byte on the bus whenever
+  A5C/A13A see (N2 or LOAD) and /MRD high and /MWR low: every DMA-in cycle
+  in LOAD mode, which is how INPUT loads. The card's byte would fight it
+  (220 Ω against the 4016), and the RAM's inputs are TTL level. This user's
+  Elf has its keys on the main board, so A3/A4 are fitted.
+- **RUN-mode DMA avoids it.** MPM-201A p. 71: "If a DMA request is present
+  when the run switch is turned on, the machine will go into the DMA state
+  immediately with R(0) as the program counter"; Fig. 87: "Execution starts
+  at M(0000), or an S2 cycle follows if DMA was asserted". The N lines "are
+  low at all times except when an Input/Output instruction is being
+  executed" (p. 43), and LOAD is low in RUN, so the keypad stays off. So:
+  the card holds /DMA_IN low while the Elf is in RESET; at RUN it streams
+  the image into 0000 up, one S2 cycle per byte (8 clocks, about 0.15 s
+  for 32 KB at 1.79 MHz), releases /DMA_IN during the last cycle, and the
+  CPU fetches at R(0) = the next byte, where the stream ends with
+  `C0 hh ll` (LBR to the program's start, P = X = 0 as after reset).
+- **What it needs.** /DMA_IN is Elf II bus pin 12 (22 kΩ pull-up in RN1);
+  it is not on DM2-DM4 (DM4 has LOAD, RUN, IN, MWR, TPA), so the harness
+  needs one more wire (an empty slot's pin 12, or RN1's DMA_IN pin). U5's
+  last spare gate (6A/6Y) can drive it from a free GPIO (43). The card
+  sees the end of reset only with JP5 fitted (/CLEAR to GPIO 32). The 1802
+  drives the bus to 0 in RESET, so DOE must stay off until /CLEAR rises.
+- **Still to check:** Fig. 113 (DMA-IN timing): when /MWR rises relative
+  to TPB, so the firmware knows when it may change the byte; image gaps
+  are written (the stream is contiguous from 0000).
+- **Effect on SPEC §3.4:** the EF clock/data lines, J7's EF pins, JP7/JP8
+  and R23/R24 would give way to one /DMA_IN line, and the PC side becomes
+  a new mode rather than cosmac-loader's protocol 1.
+**Action:** user to decide; then SPEC §3.4 first, then the netlists and
+firmware.
+
 ## 🟡 Open decisions
 
 ### Q-10 · Opcode 0x68 on an 1802, and the assembler's port check
