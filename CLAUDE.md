@@ -32,7 +32,7 @@ module); the spec is the contract and hardware conforms to it.
 - `make fw` builds the RP2350 firmware to `build/fw/cosmac_vdp.uf2` (ARM
   toolchain + `PICO_SDK_PATH`, both in the dev container).
 - `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,
-  `bringup/checklist.html`, `bringup/hdmi.html`, `bringup/bom-tht.csv`,
+  `bringup/checklist.html`, `bringup/hdmi.html`, `bringup/bus.html`, `bringup/bom-tht.csv`,
   `bringup/pcb/bom.csv` and
   `bringup/testpattern.png`. It runs `make test` first, so after a netlist
   or template change run the generators (`python3 bringup/buscard.py`,
@@ -59,7 +59,11 @@ module); the spec is the contract and hardware conforms to it.
   `wiring.py`: both boards drawn pad for pad, one item per stage 1 HDMI
   wire; deployed with the site at `/bringup/hdmi.html` (ticks in
   localStorage) and republished by hand as the private artifact "VDP HDMI
-  wiring" (ticks in its db).
+  wiring" (ticks in its db). `busguide.py` + `busguide.in.html` generate
+  `bus.html` from `buscard.py`: a proposed perfboard layout for stage 2
+  next to the stage 1 build, every wire routed (left-side GPIO over the
+  top, inner ring first), one item per wire; deployed at
+  `/bringup/bus.html`.
 - `bringup/pcb/` the through-hole bring-up board (Q-18): stages 1 and 2 on a
   2-layer PCB, to order or etch at home. `netlist.py` (from `wiring.py` and
   `buscard.py`, checked in `make test`), `board.py` makes the board (once;

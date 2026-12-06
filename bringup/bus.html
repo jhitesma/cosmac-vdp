@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VDP bus card wiring map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday workshop: a builder at the bench deciding whether perfboard is worth it, then wiring one wire at a time
+   IDEA the HDMI guide's sibling: the whole stage 2 board drawn hole for hole, every wire on the path it can take
+   PICTURE perfboard grid, stage 1 greyed, chips and passives in place, the chosen wire bold along its route, its holes ringed
+   COLOUR solder-mask green band, gold pads, wire colours by job (inner ring red, outer ring blue, data green, control violet, outputs orange)
+   TYPE Barlow Condensed headings + Barlow text
+   LAYOUT green band with title, the numbers and progress; drawing and step card left (sticky), wire list right; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1411);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b62,#9db0a5);--rule:light-dark(#dde5e0,#24342c);--pcb:light-dark(#1d5a3c,#163f2b);--pcbink:#f1f7f3;--soft:light-dark(#f2f6f3,#121d18);--done:light-dark(#21804e,#4fc184);--perf:light-dark(#f1e3c9,#2c2217);--hole:light-dark(#c9ac85,#6d5639);
+--in:light-dark(#cf2e2e,#ff6b6b);--out:light-dark(#2263d6,#6b9cff);--d:light-dark(#178a48,#4fc184);--c:light-dark(#7d45d0,#b48cff);--o:light-dark(#c8740c,#f0a040);--l:light-dark(#0f8a8a,#4fd1d1);--x:light-dark(#a0287a,#f07ac8);--g:light-dark(#3d4a43,#b7c4bc);--v3:light-dark(#b58900,#e8c547);--v5:light-dark(#d4400f,#ff8a5c)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:-.01em}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.top{background:var(--pcb);color:var(--pcbink)}
+.in{max-width:1320px;margin:auto}
+.top .in{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px 48px;align-items:end}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;margin:0 0 8px;font-weight:700;text-wrap:balance}
+.top p{margin:0;max-width:66ch;opacity:.9}
+.big{font-size:clamp(40px,6vw,64px);font-weight:700;line-height:1}
+.big small{font-size:.42em;font-weight:600;opacity:.8}
+.meter{height:10px;border-radius:5px;background:color-mix(in srgb,var(--pcbink) 22%,transparent);overflow:hidden;margin:10px 0 6px}
+.meter i{display:block;height:100%;background:#f3b47a;width:0;transition:width .3s}
+#status{font-size:14px;opacity:.85}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:18px}
+.nums div{background:color-mix(in srgb,var(--pcbink) 10%,transparent);border-radius:10px;padding:8px 12px}
+.nums b{display:block;font:700 28px "Barlow Condensed",sans-serif;line-height:1.1}
+.nums span{font-size:14px;opacity:.85}
+main .in{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:28px;align-items:start}
+.stage{position:sticky;top:12px}
+.fig{background:var(--soft);border-radius:14px;padding:8px}
+.fig svg{display:block;width:100%;height:auto;max-height:66vh}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:8px 2px 0;font-size:15px;color:var(--mute)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:38px;padding:0 12px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button.sm{min-height:38px;padding:0 12px}
+button:focus-visible,input:focus-visible{outline:3px solid #f3b47a;outline-offset:2px}
+button.go{background:var(--pcb);color:var(--pcbink);border-color:var(--pcb)}
+button[disabled]{opacity:.45;cursor:default}
+.card{margin-top:12px;border:1px solid var(--rule);border-radius:14px;padding:16px 18px}
+.card h2{font-size:clamp(22px,2.6vw,30px);line-height:1.05;margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.card .where{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:6px 0 12px}
+.card .note{color:var(--mute);margin:0 0 12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-block;font:600 14px Barlow,sans-serif;padding:2px 9px;border-radius:99px;color:#fff;white-space:nowrap}
+.list h3{font:700 20px "Barlow Condensed",sans-serif;margin:18px 0 2px;display:flex;justify-content:space-between;gap:8px}
+.list h3 small{font:500 14px Barlow,sans-serif;color:var(--mute)}
+.list h3:first-child{margin-top:0}
+.list .sub{margin:0 0 4px;font-size:14px;color:var(--mute)}
+.row{display:flex;align-items:center;gap:4px;border-radius:10px}
+.row.sel{background:var(--soft);box-shadow:inset 3px 0 0 var(--ink)}
+.row input{width:22px;height:22px;margin:9px;accent-color:var(--done);flex:none;cursor:pointer}
+.row button{flex:1;text-align:left;border:0;background:none;padding:4px 8px 4px 0;font-weight:500;display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:40px}
+.row.done button .t{color:var(--mute);text-decoration:line-through}
+.row .mm{font-size:13px;color:var(--mute);white-space:nowrap}
+.foot{border-top:1px solid var(--rule)}
+.foot .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 40px}
+.foot h2{font-size:24px;margin:0 0 6px}
+.foot ul{margin:0;padding-left:20px}
+.foot li{margin:4px 0}
+#confirm{display:none;gap:8px;align-items:center;flex-wrap:wrap}
+#confirm.on{display:flex}
+a{color:inherit;text-underline-offset:2px}
+kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4px;padding:0 5px}
+@keyframes ring{from{stroke-opacity:1}to{stroke-opacity:.2}}
+.pulse{animation:ring 1.1s ease-out infinite alternate}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+@media(max-width:980px){main .in,.top .in{grid-template-columns:minmax(0,1fr)}.stage{position:static}}
+@media(max-width:600px){.fig{overflow-x:auto}.fig svg{width:900px;max-width:none;max-height:none}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="in">
+  <div>
+    <h1>Stage 2 on perfboard: every wire of the bus card</h1>
+    <p>The bus card's parts placed next to your stage 1 build, hole for hole, and every wire drawn on the path it can really take on the wiring side. Wires to the module's inner ring come first, while the outer pads are still free to work between. Pick a wire to see both ends, then tick it off.</p>
+    <div class="nums" id="nums"></div>
+  </div>
+  <div>
+    <div class="big"><span id="n">0</span><small> / <span id="tot">0</span> wires done</small></div>
+    <div class="meter"><i id="bar"></i></div>
+    <div id="status">Saved in this browser</div>
+  </div>
+</div></header>
+
+<main class="band"><div class="in">
+  <div class="stage">
+    <div class="fig"><svg id="pic" role="img" aria-label="The perfboard with the stage 2 parts and the chosen wire drawn along its route"></svg></div>
+    <div class="bar">
+      <span>Seen from</span>
+      <span class="seg"><button class="sm" data-view="top" aria-pressed="true">Above (parts)</button><button class="sm" data-view="bottom" aria-pressed="false">Below (wiring side)</button></span>
+      <span class="seg"><button class="sm" data-show="all" aria-pressed="true">All wires</button><button class="sm" data-show="group" aria-pressed="false">This group</button><button class="sm" data-show="left" aria-pressed="false">Still to do</button></span>
+    </div>
+    <div class="card" id="card"></div>
+  </div>
+  <div class="list" id="list"></div>
+</div></main>
+
+<section class="band foot"><div class="in">
+  <div>
+    <h2>Is perfboard worth it?</h2>
+    <ul id="verdict"></ul>
+  </div>
+  <div>
+    <h2>Before you start</h2>
+    <ul>
+      <li>Use insulated wire for everything: 30 AWG wire-wrap (Kynar) wire is thin enough to pass between two module pads and can cross other wires. Bare resistor leads are what made stage 1 so hard.</li>
+      <li>Fit all the sockets, the resistors, capacitors, jumpers and J1 first, then wire. Coordinates are holes counted from the module's top-left pad (its G corner): column right, row down, as seen from above.</li>
+      <li>"Below" mirrors the drawing left to right, the way the board looks when you turn it over to solder.</li>
+      <li>Power: a bare tinned wire along a row makes a good ground or 5 V rail; the page wires each power pin to its nearest neighbour so you can tick them off either way.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>When it's done</h2>
+    <p style="margin:0 0 12px">Set the jumpers and follow the bring-up steps in <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/BUSCARD.md"><code>bringup/BUSCARD.md</code></a>. The parts list is <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/bom-tht.csv"><code>bom-tht.csv</code></a>.</p>
+    <button id="reset">Clear all ticks</button>
+    <span id="confirm"><span>Clear every tick?</span><button id="yes" class="go">Clear</button><button id="no">Keep</button></span>
+  </div>
+</div></section>
+<footer class="band" style="padding-top:0;color:var(--mute);font-size:15px"><div class="in">Stage 2 bring-up of <a href="https://github.com/jhitesma/cosmac-vdp">COSMAC VDP</a>, a DVI video card for CDP1802 systems. Generated from the bus card netlist by <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/busguide.py"><code>bringup/busguide.py</code></a>; the layout is a proposal, the netlist is checked. Ticks are kept in this browser.</div></footer>
+
+<script type="application/json" id="data">{"core":[{"l":"G","at":[0,0],"inner":false},{"l":"0","at":[1,0],"inner":false},{"l":"VB","at":[2,0],"inner":false},{"l":"3E","at":[3,0],"inner":false},{"l":"RU","at":[4,0],"inner":false},{"l":"U+","at":[5,0],"inner":false},{"l":"U-","at":[6,0],"inner":false},{"l":"BS","at":[7,0],"inner":false},{"l":"47","at":[8,0],"inner":false},{"l":"G","at":[9,0],"inner":false},{"l":"2","at":[0,1],"inner":false},{"l":"1","at":[1,1],"inner":true},{"l":"3V","at":[2,1],"inner":true},{"l":"G","at":[3,1],"inner":true},{"l":"AV","at":[4,1],"inner":true},{"l":"SC","at":[5,1],"inner":true},{"l":"G","at":[6,1],"inner":true},{"l":"SD","at":[7,1],"inner":true},{"l":"46","at":[8,1],"inner":true},{"l":"45","at":[9,1],"inner":false},{"l":"4","at":[0,2],"inner":false},{"l":"3","at":[1,2],"inner":true},{"l":"43","at":[8,2],"inner":true},{"l":"44","at":[9,2],"inner":false},{"l":"6","at":[0,3],"inner":false},{"l":"5","at":[1,3],"inner":true},{"l":"41","at":[8,3],"inner":true},{"l":"42","at":[9,3],"inner":false},{"l":"8","at":[0,4],"inner":false},{"l":"7","at":[1,4],"inner":true},{"l":"39","at":[8,4],"inner":true},{"l":"40","at":[9,4],"inner":false},{"l":"10","at":[0,5],"inner":false},{"l":"9","at":[1,5],"inner":true},{"l":"37","at":[8,5],"inner":true},{"l":"38","at":[9,5],"inner":false},{"l":"12","at":[0,6],"inner":false},{"l":"11","at":[1,6],"inner":true},{"l":"35","at":[8,6],"inner":true},{"l":"36","at":[9,6],"inner":false},{"l":"14","at":[0,7],"inner":false},{"l":"13","at":[1,7],"inner":true},{"l":"33","at":[8,7],"inner":true},{"l":"34","at":[9,7],"inner":false},{"l":"15","at":[0,8],"inner":false},{"l":"16","at":[1,8],"inner":true},{"l":"18","at":[2,8],"inner":true},{"l":"20","at":[3,8],"inner":true},{"l":"22","at":[4,8],"inner":true},{"l":"24","at":[5,8],"inner":true},{"l":"26","at":[6,8],"inner":true},{"l":"28","at":[7,8],"inner":true},{"l":"31","at":[8,8],"inner":true},{"l":"32","at":[9,8],"inner":false},{"l":"G","at":[0,9],"inner":false},{"l":"17","at":[1,9],"inner":false},{"l":"19","at":[2,9],"inner":false},{"l":"21","at":[3,9],"inner":false},{"l":"23","at":[4,9],"inner":false},{"l":"25","at":[5,9],"inner":false},{"l":"27","at":[6,9],"inner":false},{"l":"29","at":[7,9],"inner":false},{"l":"30","at":[8,9],"inner":false},{"l":"G","at":[9,9],"inner":false}],"parts":[{"ref":"U5","kind":"dip","title":"74LVC06A at 3.3 V: inverting open-drain outputs (5 V tolerant)","pins":[{"n":"1","at":[12,0],"net":"DOE","l":"1A"},{"n":"2","at":[12,1],"net":"OE5_N","l":"1Y"},{"n":"3","at":[12,2],"net":"INT_3V","l":"2A"},{"n":"4","at":[12,3],"net":"INT_OD","l":"2Y"},{"n":"5","at":[12,4],"net":"FLAG_3V","l":"3A"},{"n":"6","at":[12,5],"net":"FLAG_OD","l":"3Y"},{"n":"7","at":[12,6],"net":"GND","l":"GND"},{"n":"8","at":[15,6],"net":"LDR_CLK_OD","l":"4Y"},{"n":"9","at":[15,5],"net":"LDR_CLK_3V","l":"4A"},{"n":"10","at":[15,4],"net":"LDR_DAT_OD","l":"5Y"},{"n":"11","at":[15,3],"net":"LDR_DAT_3V","l":"5A"},{"n":"12","at":[15,2],"net":"","l":"12"},{"n":"13","at":[15,1],"net":"GND","l":"6A"},{"n":"14","at":[15,0],"net":"+3V3","l":"VCC"}],"orient":"down","chip":"74LVC06A"},{"ref":"SW3","kind":"dip","title":"3-way DIP switch: port P (closed = 1; S1 = bit 0)","pins":[{"n":"1","at":[12,8],"net":"PSEL0","l":"1"},{"n":"2","at":[12,9],"net":"PSEL1","l":"2"},{"n":"3","at":[12,10],"net":"PSEL2","l":"3"},{"n":"4","at":[15,10],"net":"GND","l":"4"},{"n":"5","at":[15,9],"net":"GND","l":"5"},{"n":"6","at":[15,8],"net":"GND","l":"6"}],"orient":"down","chip":"DIP switch"},{"ref":"U4","kind":"dip","title":"74AHCT245 at 5 V: data bus out (A to B), INP cycles only","pins":[{"n":"1","at":[22,0],"net":"+5V_BUS","l":"DIR"},{"n":"2","at":[22,1],"net":"DOUT0","l":"A1"},{"n":"3","at":[22,2],"net":"DOUT1","l":"A2"},{"n":"4","at":[22,3],"net":"DOUT2","l":"A3"},{"n":"5","at":[22,4],"net":"DOUT3","l":"A4"},{"n":"6","at":[22,5],"net":"DOUT4","l":"A5"},{"n":"7","at":[22,6],"net":"DOUT5","l":"A6"},{"n":"8","at":[22,7],"net":"DOUT6","l":"A7"},{"n":"9","at":[22,8],"net":"DOUT7","l":"A8"},{"n":"10","at":[22,9],"net":"GND","l":"GND"},{"n":"11","at":[25,9],"net":"DB7","l":"B8"},{"n":"12","at":[25,8],"net":"DB6","l":"B7"},{"n":"13","at":[25,7],"net":"DB5","l":"B6"},{"n":"14","at":[25,6],"net":"DB4","l":"B5"},{"n":"15","at":[25,5],"net":"DB3","l":"B4"},{"n":"16","at":[25,4],"net":"DB2","l":"B3"},{"n":"17","at":[25,3],"net":"DB1","l":"B2"},{"n":"18","at":[25,2],"net":"DB0","l":"B1"},{"n":"19","at":[25,1],"net":"OE5_N","l":"/OE"},{"n":"20","at":[25,0],"net":"+5V_BUS","l":"VCC"}],"orient":"down","chip":"74AHCT245"},{"ref":"U2","kind":"dip","title":"74LVC245A at 3.3 V: data bus in (B to A)","pins":[{"n":"1","at":[9,13],"net":"GND","l":"DIR"},{"n":"2","at":[8,13],"net":"DIN0","l":"A1"},{"n":"3","at":[7,13],"net":"DIN1","l":"A2"},{"n":"4","at":[6,13],"net":"DIN2","l":"A3"},{"n":"5","at":[5,13],"net":"DIN3","l":"A4"},{"n":"6","at":[4,13],"net":"DIN4","l":"A5"},{"n":"7","at":[3,13],"net":"DIN5","l":"A6"},{"n":"8","at":[2,13],"net":"DIN6","l":"A7"},{"n":"9","at":[1,13],"net":"DIN7","l":"A8"},{"n":"10","at":[0,13],"net":"GND","l":"GND"},{"n":"11","at":[0,16],"net":"D7","l":"B8"},{"n":"12","at":[1,16],"net":"D6","l":"B7"},{"n":"13","at":[2,16],"net":"D5","l":"B6"},{"n":"14","at":[3,16],"net":"D4","l":"B5"},{"n":"15","at":[4,16],"net":"D3","l":"B4"},{"n":"16","at":[5,16],"net":"D2","l":"B3"},{"n":"17","at":[6,16],"net":"D1","l":"B2"},{"n":"18","at":[7,16],"net":"D0","l":"B1"},{"n":"19","at":[8,16],"net":"GND","l":"/OE"},{"n":"20","at":[9,16],"net":"+3V3","l":"VCC"}],"orient":"right","chip":"74LVC245A"},{"ref":"U3","kind":"dip","title":"74LVC245A at 3.3 V: control in (B to A)","pins":[{"n":"1","at":[22,14],"net":"GND","l":"DIR"},{"n":"2","at":[21,14],"net":"N0_3V","l":"A1"},{"n":"3","at":[20,14],"net":"N1_3V","l":"A2"},{"n":"4","at":[19,14],"net":"N2_3V","l":"A3"},{"n":"5","at":[18,14],"net":"MRD_3V","l":"A4"},{"n":"6","at":[17,14],"net":"TPB_3V","l":"A5"},{"n":"7","at":[16,14],"net":"CLEAR_3V","l":"A6"},{"n":"8","at":[15,14],"net":"Q_3V","l":"A7"},{"n":"9","at":[14,14],"net":"","l":"9"},{"n":"10","at":[13,14],"net":"GND","l":"GND"},{"n":"11","at":[13,17],"net":"GND","l":"B8"},{"n":"12","at":[14,17],"net":"Q","l":"B7"},{"n":"13","at":[15,17],"net":"CLEAR_IN","l":"B6"},{"n":"14","at":[16,17],"net":"TPB","l":"B5"},{"n":"15","at":[17,17],"net":"MRD","l":"B4"},{"n":"16","at":[18,17],"net":"N2","l":"B3"},{"n":"17","at":[19,17],"net":"N1","l":"B2"},{"n":"18","at":[20,17],"net":"N0","l":"B1"},{"n":"19","at":[21,17],"net":"GND","l":"/OE"},{"n":"20","at":[22,17],"net":"+3V3","l":"VCC"}],"orient":"right","chip":"74LVC245A"},{"ref":"U6","kind":"dip","title":"74HC27 at 5 V: X23 = N2 · /N1 · /N0 (port 4 decoded)","pins":[{"n":"1","at":[32,14],"net":"N2","l":"1A"},{"n":"2","at":[31,14],"net":"N2","l":"1B"},{"n":"3","at":[30,14],"net":"N0","l":"2A"},{"n":"4","at":[29,14],"net":"N1","l":"2B"},{"n":"5","at":[28,14],"net":"N2_N","l":"2C"},{"n":"6","at":[27,14],"net":"X23_DRV","l":"2Y"},{"n":"7","at":[26,14],"net":"GND","l":"GND"},{"n":"8","at":[26,17],"net":"","l":"8"},{"n":"9","at":[27,17],"net":"GND","l":"3A"},{"n":"10","at":[28,17],"net":"GND","l":"3B"},{"n":"11","at":[29,17],"net":"GND","l":"3C"},{"n":"12","at":[30,17],"net":"N2_N","l":"1Y"},{"n":"13","at":[31,17],"net":"N2","l":"1C"},{"n":"14","at":[32,17],"net":"+5V_BUS","l":"VCC"}],"orient":"right","chip":"74HC27"},{"ref":"J1","kind":"hdr","title":"SPEC §3.1 header J1, 2 × 10 (pin 20 CLKOUT not fitted)","pins":[{"n":"1","at":[6,20],"net":"GND","l":"1"},{"n":"2","at":[6,21],"net":"+5V_BUS","l":"2"},{"n":"3","at":[7,20],"net":"D0","l":"3"},{"n":"4","at":[7,21],"net":"D1","l":"4"},{"n":"5","at":[8,20],"net":"D2","l":"5"},{"n":"6","at":[8,21],"net":"D3","l":"6"},{"n":"7","at":[9,20],"net":"D4","l":"7"},{"n":"8","at":[9,21],"net":"D5","l":"8"},{"n":"9","at":[10,20],"net":"D6","l":"9"},{"n":"10","at":[10,21],"net":"D7","l":"10"},{"n":"11","at":[11,20],"net":"N0","l":"11"},{"n":"12","at":[11,21],"net":"N1","l":"12"},{"n":"13","at":[12,20],"net":"N2","l":"13"},{"n":"14","at":[12,21],"net":"MRD","l":"14"},{"n":"15","at":[13,20],"net":"TPB","l":"15"},{"n":"16","at":[13,21],"net":"/CLEAR","l":"16"},{"n":"17","at":[14,20],"net":"/INT","l":"17"},{"n":"18","at":[14,21],"net":"/FLAG","l":"18"},{"n":"19","at":[15,20],"net":"GND","l":"19"},{"n":"20","at":[15,21],"net":"","l":"20"}]},{"ref":"J7","kind":"hdr","title":"Loader header, 1 × 4: to the Elf II harness","pins":[{"n":"1","at":[33,2],"net":"/EF3","l":"1"},{"n":"2","at":[33,3],"net":"/EF1","l":"2"},{"n":"3","at":[33,4],"net":"Q","l":"3"},{"n":"4","at":[33,5],"net":"GND","l":"4"}]},{"ref":"J5","kind":"hdr","title":"X23 pin (Elf II only)","pins":[{"n":"1","at":[35,23],"net":"X23","l":"1"}]},{"ref":"R11","kind":"res","title":"220 Ω series, U4 to the bus","pins":[{"n":"1","at":[27,2],"net":"DB0","l":"1"},{"n":"2","at":[30,2],"net":"D0","l":"2"}]},{"ref":"R12","kind":"res","title":"220 Ω series, U4 to the bus","pins":[{"n":"1","at":[27,3],"net":"DB1","l":"1"},{"n":"2","at":[30,3],"net":"D1","l":"2"}]},{"ref":"R13","kind":"res","title":"220 Ω series, U4 to the bus","pins":[{"n":"1","at":[27,4],"net":"DB2","l":"1"},{"n":"2","at":[30,4],"net":"D2","l":"2"}]},{"ref":"R14","kind":"res","title":"220 Ω series, U4 to the bus","pins":[{"n":"1","at":[27,5],"net":"DB3","l":"1"},{"n":"2","at":[30,5],"net":"D3","l":"2"}]},{"ref":"R15","kind":"res","title":"220 Ω series, U4 to the bus","pins":[{"n":"1","at":[27,6],"net":"DB4","l":"1"},{"n":"2","at":[30,6],"net":"D4","l":"2"}]},{"ref":"R16","kind":"res","title":"220 Ω series, U4 to the bus","pins":[{"n":"1","at":[27,7],"net":"DB5","l":"1"},{"n":"2","at":[30,7],"net":"D5","l":"2"}]},{"ref":"R17","kind":"res","title":"220 Ω series, U4 to the bus","pins":[{"n":"1","at":[27,8],"net":"DB6","l":"1"},{"n":"2","at":[30,8],"net":"D6","l":"2"}]},{"ref":"R18","kind":"res","title":"220 Ω series, U4 to the bus","pins":[{"n":"1","at":[27,9],"net":"DB7","l":"1"},{"n":"2","at":[30,9],"net":"D7","l":"2"}]},{"ref":"R19","kind":"res","title":"2.2 kΩ: U4 /OE pull-up (off unless the RP2350 drives DOE)","pins":[{"n":"1","at":[26,-1],"net":"+5V_BUS","l":"1"},{"n":"2","at":[29,-1],"net":"OE5_N","l":"2"}]},{"ref":"C3","kind":"cap","title":"100 nF at U5","pins":[{"n":"1","at":[16,0],"net":"+3V3","l":"1"},{"n":"2","at":[17,0],"net":"GND","l":"2"}]},{"ref":"C4","kind":"cap","title":"100 nF at U4","pins":[{"n":"1","at":[24,-2],"net":"+5V_BUS","l":"1"},{"n":"2","at":[25,-2],"net":"GND","l":"2"}]},{"ref":"C1","kind":"cap","title":"100 nF at U2","pins":[{"n":"1","at":[-2,16],"net":"+3V3","l":"1"},{"n":"2","at":[-1,16],"net":"GND","l":"2"}]},{"ref":"C2","kind":"cap","title":"100 nF at U3","pins":[{"n":"1","at":[11,18],"net":"+3V3","l":"1"},{"n":"2","at":[12,18],"net":"GND","l":"2"}]},{"ref":"C5","kind":"cap","title":"100 nF at U6","pins":[{"n":"1","at":[27,12],"net":"+5V_BUS","l":"1"},{"n":"2","at":[28,12],"net":"GND","l":"2"}]},{"ref":"C6","kind":"cap","title":"100 nF at J1","pins":[{"n":"1","at":[2,23],"net":"+5V_BUS","l":"1"},{"n":"2","at":[3,23],"net":"GND","l":"2"}]},{"ref":"C7","kind":"cap","title":"10 µF bulk, +5V_BUS","pins":[{"n":"1","at":[2,25],"net":"+5V_BUS","l":"+"},{"n":"2","at":[3,25],"net":"GND","l":"-"}]},{"ref":"R20","kind":"res","title":"10 kΩ: /INT pull-up","pins":[{"n":"1","at":[20,24],"net":"+5V_BUS","l":"1"},{"n":"2","at":[23,24],"net":"PU_INT","l":"2"}]},{"ref":"R21","kind":"res","title":"10 kΩ: /FLAG pull-up","pins":[{"n":"1","at":[20,26],"net":"+5V_BUS","l":"1"},{"n":"2","at":[23,26],"net":"PU_FLAG","l":"2"}]},{"ref":"R22","kind":"res","title":"10 kΩ: /CLEAR inactive when JP5 is off","pins":[{"n":"1","at":[12,23],"net":"+3V3","l":"1"},{"n":"2","at":[15,23],"net":"CLEAR_IN","l":"2"}]},{"ref":"R23","kind":"res","title":"10 kΩ pull-up, /EF3 (loader clock)","pins":[{"n":"1","at":[36,2],"net":"+5V_BUS","l":"1"},{"n":"2","at":[39,2],"net":"/EF3","l":"2"}]},{"ref":"R24","kind":"res","title":"10 kΩ pull-up, /EF1 (loader data)","pins":[{"n":"1","at":[36,3],"net":"+5V_BUS","l":"1"},{"n":"2","at":[39,3],"net":"/EF1","l":"2"}]},{"ref":"D2","kind":"dio","title":"1N5817 Schottky: bus 5 V to module","pins":[{"n":"K","at":[14,-3],"net":"+5V_MOD","l":"K"},{"n":"A","at":[18,-3],"net":"+5V_BUS","l":"A"}]},{"ref":"D3","kind":"dio","title":"1N4148: X23 wired-OR, as on the Elf II cards","pins":[{"n":"A","at":[30,21],"net":"X23_DRV","l":"A"},{"n":"K","at":[34,21],"net":"X23_D","l":"K"}]},{"ref":"JP1","kind":"jp","title":"Jumper: /INT out","pins":[{"n":"1","at":[17,2],"net":"INT_OD","l":"1"},{"n":"2","at":[18,2],"net":"/INT","l":"2"}]},{"ref":"JP2","kind":"jp","title":"Jumper: /FLAG out","pins":[{"n":"1","at":[17,4],"net":"FLAG_OD","l":"1"},{"n":"2","at":[18,4],"net":"/FLAG","l":"2"}]},{"ref":"JP3","kind":"jp","title":"Jumper: /INT pull-up (off on the Elf II)","pins":[{"n":"1","at":[17,24],"net":"PU_INT","l":"1"},{"n":"2","at":[18,24],"net":"/INT","l":"2"}]},{"ref":"JP4","kind":"jp","title":"Jumper: /FLAG pull-up (off on the Elf II)","pins":[{"n":"1","at":[17,26],"net":"PU_FLAG","l":"1"},{"n":"2","at":[18,26],"net":"/FLAG","l":"2"}]},{"ref":"JP5","kind":"jp","title":"Jumper: reset with the host (/CLEAR)","pins":[{"n":"1","at":[17,22],"net":"/CLEAR","l":"1"},{"n":"2","at":[18,22],"net":"CLEAR_IN","l":"2"}]},{"ref":"JP6","kind":"jp","title":"Jumper: drive X23 (only with no other card fitted)","pins":[{"n":"1","at":[35,21],"net":"X23_D","l":"1"},{"n":"2","at":[36,21],"net":"X23","l":"2"}]},{"ref":"JP7","kind":"jp","title":"Jumper: loader clock to /EF3","pins":[{"n":"1","at":[17,6],"net":"LDR_CLK_OD","l":"1"},{"n":"2","at":[18,6],"net":"/EF3","l":"2"}]},{"ref":"JP8","kind":"jp","title":"Jumper: loader data to /EF1","pins":[{"n":"1","at":[17,8],"net":"LDR_DAT_OD","l":"1"},{"n":"2","at":[18,8],"net":"/EF1","l":"2"}]}],"wires":[{"net":"+3V3","group":"Inner ring","a":["U1","3V"],"b":["U5","14"],"path":[[2,1],[2.5,-0.6],[2.5,-1.6],[14,-1.6],[14,0],[15,0]],"ah":[2,1],"bh":[15,0],"mm":43,"id":"+3V3|U1.3V|U5.14"},{"net":"DOUT1","group":"Inner ring","a":["U1","3"],"b":["U4","3"],"path":[[1,2],[-0.6,1.5],[-0.6,-2.0],[21,-2.0],[21,2],[22,2]],"ah":[1,2],"bh":[22,2],"mm":81,"id":"DOUT1|U1.3|U4.3"},{"net":"DOUT3","group":"Inner ring","a":["U1","5"],"b":["U4","5"],"path":[[1,3],[-0.6,3.5],[-0.6,-2.4],[21,-2.4],[21,4],[22,4]],"ah":[1,3],"bh":[22,4],"mm":93,"id":"DOUT3|U1.5|U4.5"},{"net":"DOUT5","group":"Inner ring","a":["U1","7"],"b":["U4","7"],"path":[[1,4],[-0.6,4.5],[-0.6,-1.8],[21,-1.8],[21,6],[22,6]],"ah":[1,4],"bh":[22,6],"mm":97,"id":"DOUT5|U1.7|U4.7"},{"net":"DOUT7","group":"Inner ring","a":["U1","9"],"b":["U4","9"],"path":[[1,5],[-0.6,5.5],[-0.6,-2.2],[21,-2.2],[21,8],[22,8]],"ah":[1,5],"bh":[22,8],"mm":107,"id":"DOUT7|U1.9|U4.9"},{"net":"TPB_3V","group":"Inner ring","a":["U1","11"],"b":["U3","6"],"path":[[1,6],[-0.6,6.5],[-0.6,-2.4],[16,-2.4],[16,14],[17,14]],"ah":[1,6],"bh":[17,14],"mm":113,"id":"TPB_3V|U1.11|U3.6"},{"net":"LDR_DAT_3V","group":"Inner ring","a":["U1","41"],"b":["U5","11"],"path":[[8,3],[9.6,2.5],[15,3]],"ah":[8,3],"bh":[15,3],"mm":18,"id":"LDR_DAT_3V|U1.41|U5.11"},{"net":"PSEL1","group":"Inner ring","a":["U1","37"],"b":["SW3","2"],"path":[[8,5],[9.6,5.5],[12,9]],"ah":[8,5],"bh":[12,9],"mm":15,"id":"PSEL1|U1.37|SW3.2"},{"net":"INT_3V","group":"Inner ring","a":["U1","33"],"b":["U5","3"],"path":[[8,7],[9.6,6.5],[12,2]],"ah":[8,7],"bh":[12,2],"mm":17,"id":"INT_3V|U1.33|U5.3"},{"net":"MRD_3V","group":"Inner ring","a":["U1","31"],"b":["U3","5"],"path":[[8,8],[9.6,8.5],[11.55,10.7],[18,14]],"ah":[8,8],"bh":[18,14],"mm":30,"id":"MRD_3V|U1.31|U3.5"},{"net":"DIN0","group":"Inner ring","a":["U1","20"],"b":["U2","2"],"path":[[3,8],[3.5,9.6],[8,13]],"ah":[3,8],"bh":[8,13],"mm":19,"id":"DIN0|U1.20|U2.2"},{"net":"DIN2","group":"Inner ring","a":["U1","22"],"b":["U2","4"],"path":[[4,8],[4.5,9.6],[6,13]],"ah":[4,8],"bh":[6,13],"mm":14,"id":"DIN2|U1.22|U2.4"},{"net":"DIN4","group":"Inner ring","a":["U1","24"],"b":["U2","6"],"path":[[5,8],[4.5,9.6],[4,13]],"ah":[5,8],"bh":[4,13],"mm":13,"id":"DIN4|U1.24|U2.6"},{"net":"DIN6","group":"Inner ring","a":["U1","26"],"b":["U2","8"],"path":[[6,8],[5.5,9.6],[2,13]],"ah":[6,8],"bh":[2,13],"mm":17,"id":"DIN6|U1.26|U2.8"},{"net":"N0_3V","group":"Inner ring","a":["U1","28"],"b":["U3","2"],"path":[[7,8],[7.5,9.6],[21,14]],"ah":[7,8],"bh":[21,14],"mm":40,"id":"N0_3V|U1.28|U3.2"},{"net":"+5V_MOD","group":"Outer ring","a":["U1","VB"],"b":["D2","K"],"path":[[2,0],[2,-0.6],[2,-2.0],[13,-2.0],[13,-3],[14,-3]],"ah":[2,0],"bh":[14,-3],"mm":38,"id":"+5V_MOD|U1.VB|D2.K"},{"net":"DOUT0","group":"Outer ring","a":["U1","2"],"b":["U4","2"],"path":[[0,1],[-0.6,1],[-0.6,-1.8],[21,-1.8],[21,1],[22,1]],"ah":[0,1],"bh":[22,1],"mm":73,"id":"DOUT0|U1.2|U4.2"},{"net":"DOUT2","group":"Outer ring","a":["U1","4"],"b":["U4","4"],"path":[[0,2],[-0.6,2],[-0.6,-2.2],[21,-2.2],[21,3],[22,3]],"ah":[0,2],"bh":[22,3],"mm":83,"id":"DOUT2|U1.4|U4.4"},{"net":"DOUT4","group":"Outer ring","a":["U1","6"],"b":["U4","6"],"path":[[0,3],[-0.6,3],[-0.6,-1.6],[21,-1.6],[21,5],[22,5]],"ah":[0,3],"bh":[22,5],"mm":87,"id":"DOUT4|U1.6|U4.6"},{"net":"DOUT6","group":"Outer ring","a":["U1","8"],"b":["U4","8"],"path":[[0,4],[-0.6,4],[-0.6,-2.0],[21,-2.0],[21,7],[22,7]],"ah":[0,4],"bh":[22,7],"mm":97,"id":"DOUT6|U1.8|U4.8"},{"net":"DOE","group":"Outer ring","a":["U1","10"],"b":["U5","1"],"path":[[0,5],[-0.6,5],[-0.6,-1.6],[11,-1.6],[11,0],[12,0]],"ah":[0,5],"bh":[12,0],"mm":54,"id":"DOE|U1.10|U5.1"},{"net":"Q_3V","group":"Outer ring","a":["U1","42"],"b":["U3","8"],"path":[[9,3],[9.6,3],[11.55,10.7],[15,14]],"ah":[9,3],"bh":[15,14],"mm":34,"id":"Q_3V|U1.42|U3.8"},{"net":"LDR_CLK_3V","group":"Outer ring","a":["U1","40"],"b":["U5","9"],"path":[[9,4],[9.6,4],[15,5]],"ah":[9,4],"bh":[15,5],"mm":15,"id":"LDR_CLK_3V|U1.40|U5.9"},{"net":"PSEL2","group":"Outer ring","a":["U1","38"],"b":["SW3","3"],"path":[[9,5],[9.6,5],[12,10]],"ah":[9,5],"bh":[12,10],"mm":16,"id":"PSEL2|U1.38|SW3.3"},{"net":"PSEL0","group":"Outer ring","a":["U1","36"],"b":["SW3","1"],"path":[[9,6],[9.6,6],[12,8]],"ah":[9,6],"bh":[12,8],"mm":9,"id":"PSEL0|U1.36|SW3.1"},{"net":"FLAG_3V","group":"Outer ring","a":["U1","34"],"b":["U5","5"],"path":[[9,7],[9.6,7],[12,4]],"ah":[9,7],"bh":[12,4],"mm":11,"id":"FLAG_3V|U1.34|U5.5"},{"net":"CLEAR_3V","group":"Outer ring","a":["U1","32"],"b":["U3","7"],"path":[[9,8],[9.6,8],[11.55,10.7],[16,14]],"ah":[9,8],"bh":[16,14],"mm":24,"id":"CLEAR_3V|U1.32|U3.7"},{"net":"DIN1","group":"Outer ring","a":["U1","21"],"b":["U2","3"],"path":[[3,9],[3,9.6],[7,13]],"ah":[3,9],"bh":[7,13],"mm":15,"id":"DIN1|U1.21|U2.3"},{"net":"DIN3","group":"Outer ring","a":["U1","23"],"b":["U2","5"],"path":[[4,9],[4,9.6],[5,13]],"ah":[4,9],"bh":[5,13],"mm":11,"id":"DIN3|U1.23|U2.5"},{"net":"DIN5","group":"Outer ring","a":["U1","25"],"b":["U2","7"],"path":[[5,9],[5,9.6],[3,13]],"ah":[5,9],"bh":[3,13],"mm":12,"id":"DIN5|U1.25|U2.7"},{"net":"DIN7","group":"Outer ring","a":["U1","27"],"b":["U2","9"],"path":[[6,9],[6,9.6],[1,13]],"ah":[6,9],"bh":[1,13],"mm":17,"id":"DIN7|U1.27|U2.9"},{"net":"N1_3V","group":"Outer ring","a":["U1","29"],"b":["U3","3"],"path":[[7,9],[7,9.6],[20,14]],"ah":[7,9],"bh":[20,14],"mm":36,"id":"N1_3V|U1.29|U3.3"},{"net":"N2_3V","group":"Outer ring","a":["U1","30"],"b":["U3","4"],"path":[[8,9],[8,9.6],[19,14]],"ah":[8,9],"bh":[19,14],"mm":32,"id":"N2_3V|U1.30|U3.4"},{"net":"GND","group":"Outer ring","a":["U1","G"],"b":["U2","1"],"path":[[9,9],[9,9.6],[9,13]],"ah":[9,9],"bh":[9,13],"mm":10,"id":"GND|U1.G|U2.1"},{"net":"D0","group":"Data bus","a":["U2","18"],"b":["J1","3"],"path":[[7,16],[7,20]],"ah":[7,16],"bh":[7,20],"mm":10,"id":"D0|U2.18|J1.3"},{"net":"D0","group":"Data bus","a":["U2","18"],"b":["R11","2"],"path":[[7,16],[25.45,9.7],[30,2]],"ah":[7,16],"bh":[30,2],"mm":72,"id":"D0|U2.18|R11.2"},{"net":"D1","group":"Data bus","a":["U2","17"],"b":["J1","4"],"path":[[6,16],[7,21]],"ah":[6,16],"bh":[7,21],"mm":13,"id":"D1|U2.17|J1.4"},{"net":"D1","group":"Data bus","a":["U2","17"],"b":["R12","2"],"path":[[6,16],[25.45,9.7],[30,3]],"ah":[6,16],"bh":[30,3],"mm":73,"id":"D1|U2.17|R12.2"},{"net":"D2","group":"Data bus","a":["J1","5"],"b":["R13","2"],"path":[[8,20],[25.45,9.7],[30,4]],"ah":[8,20],"bh":[30,4],"mm":70,"id":"D2|J1.5|R13.2"},{"net":"D2","group":"Data bus","a":["U2","16"],"b":["J1","5"],"path":[[5,16],[8,20]],"ah":[5,16],"bh":[8,20],"mm":13,"id":"D2|U2.16|J1.5"},{"net":"D3","group":"Data bus","a":["J1","6"],"b":["R14","2"],"path":[[8,21],[25.45,9.7],[30,5]],"ah":[8,21],"bh":[30,5],"mm":69,"id":"D3|J1.6|R14.2"},{"net":"D3","group":"Data bus","a":["U2","15"],"b":["J1","6"],"path":[[4,16],[8,21]],"ah":[4,16],"bh":[8,21],"mm":16,"id":"D3|U2.15|J1.6"},{"net":"D4","group":"Data bus","a":["J1","7"],"b":["R15","2"],"path":[[9,20],[25.45,9.7],[30,6]],"ah":[9,20],"bh":[30,6],"mm":64,"id":"D4|J1.7|R15.2"},{"net":"D4","group":"Data bus","a":["U2","14"],"b":["J1","7"],"path":[[3,16],[9,20]],"ah":[3,16],"bh":[9,20],"mm":18,"id":"D4|U2.14|J1.7"},{"net":"D5","group":"Data bus","a":["J1","8"],"b":["R16","2"],"path":[[9,21],[22.45,17.7],[25.55,13.3],[30,7]],"ah":[9,21],"bh":[30,7],"mm":68,"id":"D5|J1.8|R16.2"},{"net":"D5","group":"Data bus","a":["U2","13"],"b":["J1","8"],"path":[[2,16],[9,21]],"ah":[2,16],"bh":[9,21],"mm":22,"id":"D5|U2.13|J1.8"},{"net":"D6","group":"Data bus","a":["J1","9"],"b":["R17","2"],"path":[[10,20],[22.45,17.7],[25.55,13.3],[30,8]],"ah":[10,20],"bh":[30,8],"mm":63,"id":"D6|J1.9|R17.2"},{"net":"D6","group":"Data bus","a":["U2","12"],"b":["J1","9"],"path":[[1,16],[10,20]],"ah":[1,16],"bh":[10,20],"mm":25,"id":"D6|U2.12|J1.9"},{"net":"D7","group":"Data bus","a":["J1","10"],"b":["R18","2"],"path":[[10,21],[22.45,17.7],[25.55,13.3],[30,9]],"ah":[10,21],"bh":[30,9],"mm":62,"id":"D7|J1.10|R18.2"},{"net":"D7","group":"Data bus","a":["U2","11"],"b":["J1","10"],"path":[[0,16],[10,21]],"ah":[0,16],"bh":[10,21],"mm":28,"id":"D7|U2.11|J1.10"},{"net":"DB0","group":"Data bus","a":["U4","18"],"b":["R11","1"],"path":[[25,2],[27,2]],"ah":[25,2],"bh":[27,2],"mm":5,"id":"DB0|U4.18|R11.1"},{"net":"DB1","group":"Data bus","a":["U4","17"],"b":["R12","1"],"path":[[25,3],[27,3]],"ah":[25,3],"bh":[27,3],"mm":5,"id":"DB1|U4.17|R12.1"},{"net":"DB2","group":"Data bus","a":["U4","16"],"b":["R13","1"],"path":[[25,4],[27,4]],"ah":[25,4],"bh":[27,4],"mm":5,"id":"DB2|U4.16|R13.1"},{"net":"DB3","group":"Data bus","a":["U4","15"],"b":["R14","1"],"path":[[25,5],[27,5]],"ah":[25,5],"bh":[27,5],"mm":5,"id":"DB3|U4.15|R14.1"},{"net":"DB4","group":"Data bus","a":["U4","14"],"b":["R15","1"],"path":[[25,6],[27,6]],"ah":[25,6],"bh":[27,6],"mm":5,"id":"DB4|U4.14|R15.1"},{"net":"DB5","group":"Data bus","a":["U4","13"],"b":["R16","1"],"path":[[25,7],[27,7]],"ah":[25,7],"bh":[27,7],"mm":5,"id":"DB5|U4.13|R16.1"},{"net":"DB6","group":"Data bus","a":["U4","12"],"b":["R17","1"],"path":[[25,8],[27,8]],"ah":[25,8],"bh":[27,8],"mm":5,"id":"DB6|U4.12|R17.1"},{"net":"DB7","group":"Data bus","a":["U4","11"],"b":["R18","1"],"path":[[25,9],[27,9]],"ah":[25,9],"bh":[27,9],"mm":5,"id":"DB7|U4.11|R18.1"},{"net":"/CLEAR","group":"Control in","a":["JP5","1"],"b":["J1","16"],"path":[[17,22],[13,21]],"ah":[17,22],"bh":[13,21],"mm":10,"id":"/CLEAR|JP5.1|J1.16"},{"net":"CLEAR_IN","group":"Control in","a":["JP5","2"],"b":["R22","2"],"path":[[18,22],[15,23]],"ah":[18,22],"bh":[15,23],"mm":8,"id":"CLEAR_IN|JP5.2|R22.2"},{"net":"CLEAR_IN","group":"Control in","a":["U3","13"],"b":["JP5","2"],"path":[[15,17],[18,22]],"ah":[15,17],"bh":[18,22],"mm":15,"id":"CLEAR_IN|U3.13|JP5.2"},{"net":"MRD","group":"Control in","a":["U3","15"],"b":["J1","14"],"path":[[17,17],[12,21]],"ah":[17,17],"bh":[12,21],"mm":16,"id":"MRD|U3.15|J1.14"},{"net":"N0","group":"Control in","a":["U3","18"],"b":["J1","11"],"path":[[20,17],[11,20]],"ah":[20,17],"bh":[11,20],"mm":24,"id":"N0|U3.18|J1.11"},{"net":"N0","group":"Control in","a":["U3","18"],"b":["U6","3"],"path":[[20,17],[30,14]],"ah":[20,17],"bh":[30,14],"mm":27,"id":"N0|U3.18|U6.3"},{"net":"N1","group":"Control in","a":["U3","17"],"b":["J1","12"],"path":[[19,17],[11,21]],"ah":[19,17],"bh":[11,21],"mm":23,"id":"N1|U3.17|J1.12"},{"net":"N1","group":"Control in","a":["U3","17"],"b":["U6","4"],"path":[[19,17],[29,14]],"ah":[19,17],"bh":[29,14],"mm":27,"id":"N1|U3.17|U6.4"},{"net":"N2","group":"Control in","a":["U3","16"],"b":["J1","13"],"path":[[18,17],[12,20]],"ah":[18,17],"bh":[12,20],"mm":17,"id":"N2|U3.16|J1.13"},{"net":"N2","group":"Control in","a":["U3","16"],"b":["U6","13"],"path":[[18,17],[31,17]],"ah":[18,17],"bh":[31,17],"mm":33,"id":"N2|U3.16|U6.13"},{"net":"N2","group":"Control in","a":["U6","13"],"b":["U6","2"],"path":[[31,17],[31,14]],"ah":[31,17],"bh":[31,14],"mm":8,"id":"N2|U6.13|U6.2"},{"net":"N2","group":"Control in","a":["U6","2"],"b":["U6","1"],"path":[[31,14],[32,14]],"ah":[31,14],"bh":[32,14],"mm":3,"id":"N2|U6.2|U6.1"},{"net":"Q","group":"Control in","a":["U3","12"],"b":["J7","3"],"path":[[14,17],[25.45,9.7],[33,4]],"ah":[14,17],"bh":[33,4],"mm":59,"id":"Q|U3.12|J7.3"},{"net":"TPB","group":"Control in","a":["U3","14"],"b":["J1","15"],"path":[[16,17],[13,20]],"ah":[16,17],"bh":[13,20],"mm":11,"id":"TPB|U3.14|J1.15"},{"net":"/FLAG","group":"Bus outputs","a":["J1","18"],"b":["JP4","2"],"path":[[14,21],[18,26]],"ah":[14,21],"bh":[18,26],"mm":16,"id":"/FLAG|J1.18|JP4.2"},{"net":"/FLAG","group":"Bus outputs","a":["JP2","2"],"b":["J1","18"],"path":[[18,4],[14,21]],"ah":[18,4],"bh":[14,21],"mm":44,"id":"/FLAG|JP2.2|J1.18"},{"net":"/INT","group":"Bus outputs","a":["J1","17"],"b":["JP3","2"],"path":[[14,20],[18,24]],"ah":[14,20],"bh":[18,24],"mm":14,"id":"/INT|J1.17|JP3.2"},{"net":"/INT","group":"Bus outputs","a":["JP1","2"],"b":["J1","17"],"path":[[18,2],[14,20]],"ah":[18,2],"bh":[14,20],"mm":47,"id":"/INT|JP1.2|J1.17"},{"net":"FLAG_OD","group":"Bus outputs","a":["U5","6"],"b":["JP2","1"],"path":[[12,5],[17,4]],"ah":[12,5],"bh":[17,4],"mm":13,"id":"FLAG_OD|U5.6|JP2.1"},{"net":"INT_OD","group":"Bus outputs","a":["U5","4"],"b":["JP1","1"],"path":[[12,3],[17,2]],"ah":[12,3],"bh":[17,2],"mm":13,"id":"INT_OD|U5.4|JP1.1"},{"net":"OE5_N","group":"Bus outputs","a":["U4","19"],"b":["R19","2"],"path":[[25,1],[29,-1]],"ah":[25,1],"bh":[29,-1],"mm":11,"id":"OE5_N|U4.19|R19.2"},{"net":"OE5_N","group":"Bus outputs","a":["U4","19"],"b":["U5","2"],"path":[[25,1],[12,1]],"ah":[25,1],"bh":[12,1],"mm":33,"id":"OE5_N|U4.19|U5.2"},{"net":"PU_FLAG","group":"Bus outputs","a":["R21","2"],"b":["JP4","1"],"path":[[23,26],[17,26]],"ah":[23,26],"bh":[17,26],"mm":15,"id":"PU_FLAG|R21.2|JP4.1"},{"net":"PU_INT","group":"Bus outputs","a":["R20","2"],"b":["JP3","1"],"path":[[23,24],[17,24]],"ah":[23,24],"bh":[17,24],"mm":15,"id":"PU_INT|R20.2|JP3.1"},{"net":"/EF1","group":"Loader","a":["J7","2"],"b":["R24","2"],"path":[[33,3],[39,3]],"ah":[33,3],"bh":[39,3],"mm":15,"id":"/EF1|J7.2|R24.2"},{"net":"/EF1","group":"Loader","a":["JP8","2"],"b":["J7","2"],"path":[[18,8],[33,3]],"ah":[18,8],"bh":[33,3],"mm":40,"id":"/EF1|JP8.2|J7.2"},{"net":"/EF3","group":"Loader","a":["J7","1"],"b":["R23","2"],"path":[[33,2],[39,2]],"ah":[33,2],"bh":[39,2],"mm":15,"id":"/EF3|J7.1|R23.2"},{"net":"/EF3","group":"Loader","a":["JP7","2"],"b":["J7","1"],"path":[[18,6],[33,2]],"ah":[18,6],"bh":[33,2],"mm":39,"id":"/EF3|JP7.2|J7.1"},{"net":"LDR_CLK_OD","group":"Loader","a":["U5","8"],"b":["JP7","1"],"path":[[15,6],[17,6]],"ah":[15,6],"bh":[17,6],"mm":5,"id":"LDR_CLK_OD|U5.8|JP7.1"},{"net":"LDR_DAT_OD","group":"Loader","a":["U5","10"],"b":["JP8","1"],"path":[[15,4],[17,8]],"ah":[15,4],"bh":[17,8],"mm":11,"id":"LDR_DAT_OD|U5.10|JP8.1"},{"net":"N2_N","group":"X23 decode","a":["U6","12"],"b":["U6","5"],"path":[[30,17],[28,14]],"ah":[30,17],"bh":[28,14],"mm":9,"id":"N2_N|U6.12|U6.5"},{"net":"X23","group":"X23 decode","a":["JP6","2"],"b":["J5","1"],"path":[[36,21],[35,23]],"ah":[36,21],"bh":[35,23],"mm":6,"id":"X23|JP6.2|J5.1"},{"net":"X23_D","group":"X23 decode","a":["D3","K"],"b":["JP6","1"],"path":[[34,21],[35,21]],"ah":[34,21],"bh":[35,21],"mm":3,"id":"X23_D|D3.K|JP6.1"},{"net":"X23_DRV","group":"X23 decode","a":["U6","6"],"b":["D3","A"],"path":[[27,14],[30,21]],"ah":[27,14],"bh":[30,21],"mm":19,"id":"X23_DRV|U6.6|D3.A"},{"net":"GND","group":"Ground","a":["C1","2"],"b":["U2","10"],"path":[[-1,16],[0,13]],"ah":[-1,16],"bh":[0,13],"mm":8,"id":"GND|C1.2|U2.10"},{"net":"GND","group":"Ground","a":["C3","2"],"b":["C4","2"],"path":[[17,0],[25,-2]],"ah":[17,0],"bh":[25,-2],"mm":21,"id":"GND|C3.2|C4.2"},{"net":"GND","group":"Ground","a":["C5","2"],"b":["J7","4"],"path":[[28,12],[33,5]],"ah":[28,12],"bh":[33,5],"mm":22,"id":"GND|C5.2|J7.4"},{"net":"GND","group":"Ground","a":["C6","2"],"b":["C7","2"],"path":[[3,23],[3,25]],"ah":[3,23],"bh":[3,25],"mm":5,"id":"GND|C6.2|C7.2"},{"net":"GND","group":"Ground","a":["J1","1"],"b":["C6","2"],"path":[[6,20],[3,23]],"ah":[6,20],"bh":[3,23],"mm":11,"id":"GND|J1.1|C6.2"},{"net":"GND","group":"Ground","a":["J1","1"],"b":["C1","2"],"path":[[6,20],[-0.45,16.7],[-1,16]],"ah":[6,20],"bh":[-1,16],"mm":21,"id":"GND|J1.1|C1.2"},{"net":"GND","group":"Ground","a":["J1","19"],"b":["U3","19"],"path":[[15,20],[21,17]],"ah":[15,20],"bh":[21,17],"mm":17,"id":"GND|J1.19|U3.19"},{"net":"GND","group":"Ground","a":["SW3","4"],"b":["SW3","5"],"path":[[15,10],[15,9]],"ah":[15,10],"bh":[15,9],"mm":3,"id":"GND|SW3.4|SW3.5"},{"net":"GND","group":"Ground","a":["SW3","5"],"b":["SW3","6"],"path":[[15,9],[15,8]],"ah":[15,9],"bh":[15,8],"mm":3,"id":"GND|SW3.5|SW3.6"},{"net":"GND","group":"Ground","a":["SW3","6"],"b":["U5","7"],"path":[[15,8],[12,6]],"ah":[15,8],"bh":[12,6],"mm":9,"id":"GND|SW3.6|U5.7"},{"net":"GND","group":"Ground","a":["U2","1"],"b":["U2","19"],"path":[[9,13],[8,16]],"ah":[9,13],"bh":[8,16],"mm":8,"id":"GND|U2.1|U2.19"},{"net":"GND","group":"Ground","a":["U2","1"],"b":["U3","10"],"path":[[9,13],[13,14]],"ah":[9,13],"bh":[13,14],"mm":10,"id":"GND|U2.1|U3.10"},{"net":"GND","group":"Ground","a":["U2","19"],"b":["J1","1"],"path":[[8,16],[6,20]],"ah":[8,16],"bh":[6,20],"mm":11,"id":"GND|U2.19|J1.1"},{"net":"GND","group":"Ground","a":["U3","1"],"b":["U6","7"],"path":[[22,14],[26,14]],"ah":[22,14],"bh":[26,14],"mm":10,"id":"GND|U3.1|U6.7"},{"net":"GND","group":"Ground","a":["U3","1"],"b":["U4","10"],"path":[[22,14],[22,9]],"ah":[22,14],"bh":[22,9],"mm":13,"id":"GND|U3.1|U4.10"},{"net":"GND","group":"Ground","a":["U3","10"],"b":["U3","11"],"path":[[13,14],[13,17]],"ah":[13,14],"bh":[13,17],"mm":8,"id":"GND|U3.10|U3.11"},{"net":"GND","group":"Ground","a":["U3","10"],"b":["SW3","4"],"path":[[13,14],[15,10]],"ah":[13,14],"bh":[15,10],"mm":11,"id":"GND|U3.10|SW3.4"},{"net":"GND","group":"Ground","a":["U3","11"],"b":["C2","2"],"path":[[13,17],[12,18]],"ah":[13,17],"bh":[12,18],"mm":4,"id":"GND|U3.11|C2.2"},{"net":"GND","group":"Ground","a":["U3","11"],"b":["J1","19"],"path":[[13,17],[15,20]],"ah":[13,17],"bh":[15,20],"mm":9,"id":"GND|U3.11|J1.19"},{"net":"GND","group":"Ground","a":["U3","19"],"b":["U3","1"],"path":[[21,17],[22,14]],"ah":[21,17],"bh":[22,14],"mm":8,"id":"GND|U3.19|U3.1"},{"net":"GND","group":"Ground","a":["U5","13"],"b":["C3","2"],"path":[[15,1],[17,0]],"ah":[15,1],"bh":[17,0],"mm":6,"id":"GND|U5.13|C3.2"},{"net":"GND","group":"Ground","a":["U5","7"],"b":["U5","13"],"path":[[12,6],[15,1]],"ah":[12,6],"bh":[15,1],"mm":15,"id":"GND|U5.7|U5.13"},{"net":"GND","group":"Ground","a":["U6","10"],"b":["U6","11"],"path":[[28,17],[29,17]],"ah":[28,17],"bh":[29,17],"mm":3,"id":"GND|U6.10|U6.11"},{"net":"GND","group":"Ground","a":["U6","7"],"b":["C5","2"],"path":[[26,14],[28,12]],"ah":[26,14],"bh":[28,12],"mm":7,"id":"GND|U6.7|C5.2"},{"net":"GND","group":"Ground","a":["U6","7"],"b":["U6","9"],"path":[[26,14],[27,17]],"ah":[26,14],"bh":[27,17],"mm":8,"id":"GND|U6.7|U6.9"},{"net":"GND","group":"Ground","a":["U6","9"],"b":["U6","10"],"path":[[27,17],[28,17]],"ah":[27,17],"bh":[28,17],"mm":3,"id":"GND|U6.9|U6.10"},{"net":"+3V3","group":"+3.3 V","a":["C2","1"],"b":["R22","1"],"path":[[11,18],[12,23]],"ah":[11,18],"bh":[12,23],"mm":13,"id":"+3V3|C2.1|R22.1"},{"net":"+3V3","group":"+3.3 V","a":["C2","1"],"b":["U3","20"],"path":[[11,18],[22,17]],"ah":[11,18],"bh":[22,17],"mm":28,"id":"+3V3|C2.1|U3.20"},{"net":"+3V3","group":"+3.3 V","a":["U2","20"],"b":["C2","1"],"path":[[9,16],[11,18]],"ah":[9,16],"bh":[11,18],"mm":7,"id":"+3V3|U2.20|C2.1"},{"net":"+3V3","group":"+3.3 V","a":["U2","20"],"b":["C1","1"],"path":[[9,16],[-2,16]],"ah":[9,16],"bh":[-2,16],"mm":28,"id":"+3V3|U2.20|C1.1"},{"net":"+3V3","group":"+3.3 V","a":["U5","14"],"b":["C3","1"],"path":[[15,0],[16,0]],"ah":[15,0],"bh":[16,0],"mm":3,"id":"+3V3|U5.14|C3.1"},{"net":"+3V3","group":"+3.3 V","a":["U5","14"],"b":["U2","20"],"path":[[15,0],[11.55,7.3],[9,16]],"ah":[15,0],"bh":[9,16],"mm":44,"id":"+3V3|U5.14|U2.20"},{"net":"+5V_BUS","group":"+5 V","a":["C4","1"],"b":["U4","20"],"path":[[24,-2],[25,0]],"ah":[24,-2],"bh":[25,0],"mm":6,"id":"+5V_BUS|C4.1|U4.20"},{"net":"+5V_BUS","group":"+5 V","a":["C5","1"],"b":["U6","14"],"path":[[27,12],[32,17]],"ah":[27,12],"bh":[32,17],"mm":18,"id":"+5V_BUS|C5.1|U6.14"},{"net":"+5V_BUS","group":"+5 V","a":["C5","1"],"b":["R20","1"],"path":[[27,12],[25.55,13.3],[20,24]],"ah":[27,12],"bh":[20,24],"mm":36,"id":"+5V_BUS|C5.1|R20.1"},{"net":"+5V_BUS","group":"+5 V","a":["C6","1"],"b":["C7","1"],"path":[[2,23],[2,25]],"ah":[2,23],"bh":[2,25],"mm":5,"id":"+5V_BUS|C6.1|C7.1"},{"net":"+5V_BUS","group":"+5 V","a":["D2","A"],"b":["U4","1"],"path":[[18,-3],[22,0]],"ah":[18,-3],"bh":[22,0],"mm":13,"id":"+5V_BUS|D2.A|U4.1"},{"net":"+5V_BUS","group":"+5 V","a":["J1","2"],"b":["C6","1"],"path":[[6,21],[2,23]],"ah":[6,21],"bh":[2,23],"mm":11,"id":"+5V_BUS|J1.2|C6.1"},{"net":"+5V_BUS","group":"+5 V","a":["R19","1"],"b":["R23","1"],"path":[[26,-1],[36,2]],"ah":[26,-1],"bh":[36,2],"mm":27,"id":"+5V_BUS|R19.1|R23.1"},{"net":"+5V_BUS","group":"+5 V","a":["R20","1"],"b":["R21","1"],"path":[[20,24],[20,26]],"ah":[20,24],"bh":[20,26],"mm":5,"id":"+5V_BUS|R20.1|R21.1"},{"net":"+5V_BUS","group":"+5 V","a":["R20","1"],"b":["J1","2"],"path":[[20,24],[6,21]],"ah":[20,24],"bh":[6,21],"mm":36,"id":"+5V_BUS|R20.1|J1.2"},{"net":"+5V_BUS","group":"+5 V","a":["R23","1"],"b":["R24","1"],"path":[[36,2],[36,3]],"ah":[36,2],"bh":[36,3],"mm":3,"id":"+5V_BUS|R23.1|R24.1"},{"net":"+5V_BUS","group":"+5 V","a":["U4","1"],"b":["C4","1"],"path":[[22,0],[24,-2]],"ah":[22,0],"bh":[24,-2],"mm":7,"id":"+5V_BUS|U4.1|C4.1"},{"net":"+5V_BUS","group":"+5 V","a":["U4","20"],"b":["R19","1"],"path":[[25,0],[26,-1]],"ah":[25,0],"bh":[26,-1],"mm":4,"id":"+5V_BUS|U4.20|R19.1"},{"net":"+5V_BUS","group":"+5 V","a":["U4","20"],"b":["C5","1"],"path":[[25,0],[27,12]],"ah":[25,0],"bh":[27,12],"mm":31,"id":"+5V_BUS|U4.20|C5.1"}],"stats":{"wires":137,"mm":3360,"module":34,"inner":15,"top":10,"longest":113},"lanes":{"Inner ring":"in","Outer ring":"out","Data bus":"d","Control in":"c","Bus outputs":"o","Loader":"l","X23 decode":"x","Ground":"g","+3.3 V":"v3","+5 V":"v5"},"coreNames":{"G":"GND","VB":"VBUS (5 V)","3V":"3V3 out","3E":"3V3_EN","RU":"RUN","U+":"USB D+","U-":"USB D-","BS":"BOOTSEL","AV":"ADC_VREF","SC":"SWCLK","SD":"SWDIO"}}</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const W = D.wires, PARTS = {}, NOTE = {
+  'Inner ring': 'Module pads on the inner ring. Each wire leaves between two outer-ring pads; do these while the outer pads are bare.',
+  'Outer ring': 'The rest of the module pads: straight out from the edge.',
+  'Data bus': 'D0-D7 and U4\'s outputs through the 220 Ω resistors to J1.',
+  'Control in': 'N0-N2, MRD, TPB, /CLEAR and Q from J1 to U3.',
+  'Bus outputs': 'U4 enable, /INT and /FLAG through their jumpers and pull-ups.',
+  'Loader': 'The loader\'s clock and data to J7, with their pull-ups.',
+  'X23 decode': 'U6 and the X23 diode (Elf II slot use only).',
+  'Ground': 'Every ground pin, nearest first. A bare rail works too.',
+  '+3.3 V': 'The module\'s 3V3 to the 3.3 V chips and R22.',
+  '+5 V': 'J1\'s 5 V to U4, U6, the pull-ups, and D2 to the module.'};
+for (const p of D.parts) PARTS[p.ref] = p;
+const GROUPS = [...new Set(W.map(w => w.group))];
+const U = 28, PITCH = 2.54;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const lc = w => 'var(--' + D.lanes[w.group] + ')';
+const KEY = 'vdp-bus-ticks';
+let ticks = {}, cur = 0, view = 'top', show = 'all', ref = null, writing = false, again = false, timer = 0;
+try { ticks = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+const say = t => { document.getElementById('status').textContent = t; };
+
+// ---- names ----
+const coreLabel = l => /^\d+$/.test(l) ? 'GPIO ' + l : (D.coreNames[l] || l);
+function endName(e, long) {
+  const [r, n] = e;
+  if (r === 'U1') return long ? `module pad <b>${esc(n)}</b> (${esc(coreLabel(n))})` : 'GP' + n.replace('3V', '3V3').replace(/^G$/, 'G');
+  const p = PARTS[r], pin = p.pins.find(q => q.n === n);
+  if (!long) return p.kind === 'dip' || p.kind === 'hdr' ? `${r}.${n}` : `${r}`;
+  const lab = pin.l && pin.l !== n ? ` (${esc(pin.l)})` : '';
+  const what = {res: 'end', cap: 'lead', jp: 'pin', dio: n === 'K' ? 'cathode (band)' : 'anode'}[p.kind];
+  return p.kind === 'dip' || p.kind === 'hdr' ? `<b>${esc(r)}</b> pin <b>${esc(n)}</b>${lab}` : `<b>${esc(r)}</b> ${what}${p.kind === 'dio' ? '' : ' ' + esc(n)}`;
+}
+const shortName = w => (w.a[0] === 'U1' ? (/^\d+$/.test(w.a[1]) ? 'GP' + w.a[1] : 'module ' + w.a[1]) : endName(w.a)) + ' → ' + endName(w.b);
+
+const at = (xy) => `column ${xy[0] >= 0 ? xy[0] + 1 : xy[0]}, row ${xy[1] >= 0 ? xy[1] + 1 : xy[1]}`;
+
+// ---- drawing ----
+function draw() {
+  const xs = [], ys = [];
+  for (const w of W) for (const p of w.path) { xs.push(p[0]); ys.push(p[1]); }
+  for (const p of D.parts) for (const q of p.pins) { xs.push(q.at[0]); ys.push(q.at[1]); }
+  xs.push(-6.5); ys.push(-4.5);
+  const x0 = Math.min(...xs) - 1.2, x1 = Math.max(...xs) + 1.5, y0 = Math.min(...ys) - 1.2, y1 = Math.max(...ys) + 1.5;
+  const flip = view === 'bottom';
+  const X = x => flip ? (x1 - x) * U : (x - x0) * U, Y = y => (y - y0) * U;
+  const svg = document.getElementById('pic');
+  svg.setAttribute('viewBox', `0 0 ${(x1 - x0) * U} ${(y1 - y0) * U}`);
+  let s = '';
+  s += `<rect width="100%" height="100%" fill="var(--perf)"/>`;
+  for (let gx = Math.ceil(x0); gx <= x1; gx++) for (let gy = Math.ceil(y0); gy <= y1; gy++)
+    s += `<circle cx="${X(gx)}" cy="${Y(gy)}" r="3.2" fill="var(--hole)" opacity=".5"/>`;
+  const rect = (ax, ay, bx, by, attrs) => { const l = Math.min(X(ax), X(bx)), r = Math.max(X(ax), X(bx)); return `<rect x="${l}" y="${Y(ay)}" width="${r - l}" height="${Y(by) - Y(ay)}" ${attrs}/>`; };
+  const text = (x, y, t, attrs) => `<text x="${X(x)}" y="${Y(y)}" ${attrs}>${esc(t)}</text>`;
+  // stage 1, greyed
+  s += rect(-6.4, -1, -3.4, 10, `rx="8" fill="#1d7a3a" opacity=".22"`) + text(-4.9, 11.3, 'HDMI (stage 1)', `font-size="15" text-anchor="middle" fill="var(--mute)"`);
+  s += rect(-3.2, 0.5, -1.1, 9.5, `rx="6" fill="#c8a060" opacity=".22"`) + text(-2.2, 4.5, 'R1-R8', `font-size="13" text-anchor="middle" fill="var(--mute)"`);
+  s += rect(1.3, -4.4, 7.7, -2.6, `rx="6" fill="#c22a2a" opacity=".22"`) + text(4.5, -3.2, 'USB-C (stage 1)', `font-size="14" text-anchor="middle" fill="var(--mute)"`);
+  s += rect(-0.6, -0.6, 9.6, 9.6, `rx="10" fill="#1c3f8f" opacity=".16"`);
+  // parts
+  for (const p of D.parts) {
+    const px = p.pins.map(q => q.at[0]), py = p.pins.map(q => q.at[1]);
+    const a = [Math.min(...px), Math.min(...py)], b = [Math.max(...px), Math.max(...py)];
+    if (p.kind === 'dip') {
+      s += rect(a[0] + .45, a[1] - .4, b[0] - .45, b[1] + .4, `rx="4" fill="#26292d" opacity="${flip ? .35 : .9}"`);
+      if (p.orient === 'down') s += `<circle cx="${X((a[0] + b[0]) / 2)}" cy="${Y(a[1] - .4)}" r="7" fill="var(--perf)"/>`;
+      else s += `<circle cx="${X(b[0] + .45)}" cy="${Y((a[1] + b[1]) / 2)}" r="7" fill="var(--perf)"/>`;
+      const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2, vert = p.orient === 'down';
+      s += `<text x="${X(cx)}" y="${Y(cy)}" font-size="17" font-weight="700" fill="#e9eef2" text-anchor="middle" ${vert ? `transform="rotate(-90 ${X(cx)} ${Y(cy)})"` : ''} dy="6">${esc(p.ref)}</text>`;
+      if (p.chip) s += `<text x="${X(cx)}" y="${Y(cy)}" font-size="11" fill="#aab3bb" text-anchor="middle" ${vert ? `transform="rotate(-90 ${X(cx)} ${Y(cy)})"` : ''} dy="20">${esc(p.chip)}</text>`;
+    } else if (p.kind === 'hdr' && p.pins.length > 4) {
+      s += rect(a[0] - .6, a[1] - .75, b[0] + .6, b[1] + .75, `rx="3" fill="none" stroke="var(--ink)" stroke-width="2.5" opacity=".7"`);
+      s += text(a[0] - .9, (a[1] + b[1]) / 2 + .2, p.ref, `font-size="17" font-weight="700" text-anchor="end" fill="var(--ink)"`);
+    } else {
+      const [A, B] = [p.pins[0].at, p.pins[p.pins.length - 1].at];
+      if (p.kind === 'res' || p.kind === 'dio') {
+        const vx = (A[0] + B[0]) / 2, vy = (A[1] + B[1]) / 2;
+        s += `<line x1="${X(A[0])}" y1="${Y(A[1])}" x2="${X(B[0])}" y2="${Y(B[1])}" stroke="#9aa0a6" stroke-width="2"/>`;
+        s += rect(vx - (p.kind === 'dio' ? 1.3 : .9), vy - .28, vx + (p.kind === 'dio' ? 1.3 : .9), vy + .28, `rx="4" fill="${p.kind === 'dio' ? '#2a2a2a' : '#e6d3b0'}" stroke="#8d7b5a"`);
+        if (p.kind === 'dio') { const k = p.pins.find(q => q.n === 'K').at, bx = vx + (k[0] < vx ? -1 : 1) * 1.0; s += rect(bx - .12, vy - .28, bx + .12, vy + .28, `fill="#dcdcdc"`); }
+      } else if (p.kind === 'cap') {
+        s += `<circle cx="${X((A[0] + B[0]) / 2)}" cy="${Y(A[1])}" r="${U * (p.ref === 'C7' ? .75 : .55)}" fill="${p.ref === 'C7' ? '#26408f' : '#d8a23a'}" opacity=".85"/>`;
+      } else if (p.kind === 'jp' || p.kind === 'hdr') {
+        s += rect(a[0] - .4, a[1] - .4, b[0] + .4, b[1] + .4, `rx="3" fill="#2a2a2a" opacity=".75"`);
+      }
+      if (p.kind === 'res') s += text((a[0] + b[0]) / 2, a[1] + .16, p.ref, `font-size="11" font-weight="700" text-anchor="middle" fill="#3a2c12"`);
+      else s += text((a[0] + b[0]) / 2, a[1] - .55, p.ref, `font-size="13" font-weight="600" text-anchor="middle" fill="var(--ink)"`);
+    }
+  }
+  // wires
+  const it = W[cur];
+  const pts = w => w.path.map(p => `${X(p[0])},${Y(p[1])}`).join(' ');
+  W.forEach((w, i) => {
+    if (i === cur) return;
+    if (show === 'group' && w.group !== it.group) return;
+    if (show === 'left' && ticks[w.id]) return;
+    const done = ticks[w.id];
+    s += `<polyline points="${pts(w)}" fill="none" stroke="${lc(w)}" stroke-width="${done ? 3 : 2}" stroke-opacity="${done ? .85 : .4}" ${done ? '' : 'stroke-dasharray="5 5"'} stroke-linejoin="round" data-k="${i}" style="cursor:pointer"/>`;
+  });
+  // pads and pins
+  const used = {};
+  W.forEach((w, i) => { for (const [e, h] of [[w.a, w.ah], [w.b, w.bh]]) { const k = e[0] === 'U1' ? 'U1@' + h : e.join('.'); if (used[k] === undefined || i === cur) used[k] = i; } });
+  for (const c of D.core) {
+    const k = 'U1@' + c.at, i = used[k], done = i !== undefined && ticks[W[i].id];
+    s += `<circle cx="${X(c.at[0])}" cy="${Y(c.at[1])}" r="12" fill="${done ? lc(W[i]) : i !== undefined ? '#d9b979' : '#b8a888'}" stroke="${c.inner ? 'var(--in)' : 'none'}" stroke-width="${c.inner ? 2.5 : 0}" ${i !== undefined ? `data-k="${i}" style="cursor:pointer"` : ''}/>`;
+    s += `<text x="${X(c.at[0])}" y="${Y(c.at[1]) + 4}" font-size="${c.l.length > 2 ? 9 : 11}" font-weight="600" fill="${done ? '#fff' : '#20180c'}" text-anchor="middle" pointer-events="none">${esc(c.l)}</text>`;
+  }
+  for (const p of D.parts) for (const q of p.pins) {
+    const i = used[p.ref + '.' + q.n], done = i !== undefined && ticks[W[i].id];
+    s += `<circle cx="${X(q.at[0])}" cy="${Y(q.at[1])}" r="6.5" fill="${done ? lc(W[i]) : '#c9a75f'}" stroke="#5b4a2a" stroke-width="1" ${i !== undefined ? `data-k="${i}" style="cursor:pointer"` : ''}/>`;
+  }
+  s += `<polyline points="${pts(it)}" fill="none" stroke="var(--soft)" stroke-width="11" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
+  s += `<polyline points="${pts(it)}" fill="none" stroke="${lc(it)}" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
+  for (const h of [it.ah, it.bh]) { s += `<circle class="pulse" cx="${X(h[0])}" cy="${Y(h[1])}" r="18" fill="none" stroke="${lc(it)}" stroke-width="4.5" pointer-events="none"/>`; }
+  s += `<text x="14" y="${.9 * U}" font-size="17" font-weight="700" fill="var(--mute)">${flip ? 'Seen from below, the wiring side (mirrored)' : 'Seen from above'}</text>`;
+  svg.innerHTML = s;
+}
+
+// ---- card and list ----
+function card() {
+  const w = W[cur], done = !!ticks[w.id];
+  const rows = [['From', endName(w.a, true) + ` · ${at(w.ah)}`], ['To', endName(w.b, true) + ` · ${at(w.bh)}`],
+    ['Signal', esc(w.net)], ['Length', `about ${w.mm} mm along the drawn path; cut ${Math.ceil((w.mm + 15) / 5) * 5} mm`]];
+  let note = NOTE[w.group] || '';
+  if (w.a[0] === 'U1') {
+    const c = {at: w.ah};
+    const left = c.at[0] <= 1 && c.at[1] >= 1 && c.at[1] <= 7;
+    if (left) note += ' This pad is on the HDMI side: the wire goes up the gap left of the module and over the top, under the USB breakout, with the other left-side wires.';
+  }
+  document.getElementById('card').innerHTML = `
+    <h2><span>${shortName(w)}</span><span class="chip" style="background:${lc(w)}">${esc(w.group)}</span></h2>
+    <div class="where">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')}</div>
+    <p class="note">${note}</p>
+    <div class="btns"><button id="prev" ${cur ? '' : 'disabled'}>Previous</button>
+      <button id="tick" class="go">${done ? 'Undo tick' : cur < W.length - 1 ? 'Wired, next' : 'Wired'}</button>
+      <button id="next" ${cur < W.length - 1 ? '' : 'disabled'}>Next</button></div>
+    <p class="note" style="margin:10px 0 0">Wire ${cur + 1} of ${W.length}${done ? ' · done' : ''} · <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> tick</p>`;
+}
+function list() {
+  let html = '', g = '';
+  W.forEach((w, i) => {
+    if (w.group !== g) {
+      g = w.group;
+      const ws = W.filter(x => x.group === g), n = ws.filter(x => ticks[x.id]).length;
+      html += `<h3><span style="color:${lc(w)}">${esc(g)}</span><small>${n} / ${ws.length}</small></h3><p class="sub">${esc(NOTE[g] || '')}</p>`;
+    }
+    const done = !!ticks[w.id];
+    html += `<div class="row${i === cur ? ' sel' : ''}${done ? ' done' : ''}">
+      <input type="checkbox" data-i="${i}" ${done ? 'checked' : ''} aria-label="Done: ${esc(shortName(w))}">
+      <button data-i="${i}"><span class="t">${shortName(w)}</span><span class="mm">${w.mm} mm</span></button></div>`;
+  });
+  document.getElementById('list').innerHTML = html;
+}
+function stats() {
+  const st = D.stats;
+  document.getElementById('nums').innerHTML = [
+    [st.wires, 'wires'], [(st.mm / 1000).toFixed(1) + ' m', 'of wire'], [st.module, 'at the module pads'],
+    [st.inner, 'on the inner ring'], [st.top, 'over the top'], [st.longest + ' mm', 'longest']]
+    .map(([b, t]) => `<div><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
+  document.getElementById('verdict').innerHTML = [
+    `<b>${st.wires} wires, about ${(st.mm / 1000).toFixed(1)} m in all.</b> Stage 1 was 17 wires. Most of these are chip to chip and easy; the hard part is the ${st.module} at the module.`,
+    `<b>${st.inner} go to the inner ring.</b> Each passes between two outer-ring pads (a 0.5 mm gap on perfboard): wire them first, with 30 AWG insulated wire.`,
+    `<b>${st.top} start on the HDMI side</b> (GPIO 2-11: data out, DOE, TPB), where the video resistors are. They squeeze up the gap left of the module and run over the top as one bundle. This is the step to try first: if it goes, the rest will.`,
+    `Stripboard doesn't help at the module (every hole in a row is joined, so each strip under the 10 × 10 ring needs cutting between every pad), but it suits the chip area: a '245 across the strips gives each pin its own strip, and the power rails are free.`,
+    `The PCB (paused) removes all of this: it routes every one of these wires, inner ring included, on two layers.`]
+    .map(t => `<li>${t}</li>`).join('');
+}
+function render() {
+  draw(); card(); list();
+  const n = W.filter(w => ticks[w.id]).length;
+  document.getElementById('n').textContent = n;
+  document.getElementById('tot').textContent = W.length;
+  document.getElementById('bar').style.width = (100 * n / W.length) + '%';
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+  for (const b of document.querySelectorAll('[data-show]')) b.setAttribute('aria-pressed', String(b.dataset.show === show));
+}
+
+// ---- saving: this browser, and the artifact's db where there is one ----
+function local() { try { localStorage.setItem(KEY, JSON.stringify(ticks)); } catch (e) {} }
+async function flush() {
+  if (!ref) return;
+  if (writing) { again = true; return; }
+  writing = true;
+  try { await ref.set({ticks}); say('Saved'); }
+  catch (e) { say(e && e.code === 'invalid_argument' ? 'Read-only here: kept in this browser' : 'Not saved to the cloud yet; kept in this browser'); }
+  writing = false;
+  if (again) { again = false; flush(); }
+}
+function changed() {
+  local(); render();
+  if (ref) { say('Saving…'); clearTimeout(timer); timer = setTimeout(flush, 500); }
+  else say('Saved in this browser');
+}
+function toggle(i, on) {
+  const id = W[i].id;
+  if (on === undefined ? !ticks[id] : on) ticks[id] = Date.now(); else delete ticks[id];
+  changed();
+}
+const go = i => { cur = Math.max(0, Math.min(W.length - 1, i)); render(); };
+document.getElementById('list').addEventListener('click', ev => { const b = ev.target.closest('button[data-i]'); if (b) go(+b.dataset.i); });
+document.getElementById('list').addEventListener('change', ev => { const i = +ev.target.dataset.i; cur = i; toggle(i, ev.target.checked); });
+document.getElementById('card').addEventListener('click', ev => {
+  const id = ev.target.id;
+  if (id === 'prev') go(cur - 1);
+  else if (id === 'next') go(cur + 1);
+  else if (id === 'tick') { const was = ticks[W[cur].id]; toggle(cur); if (!was && cur < W.length - 1) go(cur + 1); }
+});
+document.getElementById('pic').addEventListener('click', ev => { const k = ev.target.dataset && ev.target.dataset.k; if (k) go(+k); });
+for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => { view = b.dataset.view; render(); });
+for (const b of document.querySelectorAll('[data-show]')) b.addEventListener('click', () => { show = b.dataset.show; render(); });
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest('input,textarea') && ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+  if (ev.key === 'ArrowDown' || ev.key === 'j') { ev.preventDefault(); go(cur + 1); }
+  else if (ev.key === 'ArrowUp' || ev.key === 'k') { ev.preventDefault(); go(cur - 1); }
+  else if (ev.key === ' ' && !ev.target.closest('button')) { ev.preventDefault(); toggle(cur); }
+});
+const conf = document.getElementById('confirm'), rb = document.getElementById('reset');
+rb.addEventListener('click', () => { conf.classList.add('on'); rb.hidden = true; });
+document.getElementById('no').addEventListener('click', () => { conf.classList.remove('on'); rb.hidden = false; });
+document.getElementById('yes').addEventListener('click', () => { ticks = {}; conf.classList.remove('on'); rb.hidden = false; changed(); });
+
+stats();
+cur = Math.max(0, W.findIndex(w => !ticks[w.id]));
+render();
+const C = window.claude;
+if (C && C.use) {
+  C.use('db').then(db => {
+    if (!db) return;
+    const r = db.doc('bus/ticks');
+    let first = true;
+    const slow = setTimeout(() => say('Cloud copy not reachable yet; kept in this browser'), 10000);
+    r.onSnapshot(snap => {
+      if (!snap.metadata.fromCache) clearTimeout(slow);
+      if (snap.metadata.hasPendingWrites) return;
+      const remote = (snap.exists ? snap.data() : {}).ticks || {};
+      if (first) {
+        first = false; ref = r;
+        const merged = Object.assign({}, remote, ticks), extra = Object.keys(merged).length !== Object.keys(remote).length;
+        ticks = merged; local(); render();
+        if (extra) flush(); else say('Saved');
+        return;
+      }
+      if (writing) return;
+      ticks = Object.assign({}, remote); local(); render(); say('Saved');
+    }, () => { clearTimeout(slow); say('Cloud copy unavailable; kept in this browser'); });
+  }).catch(() => {});
+}
+}
+</script>
+</body>
+</html>

@@ -332,6 +332,11 @@ R24 and SW4 from the board, re-place, and re-route.
 **Open:** a clean route (DRC with nothing unrouted); the HDMI and USB-C
 breakout pin patterns are the user's two (J-19P, 6-pin USB-C) and aren't
 sold by distributors.
+**2026-12-06:** to judge stage 2 on perfboard, `bringup/bus.html` lays it
+out next to the stage 1 build and routes every wire: 137 wires, about
+3.4 m, 34 at the module (15 on the inner ring), and the 10 left-side GPIO
+(2-11) can only leave over the top, past the video resistors. User to
+decide perfboard vs PCB from it.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

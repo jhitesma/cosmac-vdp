@@ -12,7 +12,11 @@ The design is built on perfboard first. A PCB with edge fingers comes later
 Parts: `BOM.md` and `bom-tht.csv` (upload it to DigiKey or Mouser).
 To build it, work from `checklist.html`: every placement, rail link and wire
 of the whole perfboard (stage 1 included), in build order, to tick off.
-It is generated from both netlists, so it always matches them.
+It is generated from both netlists, so it always matches them. For where
+the parts go and the route each wire takes, see `bus.html`
+([live](https://jhitesma.github.io/cosmac-vdp/bringup/bus.html)): a proposed
+layout to the right of and below the stage 1 build, all 137 wires drawn,
+inner-ring wires first.
 
 `buscard.svg` is generated from `buscard.py`, which also checks the design.
 `make test` fails if any net has fewer than two pins, if a module GPIO

@@ -7,7 +7,7 @@
 #   make fw      RP2350 firmware -> build/fw/cosmac_vdp.uf2 (needs the ARM
 #                toolchain and PICO_SDK_PATH; both are in the dev container)
 #   make docs    regenerate bringup/wiring.svg, buscard.svg, checklist.html,
-#                hdmi.html, bom-tht.csv, pcb/bom.csv and testpattern.png
+#                hdmi.html, bus.html, bom-tht.csv, pcb/bom.csv and testpattern.png
 #   make bringup-pcb   DRC, renders and Gerbers of the bring-up board
 #                (bringup/pcb/; KiCad in the dev container)
 #   make all     test + fw
@@ -67,6 +67,10 @@ test:
 	@cmp -s $(BUILD)/hdmi.html bringup/hdmi.html \
 	  && echo "ok   bringup/hdmi.html is up to date" \
 	  || { echo "FAIL bringup/hdmi.html is stale: run make docs"; exit 1; }
+	$(PY) bringup/busguide.py $(BUILD)/bus.html
+	@cmp -s $(BUILD)/bus.html bringup/bus.html \
+	  && echo "ok   bringup/bus.html is up to date" \
+	  || { echo "FAIL bringup/bus.html is stale: run make docs"; exit 1; }
 	$(PY) bringup/bom.py $(BUILD)/bom
 	@cmp -s $(BUILD)/bom/bom-tht.csv bringup/bom-tht.csv \
 	  && echo "ok   bringup/bom-tht.csv is up to date" \
@@ -127,6 +131,7 @@ docs: test
 	cp $(BUILD)/buscard.svg bringup/buscard.svg
 	cp $(BUILD)/checklist.html bringup/checklist.html
 	cp $(BUILD)/hdmi.html bringup/hdmi.html
+	cp $(BUILD)/bus.html bringup/bus.html
 	cp $(BUILD)/bom/bom-tht.csv bringup/
 	cp $(BUILD)/bom/pcb/bom.csv bringup/pcb/
 	$(PY) -c "from PIL import Image; Image.open('$(BUILD)/testpattern.ppm').save('bringup/testpattern.png')"

@@ -6,7 +6,7 @@ usage: mksite.py [out_dir]
 Copies web/index.html, the model's ES modules (model/*.js, not its tests) and the
 example programs: web/examples/*.asm (interactive demos) first, then
 conformance/*.asm (the suite), and the bring-up HDMI wiring guide
-(bringup/hdmi.html, served as bringup/hdmi.html). Writes examples/index.json for the page's menu,
+(bringup/hdmi.html and bus.html, served under bringup/). Writes examples/index.json for the page's menu,
 titled from each program's first comment line.
 """
 import json
@@ -24,6 +24,7 @@ if out.exists():
 shutil.copy(root / 'web' / 'index.html', out / 'index.html')
 (out / 'bringup').mkdir()
 shutil.copy(root / 'bringup' / 'hdmi.html', out / 'bringup' / 'hdmi.html')
+shutil.copy(root / 'bringup' / 'bus.html', out / 'bringup' / 'bus.html')
 for f in sorted((root / 'model').glob('*.js')):
     shutil.copy(f, out / 'model' / f.name)
 

@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VDP bus card wiring map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday workshop: a builder at the bench deciding whether perfboard is worth it, then wiring one wire at a time
+   IDEA the HDMI guide's sibling: the whole stage 2 board drawn hole for hole, every wire on the path it can take
+   PICTURE perfboard grid, stage 1 greyed, chips and passives in place, the chosen wire bold along its route, its holes ringed
+   COLOUR solder-mask green band, gold pads, wire colours by job (inner ring red, outer ring blue, data green, control violet, outputs orange)
+   TYPE Barlow Condensed headings + Barlow text
+   LAYOUT green band with title, the numbers and progress; drawing and step card left (sticky), wire list right; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1411);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b62,#9db0a5);--rule:light-dark(#dde5e0,#24342c);--pcb:light-dark(#1d5a3c,#163f2b);--pcbink:#f1f7f3;--soft:light-dark(#f2f6f3,#121d18);--done:light-dark(#21804e,#4fc184);--perf:light-dark(#f1e3c9,#2c2217);--hole:light-dark(#c9ac85,#6d5639);
+--in:light-dark(#cf2e2e,#ff6b6b);--out:light-dark(#2263d6,#6b9cff);--d:light-dark(#178a48,#4fc184);--c:light-dark(#7d45d0,#b48cff);--o:light-dark(#c8740c,#f0a040);--l:light-dark(#0f8a8a,#4fd1d1);--x:light-dark(#a0287a,#f07ac8);--g:light-dark(#3d4a43,#b7c4bc);--v3:light-dark(#b58900,#e8c547);--v5:light-dark(#d4400f,#ff8a5c)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:-.01em}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.top{background:var(--pcb);color:var(--pcbink)}
+.in{max-width:1320px;margin:auto}
+.top .in{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px 48px;align-items:end}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;margin:0 0 8px;font-weight:700;text-wrap:balance}
+.top p{margin:0;max-width:66ch;opacity:.9}
+.big{font-size:clamp(40px,6vw,64px);font-weight:700;line-height:1}
+.big small{font-size:.42em;font-weight:600;opacity:.8}
+.meter{height:10px;border-radius:5px;background:color-mix(in srgb,var(--pcbink) 22%,transparent);overflow:hidden;margin:10px 0 6px}
+.meter i{display:block;height:100%;background:#f3b47a;width:0;transition:width .3s}
+#status{font-size:14px;opacity:.85}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:18px}
+.nums div{background:color-mix(in srgb,var(--pcbink) 10%,transparent);border-radius:10px;padding:8px 12px}
+.nums b{display:block;font:700 28px "Barlow Condensed",sans-serif;line-height:1.1}
+.nums span{font-size:14px;opacity:.85}
+main .in{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:28px;align-items:start}
+.stage{position:sticky;top:12px}
+.fig{background:var(--soft);border-radius:14px;padding:8px}
+.fig svg{display:block;width:100%;height:auto;max-height:66vh}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:8px 2px 0;font-size:15px;color:var(--mute)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:38px;padding:0 12px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button.sm{min-height:38px;padding:0 12px}
+button:focus-visible,input:focus-visible{outline:3px solid #f3b47a;outline-offset:2px}
+button.go{background:var(--pcb);color:var(--pcbink);border-color:var(--pcb)}
+button[disabled]{opacity:.45;cursor:default}
+.card{margin-top:12px;border:1px solid var(--rule);border-radius:14px;padding:16px 18px}
+.card h2{font-size:clamp(22px,2.6vw,30px);line-height:1.05;margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.card .where{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:6px 0 12px}
+.card .note{color:var(--mute);margin:0 0 12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-block;font:600 14px Barlow,sans-serif;padding:2px 9px;border-radius:99px;color:#fff;white-space:nowrap}
+.list h3{font:700 20px "Barlow Condensed",sans-serif;margin:18px 0 2px;display:flex;justify-content:space-between;gap:8px}
+.list h3 small{font:500 14px Barlow,sans-serif;color:var(--mute)}
+.list h3:first-child{margin-top:0}
+.list .sub{margin:0 0 4px;font-size:14px;color:var(--mute)}
+.row{display:flex;align-items:center;gap:4px;border-radius:10px}
+.row.sel{background:var(--soft);box-shadow:inset 3px 0 0 var(--ink)}
+.row input{width:22px;height:22px;margin:9px;accent-color:var(--done);flex:none;cursor:pointer}
+.row button{flex:1;text-align:left;border:0;background:none;padding:4px 8px 4px 0;font-weight:500;display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:40px}
+.row.done button .t{color:var(--mute);text-decoration:line-through}
+.row .mm{font-size:13px;color:var(--mute);white-space:nowrap}
+.foot{border-top:1px solid var(--rule)}
+.foot .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 40px}
+.foot h2{font-size:24px;margin:0 0 6px}
+.foot ul{margin:0;padding-left:20px}
+.foot li{margin:4px 0}
+#confirm{display:none;gap:8px;align-items:center;flex-wrap:wrap}
+#confirm.on{display:flex}
+a{color:inherit;text-underline-offset:2px}
+kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4px;padding:0 5px}
+@keyframes ring{from{stroke-opacity:1}to{stroke-opacity:.2}}
+.pulse{animation:ring 1.1s ease-out infinite alternate}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+@media(max-width:980px){main .in,.top .in{grid-template-columns:minmax(0,1fr)}.stage{position:static}}
+@media(max-width:600px){.fig{overflow-x:auto}.fig svg{width:900px;max-width:none;max-height:none}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="in">
+  <div>
+    <h1>Stage 2 on perfboard: every wire of the bus card</h1>
+    <p>The bus card's parts placed next to your stage 1 build, hole for hole, and every wire drawn on the path it can really take on the wiring side. Wires to the module's inner ring come first, while the outer pads are still free to work between. Pick a wire to see both ends, then tick it off.</p>
+    <div class="nums" id="nums"></div>
+  </div>
+  <div>
+    <div class="big"><span id="n">0</span><small> / <span id="tot">0</span> wires done</small></div>
+    <div class="meter"><i id="bar"></i></div>
+    <div id="status">Saved in this browser</div>
+  </div>
+</div></header>
+
+<main class="band"><div class="in">
+  <div class="stage">
+    <div class="fig"><svg id="pic" role="img" aria-label="The perfboard with the stage 2 parts and the chosen wire drawn along its route"></svg></div>
+    <div class="bar">
+      <span>Seen from</span>
+      <span class="seg"><button class="sm" data-view="top" aria-pressed="true">Above (parts)</button><button class="sm" data-view="bottom" aria-pressed="false">Below (wiring side)</button></span>
+      <span class="seg"><button class="sm" data-show="all" aria-pressed="true">All wires</button><button class="sm" data-show="group" aria-pressed="false">This group</button><button class="sm" data-show="left" aria-pressed="false">Still to do</button></span>
+    </div>
+    <div class="card" id="card"></div>
+  </div>
+  <div class="list" id="list"></div>
+</div></main>
+
+<section class="band foot"><div class="in">
+  <div>
+    <h2>Is perfboard worth it?</h2>
+    <ul id="verdict"></ul>
+  </div>
+  <div>
+    <h2>Before you start</h2>
+    <ul>
+      <li>Use insulated wire for everything: 30 AWG wire-wrap (Kynar) wire is thin enough to pass between two module pads and can cross other wires. Bare resistor leads are what made stage 1 so hard.</li>
+      <li>Fit all the sockets, the resistors, capacitors, jumpers and J1 first, then wire. Coordinates are holes counted from the module's top-left pad (its G corner): column right, row down, as seen from above.</li>
+      <li>"Below" mirrors the drawing left to right, the way the board looks when you turn it over to solder.</li>
+      <li>Power: a bare tinned wire along a row makes a good ground or 5 V rail; the page wires each power pin to its nearest neighbour so you can tick them off either way.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>When it's done</h2>
+    <p style="margin:0 0 12px">Set the jumpers and follow the bring-up steps in <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/BUSCARD.md"><code>bringup/BUSCARD.md</code></a>. The parts list is <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/bom-tht.csv"><code>bom-tht.csv</code></a>.</p>
+    <button id="reset">Clear all ticks</button>
+    <span id="confirm"><span>Clear every tick?</span><button id="yes" class="go">Clear</button><button id="no">Keep</button></span>
+  </div>
+</div></section>
+<footer class="band" style="padding-top:0;color:var(--mute);font-size:15px"><div class="in">Stage 2 bring-up of <a href="https://github.com/jhitesma/cosmac-vdp">COSMAC VDP</a>, a DVI video card for CDP1802 systems. Generated from the bus card netlist by <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/busguide.py"><code>bringup/busguide.py</code></a>; the layout is a proposal, the netlist is checked. Ticks are kept in this browser.</div></footer>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const W = D.wires, PARTS = {}, NOTE = {
+  'Inner ring': 'Module pads on the inner ring. Each wire leaves between two outer-ring pads; do these while the outer pads are bare.',
+  'Outer ring': 'The rest of the module pads: straight out from the edge.',
+  'Data bus': 'D0-D7 and U4\'s outputs through the 220 Ω resistors to J1.',
+  'Control in': 'N0-N2, MRD, TPB, /CLEAR and Q from J1 to U3.',
+  'Bus outputs': 'U4 enable, /INT and /FLAG through their jumpers and pull-ups.',
+  'Loader': 'The loader\'s clock and data to J7, with their pull-ups.',
+  'X23 decode': 'U6 and the X23 diode (Elf II slot use only).',
+  'Ground': 'Every ground pin, nearest first. A bare rail works too.',
+  '+3.3 V': 'The module\'s 3V3 to the 3.3 V chips and R22.',
+  '+5 V': 'J1\'s 5 V to U4, U6, the pull-ups, and D2 to the module.'};
+for (const p of D.parts) PARTS[p.ref] = p;
+const GROUPS = [...new Set(W.map(w => w.group))];
+const U = 28, PITCH = 2.54;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const lc = w => 'var(--' + D.lanes[w.group] + ')';
+const KEY = 'vdp-bus-ticks';
+let ticks = {}, cur = 0, view = 'top', show = 'all', ref = null, writing = false, again = false, timer = 0;
+try { ticks = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+const say = t => { document.getElementById('status').textContent = t; };
+
+// ---- names ----
+const coreLabel = l => /^\d+$/.test(l) ? 'GPIO ' + l : (D.coreNames[l] || l);
+function endName(e, long) {
+  const [r, n] = e;
+  if (r === 'U1') return long ? `module pad <b>${esc(n)}</b> (${esc(coreLabel(n))})` : 'GP' + n.replace('3V', '3V3').replace(/^G$/, 'G');
+  const p = PARTS[r], pin = p.pins.find(q => q.n === n);
+  if (!long) return p.kind === 'dip' || p.kind === 'hdr' ? `${r}.${n}` : `${r}`;
+  const lab = pin.l && pin.l !== n ? ` (${esc(pin.l)})` : '';
+  const what = {res: 'end', cap: 'lead', jp: 'pin', dio: n === 'K' ? 'cathode (band)' : 'anode'}[p.kind];
+  return p.kind === 'dip' || p.kind === 'hdr' ? `<b>${esc(r)}</b> pin <b>${esc(n)}</b>${lab}` : `<b>${esc(r)}</b> ${what}${p.kind === 'dio' ? '' : ' ' + esc(n)}`;
+}
+const shortName = w => (w.a[0] === 'U1' ? (/^\d+$/.test(w.a[1]) ? 'GP' + w.a[1] : 'module ' + w.a[1]) : endName(w.a)) + ' → ' + endName(w.b);
+
+const at = (xy) => `column ${xy[0] >= 0 ? xy[0] + 1 : xy[0]}, row ${xy[1] >= 0 ? xy[1] + 1 : xy[1]}`;
+
+// ---- drawing ----
+function draw() {
+  const xs = [], ys = [];
+  for (const w of W) for (const p of w.path) { xs.push(p[0]); ys.push(p[1]); }
+  for (const p of D.parts) for (const q of p.pins) { xs.push(q.at[0]); ys.push(q.at[1]); }
+  xs.push(-6.5); ys.push(-4.5);
+  const x0 = Math.min(...xs) - 1.2, x1 = Math.max(...xs) + 1.5, y0 = Math.min(...ys) - 1.2, y1 = Math.max(...ys) + 1.5;
+  const flip = view === 'bottom';
+  const X = x => flip ? (x1 - x) * U : (x - x0) * U, Y = y => (y - y0) * U;
+  const svg = document.getElementById('pic');
+  svg.setAttribute('viewBox', `0 0 ${(x1 - x0) * U} ${(y1 - y0) * U}`);
+  let s = '';
+  s += `<rect width="100%" height="100%" fill="var(--perf)"/>`;
+  for (let gx = Math.ceil(x0); gx <= x1; gx++) for (let gy = Math.ceil(y0); gy <= y1; gy++)
+    s += `<circle cx="${X(gx)}" cy="${Y(gy)}" r="3.2" fill="var(--hole)" opacity=".5"/>`;
+  const rect = (ax, ay, bx, by, attrs) => { const l = Math.min(X(ax), X(bx)), r = Math.max(X(ax), X(bx)); return `<rect x="${l}" y="${Y(ay)}" width="${r - l}" height="${Y(by) - Y(ay)}" ${attrs}/>`; };
+  const text = (x, y, t, attrs) => `<text x="${X(x)}" y="${Y(y)}" ${attrs}>${esc(t)}</text>`;
+  // stage 1, greyed
+  s += rect(-6.4, -1, -3.4, 10, `rx="8" fill="#1d7a3a" opacity=".22"`) + text(-4.9, 11.3, 'HDMI (stage 1)', `font-size="15" text-anchor="middle" fill="var(--mute)"`);
+  s += rect(-3.2, 0.5, -1.1, 9.5, `rx="6" fill="#c8a060" opacity=".22"`) + text(-2.2, 4.5, 'R1-R8', `font-size="13" text-anchor="middle" fill="var(--mute)"`);
+  s += rect(1.3, -4.4, 7.7, -2.6, `rx="6" fill="#c22a2a" opacity=".22"`) + text(4.5, -3.2, 'USB-C (stage 1)', `font-size="14" text-anchor="middle" fill="var(--mute)"`);
+  s += rect(-0.6, -0.6, 9.6, 9.6, `rx="10" fill="#1c3f8f" opacity=".16"`);
+  // parts
+  for (const p of D.parts) {
+    const px = p.pins.map(q => q.at[0]), py = p.pins.map(q => q.at[1]);
+    const a = [Math.min(...px), Math.min(...py)], b = [Math.max(...px), Math.max(...py)];
+    if (p.kind === 'dip') {
+      s += rect(a[0] + .45, a[1] - .4, b[0] - .45, b[1] + .4, `rx="4" fill="#26292d" opacity="${flip ? .35 : .9}"`);
+      if (p.orient === 'down') s += `<circle cx="${X((a[0] + b[0]) / 2)}" cy="${Y(a[1] - .4)}" r="7" fill="var(--perf)"/>`;
+      else s += `<circle cx="${X(b[0] + .45)}" cy="${Y((a[1] + b[1]) / 2)}" r="7" fill="var(--perf)"/>`;
+      const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2, vert = p.orient === 'down';
+      s += `<text x="${X(cx)}" y="${Y(cy)}" font-size="17" font-weight="700" fill="#e9eef2" text-anchor="middle" ${vert ? `transform="rotate(-90 ${X(cx)} ${Y(cy)})"` : ''} dy="6">${esc(p.ref)}</text>`;
+      if (p.chip) s += `<text x="${X(cx)}" y="${Y(cy)}" font-size="11" fill="#aab3bb" text-anchor="middle" ${vert ? `transform="rotate(-90 ${X(cx)} ${Y(cy)})"` : ''} dy="20">${esc(p.chip)}</text>`;
+    } else if (p.kind === 'hdr' && p.pins.length > 4) {
+      s += rect(a[0] - .6, a[1] - .75, b[0] + .6, b[1] + .75, `rx="3" fill="none" stroke="var(--ink)" stroke-width="2.5" opacity=".7"`);
+      s += text(a[0] - .9, (a[1] + b[1]) / 2 + .2, p.ref, `font-size="17" font-weight="700" text-anchor="end" fill="var(--ink)"`);
+    } else {
+      const [A, B] = [p.pins[0].at, p.pins[p.pins.length - 1].at];
+      if (p.kind === 'res' || p.kind === 'dio') {
+        const vx = (A[0] + B[0]) / 2, vy = (A[1] + B[1]) / 2;
+        s += `<line x1="${X(A[0])}" y1="${Y(A[1])}" x2="${X(B[0])}" y2="${Y(B[1])}" stroke="#9aa0a6" stroke-width="2"/>`;
+        s += rect(vx - (p.kind === 'dio' ? 1.3 : .9), vy - .28, vx + (p.kind === 'dio' ? 1.3 : .9), vy + .28, `rx="4" fill="${p.kind === 'dio' ? '#2a2a2a' : '#e6d3b0'}" stroke="#8d7b5a"`);
+        if (p.kind === 'dio') { const k = p.pins.find(q => q.n === 'K').at, bx = vx + (k[0] < vx ? -1 : 1) * 1.0; s += rect(bx - .12, vy - .28, bx + .12, vy + .28, `fill="#dcdcdc"`); }
+      } else if (p.kind === 'cap') {
+        s += `<circle cx="${X((A[0] + B[0]) / 2)}" cy="${Y(A[1])}" r="${U * (p.ref === 'C7' ? .75 : .55)}" fill="${p.ref === 'C7' ? '#26408f' : '#d8a23a'}" opacity=".85"/>`;
+      } else if (p.kind === 'jp' || p.kind === 'hdr') {
+        s += rect(a[0] - .4, a[1] - .4, b[0] + .4, b[1] + .4, `rx="3" fill="#2a2a2a" opacity=".75"`);
+      }
+      if (p.kind === 'res') s += text((a[0] + b[0]) / 2, a[1] + .16, p.ref, `font-size="11" font-weight="700" text-anchor="middle" fill="#3a2c12"`);
+      else s += text((a[0] + b[0]) / 2, a[1] - .55, p.ref, `font-size="13" font-weight="600" text-anchor="middle" fill="var(--ink)"`);
+    }
+  }
+  // wires
+  const it = W[cur];
+  const pts = w => w.path.map(p => `${X(p[0])},${Y(p[1])}`).join(' ');
+  W.forEach((w, i) => {
+    if (i === cur) return;
+    if (show === 'group' && w.group !== it.group) return;
+    if (show === 'left' && ticks[w.id]) return;
+    const done = ticks[w.id];
+    s += `<polyline points="${pts(w)}" fill="none" stroke="${lc(w)}" stroke-width="${done ? 3 : 2}" stroke-opacity="${done ? .85 : .4}" ${done ? '' : 'stroke-dasharray="5 5"'} stroke-linejoin="round" data-k="${i}" style="cursor:pointer"/>`;
+  });
+  // pads and pins
+  const used = {};
+  W.forEach((w, i) => { for (const [e, h] of [[w.a, w.ah], [w.b, w.bh]]) { const k = e[0] === 'U1' ? 'U1@' + h : e.join('.'); if (used[k] === undefined || i === cur) used[k] = i; } });
+  for (const c of D.core) {
+    const k = 'U1@' + c.at, i = used[k], done = i !== undefined && ticks[W[i].id];
+    s += `<circle cx="${X(c.at[0])}" cy="${Y(c.at[1])}" r="12" fill="${done ? lc(W[i]) : i !== undefined ? '#d9b979' : '#b8a888'}" stroke="${c.inner ? 'var(--in)' : 'none'}" stroke-width="${c.inner ? 2.5 : 0}" ${i !== undefined ? `data-k="${i}" style="cursor:pointer"` : ''}/>`;
+    s += `<text x="${X(c.at[0])}" y="${Y(c.at[1]) + 4}" font-size="${c.l.length > 2 ? 9 : 11}" font-weight="600" fill="${done ? '#fff' : '#20180c'}" text-anchor="middle" pointer-events="none">${esc(c.l)}</text>`;
+  }
+  for (const p of D.parts) for (const q of p.pins) {
+    const i = used[p.ref + '.' + q.n], done = i !== undefined && ticks[W[i].id];
+    s += `<circle cx="${X(q.at[0])}" cy="${Y(q.at[1])}" r="6.5" fill="${done ? lc(W[i]) : '#c9a75f'}" stroke="#5b4a2a" stroke-width="1" ${i !== undefined ? `data-k="${i}" style="cursor:pointer"` : ''}/>`;
+  }
+  s += `<polyline points="${pts(it)}" fill="none" stroke="var(--soft)" stroke-width="11" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
+  s += `<polyline points="${pts(it)}" fill="none" stroke="${lc(it)}" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`;
+  for (const h of [it.ah, it.bh]) { s += `<circle class="pulse" cx="${X(h[0])}" cy="${Y(h[1])}" r="18" fill="none" stroke="${lc(it)}" stroke-width="4.5" pointer-events="none"/>`; }
+  s += `<text x="14" y="${.9 * U}" font-size="17" font-weight="700" fill="var(--mute)">${flip ? 'Seen from below, the wiring side (mirrored)' : 'Seen from above'}</text>`;
+  svg.innerHTML = s;
+}
+
+// ---- card and list ----
+function card() {
+  const w = W[cur], done = !!ticks[w.id];
+  const rows = [['From', endName(w.a, true) + ` · ${at(w.ah)}`], ['To', endName(w.b, true) + ` · ${at(w.bh)}`],
+    ['Signal', esc(w.net)], ['Length', `about ${w.mm} mm along the drawn path; cut ${Math.ceil((w.mm + 15) / 5) * 5} mm`]];
+  let note = NOTE[w.group] || '';
+  if (w.a[0] === 'U1') {
+    const c = {at: w.ah};
+    const left = c.at[0] <= 1 && c.at[1] >= 1 && c.at[1] <= 7;
+    if (left) note += ' This pad is on the HDMI side: the wire goes up the gap left of the module and over the top, under the USB breakout, with the other left-side wires.';
+  }
+  document.getElementById('card').innerHTML = `
+    <h2><span>${shortName(w)}</span><span class="chip" style="background:${lc(w)}">${esc(w.group)}</span></h2>
+    <div class="where">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')}</div>
+    <p class="note">${note}</p>
+    <div class="btns"><button id="prev" ${cur ? '' : 'disabled'}>Previous</button>
+      <button id="tick" class="go">${done ? 'Undo tick' : cur < W.length - 1 ? 'Wired, next' : 'Wired'}</button>
+      <button id="next" ${cur < W.length - 1 ? '' : 'disabled'}>Next</button></div>
+    <p class="note" style="margin:10px 0 0">Wire ${cur + 1} of ${W.length}${done ? ' · done' : ''} · <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> tick</p>`;
+}
+function list() {
+  let html = '', g = '';
+  W.forEach((w, i) => {
+    if (w.group !== g) {
+      g = w.group;
+      const ws = W.filter(x => x.group === g), n = ws.filter(x => ticks[x.id]).length;
+      html += `<h3><span style="color:${lc(w)}">${esc(g)}</span><small>${n} / ${ws.length}</small></h3><p class="sub">${esc(NOTE[g] || '')}</p>`;
+    }
+    const done = !!ticks[w.id];
+    html += `<div class="row${i === cur ? ' sel' : ''}${done ? ' done' : ''}">
+      <input type="checkbox" data-i="${i}" ${done ? 'checked' : ''} aria-label="Done: ${esc(shortName(w))}">
+      <button data-i="${i}"><span class="t">${shortName(w)}</span><span class="mm">${w.mm} mm</span></button></div>`;
+  });
+  document.getElementById('list').innerHTML = html;
+}
+function stats() {
+  const st = D.stats;
+  document.getElementById('nums').innerHTML = [
+    [st.wires, 'wires'], [(st.mm / 1000).toFixed(1) + ' m', 'of wire'], [st.module, 'at the module pads'],
+    [st.inner, 'on the inner ring'], [st.top, 'over the top'], [st.longest + ' mm', 'longest']]
+    .map(([b, t]) => `<div><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
+  document.getElementById('verdict').innerHTML = [
+    `<b>${st.wires} wires, about ${(st.mm / 1000).toFixed(1)} m in all.</b> Stage 1 was 17 wires. Most of these are chip to chip and easy; the hard part is the ${st.module} at the module.`,
+    `<b>${st.inner} go to the inner ring.</b> Each passes between two outer-ring pads (a 0.5 mm gap on perfboard): wire them first, with 30 AWG insulated wire.`,
+    `<b>${st.top} start on the HDMI side</b> (GPIO 2-11: data out, DOE, TPB), where the video resistors are. They squeeze up the gap left of the module and run over the top as one bundle. This is the step to try first: if it goes, the rest will.`,
+    `Stripboard doesn't help at the module (every hole in a row is joined, so each strip under the 10 × 10 ring needs cutting between every pad), but it suits the chip area: a '245 across the strips gives each pin its own strip, and the power rails are free.`,
+    `The PCB (paused) removes all of this: it routes every one of these wires, inner ring included, on two layers.`]
+    .map(t => `<li>${t}</li>`).join('');
+}
+function render() {
+  draw(); card(); list();
+  const n = W.filter(w => ticks[w.id]).length;
+  document.getElementById('n').textContent = n;
+  document.getElementById('tot').textContent = W.length;
+  document.getElementById('bar').style.width = (100 * n / W.length) + '%';
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+  for (const b of document.querySelectorAll('[data-show]')) b.setAttribute('aria-pressed', String(b.dataset.show === show));
+}
+
+// ---- saving: this browser, and the artifact's db where there is one ----
+function local() { try { localStorage.setItem(KEY, JSON.stringify(ticks)); } catch (e) {} }
+async function flush() {
+  if (!ref) return;
+  if (writing) { again = true; return; }
+  writing = true;
+  try { await ref.set({ticks}); say('Saved'); }
+  catch (e) { say(e && e.code === 'invalid_argument' ? 'Read-only here: kept in this browser' : 'Not saved to the cloud yet; kept in this browser'); }
+  writing = false;
+  if (again) { again = false; flush(); }
+}
+function changed() {
+  local(); render();
+  if (ref) { say('Saving…'); clearTimeout(timer); timer = setTimeout(flush, 500); }
+  else say('Saved in this browser');
+}
+function toggle(i, on) {
+  const id = W[i].id;
+  if (on === undefined ? !ticks[id] : on) ticks[id] = Date.now(); else delete ticks[id];
+  changed();
+}
+const go = i => { cur = Math.max(0, Math.min(W.length - 1, i)); render(); };
+document.getElementById('list').addEventListener('click', ev => { const b = ev.target.closest('button[data-i]'); if (b) go(+b.dataset.i); });
+document.getElementById('list').addEventListener('change', ev => { const i = +ev.target.dataset.i; cur = i; toggle(i, ev.target.checked); });
+document.getElementById('card').addEventListener('click', ev => {
+  const id = ev.target.id;
+  if (id === 'prev') go(cur - 1);
+  else if (id === 'next') go(cur + 1);
+  else if (id === 'tick') { const was = ticks[W[cur].id]; toggle(cur); if (!was && cur < W.length - 1) go(cur + 1); }
+});
+document.getElementById('pic').addEventListener('click', ev => { const k = ev.target.dataset && ev.target.dataset.k; if (k) go(+k); });
+for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => { view = b.dataset.view; render(); });
+for (const b of document.querySelectorAll('[data-show]')) b.addEventListener('click', () => { show = b.dataset.show; render(); });
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest('input,textarea') && ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+  if (ev.key === 'ArrowDown' || ev.key === 'j') { ev.preventDefault(); go(cur + 1); }
+  else if (ev.key === 'ArrowUp' || ev.key === 'k') { ev.preventDefault(); go(cur - 1); }
+  else if (ev.key === ' ' && !ev.target.closest('button')) { ev.preventDefault(); toggle(cur); }
+});
+const conf = document.getElementById('confirm'), rb = document.getElementById('reset');
+rb.addEventListener('click', () => { conf.classList.add('on'); rb.hidden = true; });
+document.getElementById('no').addEventListener('click', () => { conf.classList.remove('on'); rb.hidden = false; });
+document.getElementById('yes').addEventListener('click', () => { ticks = {}; conf.classList.remove('on'); rb.hidden = false; changed(); });
+
+stats();
+cur = Math.max(0, W.findIndex(w => !ticks[w.id]));
+render();
+const C = window.claude;
+if (C && C.use) {
+  C.use('db').then(db => {
+    if (!db) return;
+    const r = db.doc('bus/ticks');
+    let first = true;
+    const slow = setTimeout(() => say('Cloud copy not reachable yet; kept in this browser'), 10000);
+    r.onSnapshot(snap => {
+      if (!snap.metadata.fromCache) clearTimeout(slow);
+      if (snap.metadata.hasPendingWrites) return;
+      const remote = (snap.exists ? snap.data() : {}).ticks || {};
+      if (first) {
+        first = false; ref = r;
+        const merged = Object.assign({}, remote, ticks), extra = Object.keys(merged).length !== Object.keys(remote).length;
+        ticks = merged; local(); render();
+        if (extra) flush(); else say('Saved');
+        return;
+      }
+      if (writing) return;
+      ticks = Object.assign({}, remote); local(); render(); say('Saved');
+    }, () => { clearTimeout(slow); say('Cloud copy unavailable; kept in this browser'); });
+  }).catch(() => {});
+}
+}
+</script>
+</body>
+</html>
