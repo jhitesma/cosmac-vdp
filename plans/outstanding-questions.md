@@ -72,8 +72,15 @@ HSTX lane order are still to confirm on hardware.
 test pattern "exactly as expected", the box moving. So the pad map, the
 HSTX pin order (Pico DVI Sock), the 270 Ω series resistors with
 straight-cut perfboard wires, and `dvi.c` work on real hardware. Still to
-note: colour order checked against `testpattern.png` (Q-02's lane-order
-item), the LED on GPIO 39, and the USB serial line (60 frames/s).
+note: the LED on GPIO 39 and the USB serial line (60 frames/s).
+**Resolved 2026-12-06: HSTX lane order.** The user's photo of the monitor
+matches `testpattern.png`: bars white, yellow, cyan, green, magenta, red,
+blue, black; red, green and blue ramps in place. No swap in `dvi.c`.
+**2026-12-06 (user): hand wiring is the hard part.** The module's inner
+ring and the HDMI breakout face down left no room for wires: R1-R8 are
+wired lead to lead, and keeping them from shorting was "really difficult".
+Stage 2 (three ICs, the Nano, about 40 more wires) on the same perfboard
+would be much worse; how to build it is open (see Q-17).
 
 ### Q-03 · Host connections for the user's three machines
 Spec §3.3 lists the adapters. Still to confirm from schematics:
