@@ -107,15 +107,21 @@ clamp, or screws to the board's mounting holes through standoffs. It works,
 but it is fiddlier than the DM headers. Only take this route if you need INT
 or X23 before the PCB exists.
 
-### cosmac-loader on the card (optional)
+### The program loader
 
-A socketed Arduino Nano (U7) runs the unmodified
-[cosmac-loader](https://github.com/jhitesma/cosmac-loader) firmware, so the
-Elf II can be loaded from the PC while the card is fitted. Its default lines
-won't do, because the card's /FLAG is on /EF2 and the demos test it with
-`B2`. So D2 (clock) goes through R23 to **/EF3**, and D3 (data) through R24 to
-**/EF1**, which is free while the 1861 is out. Q comes back to D4. J7, a
-1 × 4 header, carries these three lines and GND to the DM harness:
+The RP2350 is also a
+[cosmac-loader](https://github.com/jhitesma/cosmac-loader) bridge (SPEC
+§3.4), so the Elf II can be loaded from the PC while the card is fitted,
+over the module's own USB. The firmware presents two USB serial ports: the
+first is the console, the second speaks cosmac-loader's protocol, so
+`cosmac-load` works unchanged. The loader's default lines won't do, because
+the card's /FLAG is on /EF2 and the demos test it with `B2`. So GPIO 40
+(clock) drives **/EF3** and GPIO 41 (data) drives **/EF1**, which is free
+while the 1861 is out, through U5's spare open-drain gates and jumpers JP7
+and JP8. Q comes back through U3's spare channel to GPIO 42. R23 and R24
+pull /EF3 and /EF1 up, since it isn't confirmed that the Elf II does
+(Q-16). J7, a 1 × 4 header, carries these three lines and GND to the DM
+harness:
 
 | Signal | J7 pin | Elf II header pin |
 |---|---|---|
@@ -126,15 +132,15 @@ won't do, because the card's /FLAG is on /EF2 and the demos test it with
 
 ```
 bin/cosmac-load keyin --host avi-elf-ii --clock-ef 3 --data-ef 1
-bin/cosmac-load send  --host avi-elf-ii --clock-ef 3 --data-ef 1 --port ... program.hex
+bin/cosmac-load send  --host avi-elf-ii --clock-ef 3 --data-ef 1 --port /dev/ttyACM1 program.hex
 ```
 
-The bootstrap's `B`/`BN` instructions follow the EF numbers, so key in the
-bootstrap that `keyin` prints with these options, not the default one. The
-Nano runs from its own USB only: its 5 V pin stays unconnected, so it
-never feeds the Elf's rail. SW4 is the loader's GO button (D5), for a
-payload built into the sketch. On the PCB, the RP2350 takes over the
-loader and there is no Nano (`BOM.md`, Q-16).
+On Linux the second port is usually `/dev/ttyACM1` (the console is
+`ttyACM0`); on Windows, the higher-numbered COM port of the pair; on macOS,
+the `usbmodem` name ending in 3. The bootstrap's `B`/`BN` instructions
+follow the EF numbers, so key in the bootstrap that `keyin` prints with
+these options, not the default one. JP7 and JP8 come off if something else
+on the Elf II needs EF1 or EF3.
 
 ## How it works
 
@@ -162,6 +168,7 @@ firmware raises DOE only then, and drops it when N returns to 0 (SPEC §3.2).
 | JP3, JP4 | Off | The Elf II already pulls INT and EF2 up (22 kΩ, RN1/RN3) |
 | JP5 | Your choice | On: the card resets whenever the Elf is in RESET or LOAD. Off: the picture survives a host reset. |
 | JP6 | On only with no other expansion card | Drives X23 |
+| JP7, JP8 | On | The loader's clock on /EF3 and data on /EF1 |
 | SW3 | 2 for first tests; 6 for normal use | See below |
 
 Main board: remove the 1861 (it answers every odd port).

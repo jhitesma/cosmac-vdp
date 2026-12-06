@@ -8,22 +8,19 @@ Quantity,Manufacturer Part Number,Manufacturer,DigiKey Part Number,Customer Refe
 10,MFR-25FBF52-270R,Yageo,MFR-25FBF52-270R-ND,R1-R8,270 Ω 1% 1/4 W metal film (HSTX to HDMI),8,270R 1/4W metal film 1%,yes
 10,MFR-25FBF52-220R,Yageo,MFR-25FBF52-220R-ND,R11-R18,220 Ω 1% 1/4 W metal film (U4 to the bus),8,220R 1/4W metal film 1%,yes
 5,MFR-25FBF52-2K2,Yageo,MFR-25FBF52-2K2-ND,R19,2.2 kΩ 1% 1/4 W metal film (U4 /OE pull-up),1,2.2K 1/4W metal film 1%,yes
-5,MFR-25FBF52-10K,Yageo,10.0KXBK-ND,R20 R21 R22,10 kΩ 1% 1/4 W metal film (pull-ups),3,10K 1/4W metal film 1%,yes
-10,MFR-25FBF52-1K,Yageo,1.00KXBK-ND,R23 R24,1 kΩ 1% 1/4 W metal film (Nano loader lines; only with the Nano),2,1K 1/4W metal film 1%,yes
+7,MFR-25FBF52-10K,Yageo,10.0KXBK-ND,R20-R24,10 kΩ 1% 1/4 W metal film (pull-ups),5,10K 1/4W metal film 1%,yes
 10,FG18X7R1H104KNT06,TDK,445-173265-1-ND,C1-C6,"100 nF 50 V X7R ceramic, radial, 2.5 mm",6,100nF 50V ceramic radial,yes
 2,ESK106M025AC3AA,KEMET,399-ESK106M025AC3AA-ND,C7,"10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch",1,10uF 25V electrolytic radial,yes
 3,110-43-320-41-001000,Mill-Max,ED90036-ND,sockets U2 U3 U4,DIP-20 socket 0.3 in (machined; a plain one is fine),3,20 pin IC socket,yes
 1,110-43-314-41-001000,Mill-Max,ED90033-ND,socket U6,DIP-14 socket 0.3 in (machined; a plain one is fine),1,14 pin IC socket,yes
 4,PPPC082LFBN-RC,Sullins,S7111-ND,socket U1,2x8 female header 2.54 mm: the Core2350B's four 2x8 headers,4,2x8 female header 2.54mm,yes
-4,B3F-1000,Omron,SW400-ND,SW1 SW2 SW4,"6x6 mm tactile switch (BOOTSEL, RESET, loader GO)",3,6x6mm tactile switch through-hole,yes
+3,B3F-1000,Omron,SW400-ND,SW1 SW2,"6x6 mm tactile switch (BOOTSEL, RESET)",2,6x6mm tactile switch through-hole,yes
 1,206-3ST,CTS,CT2063ST-ND,SW3,"3-position DIP switch, through-hole",1,3 position DIP switch,yes
 2,PRPC040SAAN-RC,Sullins,S1011EC-40-ND,JP1-JP8 J3 J4 J5 J7,"1x40 break-away male header 2.54 mm (27 pins: jumpers, J3, J4, J5, J7)",1,1x40 male header 2.54mm,yes
 10,QPC02SXGN-RC,Sullins,S9337-ND,shunts JP1-JP8,Jumper shunt 2.54 mm,8,jumper cap 2.54mm,yes
 1,61202021621,Würth Elektronik,732-2096-ND,J1,"2x10 shrouded box header 2.54 mm, vertical (SPEC J1)",1,2x10 box header IDC 2.54mm,yes
 1,J-19P HDMI breakout,,,J2,"HDMI type A female breakout, two rows of ten 2.54 mm pins (sold as ""HDMI female to DIP 2.54 mm"" or ""J-19P""): the board takes this pin pattern, fitted connector side down",1,,
 1,USB-C 6-pin breakout,,,J6,"USB-C female breakout with D+ and D-, one row of six pins: CC2 D+ D- CC1 GND VBUS (check the order printed on it; CC1 and CC2 need 5.1 kΩ to GND on the breakout)",1,,
-1,A000005,Arduino,1050-1001-ND,U7,"Arduino Nano (5 V): cosmac-loader. Optional: the RP2350 can be the loader (JP7, JP8). Any clone works",1,,yes
-2,PPTC151LFBN-RC,Sullins,S7013-ND,socket U7,"1x15 female header 2.54 mm, for the Nano (optional)",2,1x15 female header 2.54mm,yes
 3,PRPC008DAAN-RC,Sullins,35-PRPC008DAAN-RC-ND,DM,Harness: 2x8 male header 2.54 mm for Elf II DM2-DM4,3,2x8 male header 2.54mm,yes
 1,266,Adafruit,1528-1379-ND,harness wires,"Harness: 40 female-female jumper wires, 150 mm (J1 to DM2-DM4)",1,female-female dupont jumper wires,yes
 4,25510,Keystone,,standoffs,"M3 x 10 mm nylon hex standoff, female-female, plus 4 M3 x 6 screws (optional feet)",4,M3 nylon standoff,yes

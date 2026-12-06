@@ -9,7 +9,7 @@ ordering.
 
 | File | For | Status |
 |---|---|---|
-| [`bom-tht.csv`](bom-tht.csv) | The perfboard build: stage 1 video, the stage 2 bus card and the cosmac-loader Nano, with the Core2350B module in sockets | Ready to order |
+| [`bom-tht.csv`](bom-tht.csv) | The perfboard build: stage 1 video, the stage 2 bus card (the RP2350 is also the program loader), with the Core2350B module in sockets | Ready to order |
 | [`pcb/bom.csv`](pcb/bom.csv) | The through-hole bring-up PCB (`pcb/README.md`): the perfboard's circuit on a 2-layer board, loader as on the Elf II card | Ready to order with the board |
 | `bom-pcb.csv` | The assembled AVI Elf II card (`pcb/elf2/`), for JLCPCB or PCBWay | On the `elf2-card` branch, parked until bring-up proves the design |
 
@@ -58,9 +58,6 @@ Not on the list:
   5 V signals.
 - **J2, the Saiko BRK-HDMI-A breakout:** its pin labelling wasn't verified.
   Check it against `wiring.svg` before soldering.
-- **U7, the Nano:** any 5 V Nano clone works, including the one you
-  already use for cosmac-loader. Its socket is a 1 × 20 female header cut
-  down to 15 (cutting through one position wastes it).
 - **The harness:** three 2 × 8 headers for the Elf II's DM2-DM4, plus
   female-female jumper wires (see `BUSCARD.md`).
 
@@ -72,8 +69,8 @@ Lines with an entry in the *Tayda search* column can be bought there; the
 entry is what to search for. Tayda sells by its own SKUs, has no CSV upload,
 and blocks automated lookups, so no SKUs are listed. Search snapshots
 suggest Tayda has none of the 74LVC245A, 74AHCT245 or 74LVC06A, and a
-74HCT27 rather than a 74HC27. Buy the logic chips, U5's adapter, the
-breakouts and the Nano from DigiKey or Mouser.
+74HCT27 rather than a 74HC27. Buy the logic chips, U5's adapter and the
+breakouts from DigiKey or Mouser.
 
 ## The bring-up PCB: `pcb/bom.csv`
 

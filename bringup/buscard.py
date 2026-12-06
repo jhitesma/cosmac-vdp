@@ -36,7 +36,8 @@ part('U1', 'Waveshare Core2350B1 (bus side; video and USB as in wiring.svg)',
      [('28', 'GPIO28', 'N0_3V'), ('29', 'GPIO29', 'N1_3V'), ('30', 'GPIO30', 'N2_3V'),
       ('31', 'GPIO31', 'MRD_3V'), ('32', 'GPIO32', 'CLEAR_3V'), ('33', 'GPIO33', 'INT_3V'),
       ('34', 'GPIO34', 'FLAG_3V'), ('36', 'GPIO36', 'PSEL0'), ('37', 'GPIO37', 'PSEL1'),
-      ('38', 'GPIO38', 'PSEL2')])
+      ('38', 'GPIO38', 'PSEL2'), ('40', 'GPIO40', 'LDR_CLK_3V'), ('41', 'GPIO41', 'LDR_DAT_3V'),
+      ('42', 'GPIO42', 'Q_3V')])
 
 part('J6', 'USB breakout (stage 1; VBUS now via D1)', [('VBUS', 'VBUS', 'USB_VBUS'), ('GND', 'GND', 'GND')])
 part('J2', 'HDMI breakout (stage 1; pin 18 now on +5V_MOD)', [('18', '+5 V', '+5V_MOD')])
@@ -53,7 +54,8 @@ part('U3', '74LVC245A at 3.3 V: control in (B to A)',
       ('2', 'A1', 'N0_3V'), ('3', 'A2', 'N1_3V'), ('4', 'A3', 'N2_3V'), ('5', 'A4', 'MRD_3V'),
       ('6', 'A5', 'TPB_3V'), ('7', 'A6', 'CLEAR_3V'),
       ('18', 'B1', 'N0'), ('17', 'B2', 'N1'), ('16', 'B3', 'N2'), ('15', 'B4', 'MRD'),
-      ('14', 'B5', 'TPB'), ('13', 'B6', 'CLEAR_IN'), ('12', 'B7', 'GND'), ('11', 'B8', 'GND')])
+      ('14', 'B5', 'TPB'), ('13', 'B6', 'CLEAR_IN'), ('12', 'B7', 'Q'), ('11', 'B8', 'GND'),
+      ('8', 'A7', 'Q_3V')])
 
 part('U4', '74AHCT245 at 5 V: data bus out (A to B), INP cycles only',
      [('1', 'DIR', '+5V_BUS'), ('19', '/OE', 'OE5_N'), ('20', 'VCC', '+5V_BUS'), ('10', 'GND', 'GND')] +
@@ -68,7 +70,8 @@ part('U5', '74LVC06A at 3.3 V: inverting open-drain outputs (5 V tolerant)',
       ('1', '1A', 'DOE'), ('2', '1Y', 'OE5_N'),
       ('3', '2A', 'INT_3V'), ('4', '2Y', 'INT_OD'),
       ('5', '3A', 'FLAG_3V'), ('6', '3Y', 'FLAG_OD'),
-      ('9', '4A', 'GND'), ('11', '5A', 'GND'), ('13', '6A', 'GND')])
+      ('9', '4A', 'LDR_CLK_3V'), ('8', '4Y', 'LDR_CLK_OD'),
+      ('11', '5A', 'LDR_DAT_3V'), ('10', '5Y', 'LDR_DAT_OD'), ('13', '6A', 'GND')])
 part('R19', '2.2 kΩ: U4 /OE pull-up (off unless the RP2350 drives DOE)', [('1', '1', '+5V_BUS'), ('2', '2', 'OE5_N')])
 
 part('JP1', 'Jumper: /INT out', [('1', '1', 'INT_OD'), ('2', '2', '/INT')])
@@ -97,16 +100,18 @@ for i, net in enumerate(['+3V3'] * 3 + ['+5V_BUS'] * 3):
          [('1', '1', net), ('2', '2', 'GND')])
 part('C7', '10 µF bulk, +5V_BUS', [('1', '+', '+5V_BUS'), ('2', '-', 'GND')])
 
-# cosmac-loader (github.com/jhitesma/cosmac-loader) on a socketed Arduino Nano,
-# powered from its own USB only. /FLAG owns EF2 (the demos test it with B2),
-# so the loader uses EF3 (clock) and EF1 (data: free while the 1861 is out):
-# cosmac-load --clock-ef 3 --data-ef 1. Q feeds D4 so the tool reads the result.
-part('U7', 'Arduino Nano (5 V), cosmac-loader bridge; USB powered only',
-     [('5', 'D2', 'LDR_CLK'), ('6', 'D3', 'LDR_DAT'), ('7', 'D4', 'Q'), ('8', 'D5', 'LDR_GO'),
-      ('4', 'GND', 'GND')])
-part('R23', '1 kΩ: loader clock to /EF3', [('1', '1', 'LDR_CLK'), ('2', '2', '/EF3')])
-part('R24', '1 kΩ: loader data to /EF1', [('1', '1', 'LDR_DAT'), ('2', '2', '/EF1')])
-part('SW4', 'Pushbutton: loader GO (sends a built-in payload)', [('1', '1', 'LDR_GO'), ('2', '2', 'GND')])
+# The program loader (SPEC 3.4): the RP2350 runs cosmac-loader's bridge on a
+# second USB serial port (firmware/src/loader.c), as on the Elf II card.
+# /FLAG owns EF2 (the demos test it with B2), so the loader uses EF3 (clock)
+# and EF1 (data: free while the 1861 is out): cosmac-load --clock-ef 3
+# --data-ef 1. U5's spare gates pull them low; Q comes in on U3's spare
+# channel so the tool can read the result.
+part('JP7', 'Jumper: loader clock to /EF3', [('1', '1', 'LDR_CLK_OD'), ('2', '2', '/EF3')])
+part('JP8', 'Jumper: loader data to /EF1', [('1', '1', 'LDR_DAT_OD'), ('2', '2', '/EF1')])
+# Open drain needs a pull-up, and the Elf II's on EF1 and EF3 are unconfirmed
+# (Q-16; it pulls EF2 with RN1/RN3). 10 kΩ is harmless beside one.
+part('R23', '10 kΩ pull-up, /EF3 (loader clock)', [('1', '1', '+5V_BUS'), ('2', '2', '/EF3')])
+part('R24', '10 kΩ pull-up, /EF1 (loader data)', [('1', '1', '+5V_BUS'), ('2', '2', '/EF1')])
 part('J7', 'Loader header, 1 × 4: to the Elf II harness', [('1', '1', '/EF3'), ('2', '2', '/EF1'),
      ('3', '3', 'Q'), ('4', '4', 'GND')])
 
@@ -157,7 +162,7 @@ AVI_BUS = {1: '+5V', 2: '+5V', 3: '+5V', 4: '+5V', 5: 'GND', 7: 'GND', 80: 'GND'
            42: 'D5', 46: 'D4', 50: 'D3', 54: 'D2', 58: 'D1', 62: 'D0', 66: 'EF1',
            68: 'N2', 70: 'EF2', 72: 'N1', 74: 'EF3', 76: 'N0', 78: 'EF4'}
 
-NOT_FITTED = {'U3': 'A7, A8 open', 'U5': '4Y, 5Y, 6Y open', 'U6': '3Y open'}
+NOT_FITTED = {'U3': 'A8 open', 'U5': '6Y open', 'U6': '3Y open'}
 
 
 def pins_h():
@@ -172,7 +177,8 @@ def pins_h():
         want[defs['PSEL_BASE'] + i] = 'PSEL%d' % i
     for k, net in [('DOE', 'DOE'), ('TPB', 'TPB_3V'), ('N0', 'N0_3V'), ('N1', 'N1_3V'),
                    ('N2', 'N2_3V'), ('MRD', 'MRD_3V'), ('CLEAR', 'CLEAR_3V'),
-                   ('INT', 'INT_3V'), ('FLAG', 'FLAG_3V')]:
+                   ('INT', 'INT_3V'), ('FLAG', 'FLAG_3V'), ('LDR_CLK', 'LDR_CLK_3V'),
+                   ('LDR_DAT', 'LDR_DAT_3V'), ('LDR_Q', 'Q_3V')]:
         want[defs[k]] = net
     return want
 
@@ -213,7 +219,7 @@ def svg(path):
              ['U2', 'U3', 'U4'] + ['R%d' % i for i in range(11, 19)],
              ['U5', 'R19', 'JP1', 'JP2', 'R20', 'JP3', 'R21', 'JP4', 'JP5', 'R22',
               'U6', 'D3', 'JP6', 'SW3'] + ['C%d' % i for i in range(1, 8)],
-             ['J1', 'J5', 'U7', 'R23', 'R24', 'SW4', 'J7', 'DM', 'ELF']]
+             ['J1', 'J5', 'JP7', 'JP8', 'R23', 'R24', 'J7', 'DM', 'ELF']]
     xs = [40, 450, 860, 1270]
     W, bottom = 1680, 0
     for x, refs in zip(xs, order):
@@ -256,7 +262,7 @@ def svg(path):
         'Elf II settings: 1861 removed; /FLAG to EF2 (bus pin 70); JP3/JP4 off (the Elf II has 22 kΩ pull-ups); JP6 on only with no other card in the system.',
         'Main-board J4 stays on N2 while the card is on ports 2/3 (SW3 = 2). For ports 6/7 (SW3 = 6), move it to X23 and fit JP6.',
         'Bring-up uses the DM harness (ports 2/3, /INT not connected). The ELF slot pins are for the PCB, or a pogo-pin fixture pressed onto an empty slot.',
-        'cosmac-loader: Nano D2/D3 through 1 kΩ to /EF3 (clock) and /EF1 (data), Q to D4; run cosmac-load with --clock-ef 3 --data-ef 1. The Nano is USB powered only.',
+        'Loader (SPEC 3.4): the RP2350 is a cosmac-loader bridge on its second USB serial port. GPIO 40/41 via U5 to /EF3 (clock) and /EF1 (data), Q via U3 to GPIO 42; cosmac-load --clock-ef 3 --data-ef 1.',
     ]
     for i, n in enumerate(notes):
         out.append('<text x="20" y="%d" class="s">%s</text>' % (bottom + 20 + 18 * i, html.escape(n)))

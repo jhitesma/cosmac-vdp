@@ -3,14 +3,8 @@
 replaces the perfboard (stages 1 and 2 on one 2-layer board).
 
 The circuit is the perfboard's, read from bringup/wiring.py (stage 1) and
-bringup/buscard.py (stage 2), with three changes:
+bringup/buscard.py (stage 2), with two changes:
 
-- the program loader of SPEC 3.4 is wired as on the Elf II card
-  (pcb/elf2/card.py on the elf2-card branch): U5's spare open-drain
-  inverters drive /EF3 and /EF1 from GPIO 40 and 41 (jumpers JP7, JP8),
-  and Q comes in through U3's spare channel to GPIO 42. So this board tests
-  the card's loader circuit too. The Nano (U7) stays as an option: fit
-  either the Nano or JP7/JP8, not both;
 - U5 is soldered straight to the board (SOIC-14), with no DIP adapter;
 - the HDMI and USB-C breakouts plug in by their own pins (J2, J6), and the
   module sits in female headers (U1).
@@ -56,12 +50,10 @@ FOOTPRINTS = {
     'U2': 'Package_DIP:DIP-20_W7.62mm_Socket', 'U3': 'Package_DIP:DIP-20_W7.62mm_Socket',
     'U4': 'Package_DIP:DIP-20_W7.62mm_Socket', 'U6': 'Package_DIP:DIP-14_W7.62mm_Socket',
     'U5': 'Package_SO:SOIC-14_3.9x8.7mm_P1.27mm',
-    'U7': 'Module:Arduino_Nano',
     'D1': 'Diode_THT:D_DO-41_SOD81_P10.16mm_Horizontal', 'D2': 'Diode_THT:D_DO-41_SOD81_P10.16mm_Horizontal',
     'D3': 'Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal',
     'C7': 'Capacitor_THT:CP_Radial_D5.0mm_P2.00mm',
     'SW1': 'Button_Switch_THT:SW_PUSH_6mm', 'SW2': 'Button_Switch_THT:SW_PUSH_6mm',
-    'SW4': 'Button_Switch_THT:SW_PUSH_6mm',
     'SW3': 'Button_Switch_THT:SW_DIP_SPSTx03_Slide_9.78x9.8mm_W7.62mm_P2.54mm',
     'J1': 'Connector_IDC:IDC-Header_2x10_P2.54mm_Vertical',
     'J3': HDR % 3, 'J4': HDR % 3, 'J5': HDR % 1, 'J7': HDR % 4,
@@ -108,13 +100,6 @@ def build():
         if ref in HARNESS:
             continue
         add(ref, title, {DIODE.get(pin, pin) if ref[0] == 'D' else pin: net for pin, _, net in pins})
-    # the loader as on the Elf II card (SPEC 3.4)
-    parts['U3']['pins'].update({'8': 'Q_3V', '12': 'Q'})          # A7 <- B7, as on the card
-    parts['U5']['pins'].update({'9': 'LDR_CLK_3V', '8': 'LDR_CLK_OD',
-                                '11': 'LDR_DAT_3V', '10': 'LDR_DAT_OD'})
-    add('U1', '', {'40': 'LDR_CLK_3V', '41': 'LDR_DAT_3V', '42': 'Q_3V'})
-    add('JP7', 'Jumper: RP2350 loader clock to /EF3 (not with the Nano)', {'1': 'LDR_CLK_OD', '2': '/EF3'})
-    add('JP8', 'Jumper: RP2350 loader data to /EF1 (not with the Nano)', {'1': 'LDR_DAT_OD', '2': '/EF1'})
     return parts
 
 
@@ -127,10 +112,9 @@ def check(parts):
     for net, members in sorted(nets.items()):
         if len(members) < 2:
             errors.append('net %s has one pin: %s' % (net, members[0]))
-    # module GPIO against pins.h (the bus card's map plus the loader)
+    # module GPIO against pins.h (the bus card's map plus video and UART)
     defs = {k: int(v) for k, v in re.findall(r'#define\s+PIN_(\w+)\s+(\d+)', open(B.PINS_H).read())}
     want = B.pins_h()
-    want.update({defs['LDR_CLK']: 'LDR_CLK_3V', defs['LDR_DAT']: 'LDR_DAT_3V', defs['LDR_Q']: 'Q_3V'})
     for i in range(8):
         want[defs['HSTX_BASE'] + i] = 'HSTX%d' % i
     want.update({defs['UART_TX']: 'UART_TX', defs['UART_RX']: 'UART_RX'})

@@ -79,7 +79,7 @@ blue, black; red, green and blue ramps in place. No swap in `dvi.c`.
 **2026-12-06 (user): hand wiring is the hard part.** The module's inner
 ring and the HDMI breakout face down left no room for wires: R1-R8 are
 wired lead to lead, and keeping them from shorting was "really difficult".
-Stage 2 (three ICs, the Nano, about 40 more wires) on the same perfboard
+Stage 2 (three ICs, about 40 more wires) on the same perfboard
 would be much worse; how to build it is open (see Q-17).
 
 ### Q-03 · Host connections for the user's three machines
@@ -174,6 +174,8 @@ To do for the PCB:
 - Netlist: U5 4A/5A from two free GPIO (40, 41 proposed) to /EF3 and /EF1
   (open drain, so nothing back-feeds a powered-off Elf); Q through U3 B7 to
   GPIO 42. Check that the Elf II pulls EF1 and EF3 up (it pulls EF2: RN1/RN3).
+  Until then the perfboard fits its own 10 kΩ pull-ups (R23, R24); the
+  card has none, so add them there if the Elf II turns out not to.
 - Firmware: a second USB CDC interface speaking the loader's serial
   protocol (`docs/PROTOCOL.md` there: 'I', 'T', ... at the bridge); the
   `cosmac-load` tool then works unchanged. Maybe a `vdp` host profile in
@@ -188,6 +190,10 @@ To do for the PCB:
 PIN_LED 39, PIN_LDR_CLK 40, PIN_LDR_DAT 41, PIN_LDR_Q 42. Netlist done in
 `pcb/elf2/card.py` (Q-17). Still to do: the firmware's second CDC
 interface and loader bridge.
+**Decided 2026-12-06 (user):** the Nano is dropped from the perfboard too:
+the RP2350 is the loader everywhere, wired as on the card (U5 4/5 to /EF3,
+/EF1 via JP7/JP8; Q via U3 B7/A7 to GPIO 42), and porting the bridge to the
+firmware is the next priority.
 
 ### Q-17 · AVI Elf II card PCB (rev A)
 **On the `elf2-card` branch, parked (2026-12-05):** routed, DRC clean,

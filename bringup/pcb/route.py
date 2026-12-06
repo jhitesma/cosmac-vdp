@@ -24,7 +24,7 @@ PAIRS = [('TMDS_D0P', 'TMDS_D0N'), ('TMDS_D1P', 'TMDS_D1N'), ('TMDS_D2P', 'TMDS_
          ('TMDS_CKP', 'TMDS_CKN'), ('HSTX0', 'HSTX1'), ('HSTX6', 'HSTX7'), ('HSTX4', 'HSTX5'),
          ('HSTX2', 'HSTX3'), ('USB_DP', 'USB_DN')]   # HSTX0/1 feed D0, 6/7 D1, 4/5 D2, 2/3 CK
 # parts whose body covers the top of their pads once fitted
-FLAT = ('U1', 'U2', 'U3', 'U4', 'U6', 'U7', 'J1', 'J2', 'J6', 'SW3')
+FLAT = ('U1', 'U2', 'U3', 'U4', 'U6', 'J1', 'J2', 'J6', 'SW3')
 
 SETTINGS = """  (autoroute_settings
     (fanout off) (autoroute on) (postroute on) (vias on)

@@ -42,16 +42,16 @@ STEPS = [
     ('j1', 'Header J1 and bus power', 'The 2 × 10 header the harness plugs into, and the diode that feeds the module from the Elf.',
      ['J1', 'D2', 'C7', 'C6']),
     ('u2', 'U2, data in', '74LVC245A at 3.3 V. Bus D0-D7 in, module GPIO 20-27 out.', ['U2', 'C1']),
-    ('u3', 'U3, control in', '74LVC245A at 3.3 V. N0-N2, MRD, TPB and /CLEAR in.', ['U3', 'C2', 'JP5', 'R22']),
+    ('u3', 'U3, control in', '74LVC245A at 3.3 V. N0-N2, MRD, TPB, /CLEAR and Q in.', ['U3', 'C2', 'JP5', 'R22']),
     ('u4', 'U4, data out', '74AHCT245 at 5 V. Drives the bus only during the card\'s own INP cycles.',
      ['U4', 'C4', 'R19'] + ['R%d' % i for i in range(11, 19)]),
-    ('u5', 'U5, open-drain outputs', '74LVC06A at 3.3 V. Enables U4, and pulls /INT and /FLAG low.',
+    ('u5', 'U5, open-drain outputs', '74LVC06A at 3.3 V. Enables U4, and pulls /INT, /FLAG and the loader\'s /EF3 and /EF1 low.',
      ['U5', 'C3', 'JP1', 'JP2', 'R20', 'JP3', 'R21', 'JP4']),
     ('u6', 'U6, X23 decode', '74HC27 at 5 V. Port 4 decoded for the Elf II keypad and display; JP6 stays off with the DM harness.',
      ['U6', 'C5', 'D3', 'JP6', 'J5']),
     ('sw', 'Port switch', 'Three switches to GND. Closed = 1, S1 = bit 0; set 2 for ports 2 and 3.', ['SW3']),
-    ('loader', 'cosmac-loader (optional)', 'A socketed Arduino Nano, powered from its own USB only. Its 5 V pin stays unconnected. Clock on /EF3, data on /EF1, Q back to D4.',
-     ['U7', 'R23', 'R24', 'SW4', 'J7']),
+    ('loader', 'Program loader', 'The RP2350 is the cosmac-loader bridge (second USB serial port). Its clock reaches /EF3 and its data /EF1 through JP7 and JP8; Q comes back through U3.',
+     ['JP7', 'JP8', 'R23', 'R24', 'J7']),
     ('harness', 'Harness to the Elf II', 'Dupont wires or a pigtail from J1 (and J7 for the loader) to the main board\'s DM2-DM4 headers. Check pin 1 of each header on the silkscreen first.',
      ['DM']),
 ]
@@ -88,8 +88,6 @@ def where(ref, key, label):
         if key.startswith('GPIO'):
             return 'module pin %s' % key[4:], 'GPIO %s' % key[4:]
         return 'module %s' % SILK.get(key, key), key
-    if ref == 'U7':
-        return 'Nano %s' % label, 'header pin %s' % key
     if ref == 'DM':
         return 'Elf %s pin %s' % tuple(key.split('-')), ''
     if ref in DIP or ref.startswith('J') or ref.startswith('SW'):

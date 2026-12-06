@@ -1,9 +1,11 @@
 # Bring-up board: stages 1 and 2 on a 2-layer PCB
 
 > **Paused 2026-12-06, not ready to order or etch.** The route is
-> unfinished (5 connections, DRC errors; Q-18), and the board still carries
-> the Nano (U7, R23, R24, SW4), which has since been dropped: the RP2350 is
-> the loader. Stage 2 is going on perfboard first.
+> unfinished (5 connections, DRC errors; Q-18), and the routed board still
+> carries the Nano (U7, SW4), which has since been dropped (the RP2350 is
+> the loader), and R23/R24 have become pull-ups. `netlist.py` and
+> `board.py` are current; the `.kicad_pcb` needs re-placing and re-routing.
+> Stage 2 is going on perfboard first.
 
 The perfboard build (`../BRINGUP.md`, `../BUSCARD.md`) works for stage 1, but
 it was hard to wire: the Core2350B's inner ring of pins left no room, so the
@@ -85,10 +87,8 @@ diodes, capacitors), then the sockets, switches and headers.
 2. **Stage 2:** everything else. Then follow `../BUSCARD.md`'s bring-up
    steps; the jumpers are as there (table below).
 
-**The loader:** fit either the Nano (U7, with R23, R24 and SW4) to run
-cosmac-loader as on the perfboard, or JP7 and JP8 to let the RP2350 be the
-loader as on the Elf II card (SPEC §3.4; its firmware is still to write).
-Never both: they drive the same /EF lines.
+**The loader:** the RP2350 is the cosmac-loader bridge, as on the
+perfboard and the Elf II card (`../BUSCARD.md`).
 
 | Jumper | Setting |
 |---|---|
@@ -96,7 +96,7 @@ Never both: they drive the same /EF lines.
 | JP3, JP4 | Pull-ups: off on the Elf II |
 | JP5 | On: the card resets with the host |
 | JP6 | Drives X23: only with no other card fitted |
-| JP7, JP8 | RP2350 loader to /EF3, /EF1: off when the Nano is fitted |
+| JP7, JP8 | On: the loader's clock to /EF3, data to /EF1 |
 | SW3 | Port: 2 for first tests (see `../BUSCARD.md`) |
 
 ## Changing it
