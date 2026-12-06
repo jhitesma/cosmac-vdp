@@ -14,7 +14,7 @@
    TYPE Barlow Condensed headings + Barlow text
    LAYOUT green band with title and progress; drawing, layout controls and step card left (sticky), wire list right; phone stacks */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1411);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b62,#9db0a5);--rule:light-dark(#dde5e0,#24342c);--pcb:light-dark(#1d5a3c,#163f2b);--pcbink:#f1f7f3;--soft:light-dark(#f2f6f3,#121d18);--done:light-dark(#21804e,#4fc184);--perf:light-dark(#e9d2b0,#3a2d1d);--hole:light-dark(#c9ac85,#6d5639);
---d0:light-dark(#2263d6,#6b9cff);--d1:light-dark(#178a48,#4fc184);--d2:light-dark(#cf2e2e,#ff6b6b);--ck:light-dark(#7d45d0,#b48cff);--g:light-dark(#3d4a43,#b7c4bc);--p:light-dark(#c8740c,#f0a040);--u:light-dark(#0f8a8a,#4fd1d1)}
+--d0:light-dark(#2263d6,#6b9cff);--d1:light-dark(#178a48,#4fc184);--d2:light-dark(#cf2e2e,#ff6b6b);--ck:light-dark(#7d45d0,#b48cff);--g:light-dark(#3d4a43,#b7c4bc);--p:light-dark(#c8740c,#f0a040);--u:light-dark(#0f8a8a,#4fd1d1);--b:light-dark(#a0287a,#f07ac8)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
@@ -143,7 +143,7 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
 {
 const D = JSON.parse(document.getElementById('data').textContent);
 const items = D.items, BD = D.boards;
-const LANE = {d0: 'D0', d1: 'D1', d2: 'D2', ck: 'Clock', g: 'Ground', p: 'Power', u: 'USB'};
+const LANE = {d0: 'D0', d1: 'D1', d2: 'D2', ck: 'Clock', g: 'Ground', p: 'Power', u: 'USB', b: 'Button'};
 const PITCH = 2.54, U = 40;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
 const lc = l => 'var(--' + l + ')';
@@ -196,6 +196,7 @@ function ends(T, it) {         // the two pads of a wire; module 'G' means the G
     if (ps.length === 1 || !other) return ps[0];
     return ps.reduce((best, p) => dist(p.at, other.at) < dist(best.at, other.at) ? p : best);
   };
+  if (it.b.l === 'G' && it.a.l !== 'G') { const A = pick(it.a), B = pick(it.b, A); return [A, B]; }
   const B = pick(it.b), A = pick(it.a, B);
   return [A, B];
 }
@@ -274,9 +275,10 @@ function draw() {
   if (it.via) {   // the part sits near the module end
     const t = 0.28, px = X(A.at[0] + (B.at[0] - A.at[0]) * t), py = Y(A.at[1] + (B.at[1] - A.at[1]) * t);
     const ang = Math.atan2(B.at[1] - A.at[1], B.at[0] - A.at[0]) * 180 / Math.PI;
-    const diode = it.via[0] === 'D';
-    s += `<g transform="translate(${px} ${py}) rotate(${ang})"><rect x="-26" y="-10" width="52" height="20" rx="5" fill="${diode ? '#2a2a2a' : '#e6d3b0'}" stroke="${lc(it.lane)}" stroke-width="3"/>${diode ? '<rect x="-22" y="-10" width="7" height="20" fill="#dcdcdc"/>' : ''}</g>`;
-    s += `<text x="${px}" y="${py - 18}" font-size="16" font-weight="700" fill="var(--ink)" text-anchor="middle">${esc(it.via)}</text>`;
+    const diode = it.via[0] === 'D', sw = it.via[0] === 'S';
+    s += sw ? `<g transform="translate(${px} ${py})"><rect x="-17" y="-17" width="34" height="34" rx="4" fill="#2a2a2a" stroke="${lc(it.lane)}" stroke-width="3"/><circle r="9" fill="#555"/></g>`
+      : `<g transform="translate(${px} ${py}) rotate(${ang})"><rect x="-26" y="-10" width="52" height="20" rx="5" fill="${diode ? '#2a2a2a' : '#e6d3b0'}" stroke="${lc(it.lane)}" stroke-width="3"/>${diode ? '<rect x="-22" y="-10" width="7" height="20" fill="#dcdcdc"/>' : ''}</g>`;
+    s += `<text x="${px}" y="${py - (sw ? 25 : 18)}" font-size="16" font-weight="700" fill="var(--ink)" text-anchor="middle">${esc(it.via)}</text>`;
   }
   for (const p of [A, B]) s += `<circle class="pulse" cx="${X(p.at[0])}" cy="${Y(p.at[1])}" r="25" fill="none" stroke="${lc(it.lane)}" stroke-width="5" pointer-events="none"/>`;
   svg.innerHTML = s;
@@ -333,12 +335,12 @@ function card() {
     return ['USB-C', `pad <b>${esc(e.l)}</b> (${esc(D.usbNames[e.l])})`];
   };
   rows.push(where(A));
-  if (it.via) rows.push([it.via[0] === 'R' ? 'Resistor' : 'Diode', `${esc(it.via)}: ${esc(it.vianote)}`]);
+  if (it.via) rows.push([{R: 'Resistor', D: 'Diode', S: 'Button'}[it.via[0]], `${esc(it.via)}: ${esc(it.vianote)}`]);
   rows.push(where(B));
   const len = mm(T, it);
   rows.push(['Length', `about ${Math.round(len)} mm in a straight line`]);
   const done = !!ticks[it.id];
-  let extra = `<p class="note">${esc(it.note || '')}${it.group === 'Ground' || it.group === 'Power' ? ' Length doesn\'t matter.' : ''}</p>`;
+  let extra = `<p class="note">${esc(it.note || '')}${it.group === 'Ground' || it.group === 'Power' || it.group === 'Buttons' ? ' Length doesn\'t matter.' : ''}</p>`;
   if (it.partner) {
     const m = items.find(x => x.id === it.partner), ml = mm(T, m), cut = Math.ceil(Math.max(len, ml) / 5) * 5 + 10;
     extra = `<span class="matched" style="--lane:${lc(it.lane)}"><b>Length-matched pair.</b> This wire is about ${Math.round(len)} mm straight, its partner <b>${esc(title(m))}</b> (dashed) about ${Math.round(ml)} mm. Cut both to the same length, about ${cut} mm, and run them side by side or twisted.${ticks[m.id] ? ' The partner is already in: match it.' : ''}</span>`;

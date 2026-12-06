@@ -132,6 +132,14 @@ def build():
                       'b': usb(name), 'lane': 'u', 'sig': 'USB ' + name, 'pair': 'u',
                       'note': 'Full-speed USB: short and side by side is plenty.'})
     items[-2]['partner'], items[-1]['partner'] = items[-1]['id'], items[-2]['id']
+    # buttons: each pulls a module pad to G (no adapter board, so no buttons on the module)
+    for ref, pad, net, what in (('SW1', 'BS', 'BOOTSEL', 'BOOTSEL'), ('SW2', 'RU', 'RUN', 'RESET')):
+        assert [n for _, _, n in W.PARTS[ref][1]] == [net, 'GND'], ref
+        items.append({'id': 'btn-' + ref.lower(), 'group': 'Buttons', 'a': core(pad), 'b': core('G'), 'lane': 'b',
+                      'via': ref, 'vianote': what + ' pushbutton: one side to the pad, the other to G',
+                      'sig': what, 'note': 'Load firmware: hold BOOTSEL, press and release RESET, release BOOTSEL; '
+                      'the module appears as a USB drive (RP2350). Without the buttons, a wire from BS to G while '
+                      'plugging in USB does the same.' if ref == 'SW1' else 'Pulls RUN low: resets the RP2350.'})
     # video: GPIO -> resistor -> HDMI, in pairs
     order = ['TMDS_CKP', 'TMDS_CKN', 'TMDS_D0P', 'TMDS_D0N', 'TMDS_D1P', 'TMDS_D1N', 'TMDS_D2P', 'TMDS_D2N']
     sigs = []
