@@ -354,6 +354,37 @@ the blitter and PSRAM: for example clk_sys 252 MHz with clk_hstx divided by 2
 **Action:** decide when the bus-capture firmware starts; measure PSRAM
 bandwidth against the 8 bpp full-screen mode.
 
+### Q-20 · The stripboard as an Elf II slot card (edge fingers)
+Raised 2026-12-06 (user): the 41 × 34 stripboard fits an AVI Elf II slot:
+its strips meet the slot's contacts at 2.54 mm and the board is the right
+thickness, but the outer two strips at each end don't reach (the corner
+cut-outs). The copper touches only one row of contacts.
+**Finding (AVIELF2v1-Sch.pdf, P1-P5):** every signal the card uses is on
+the even contacts: 2/4 +5V, 12 /DMA_IN, 14 RUN (/CLEAR), 18 Q, 20 /INT,
+30 /MRD, 32 TPB, 34-62 D7..D0 (even pins, interleaved with A7..A0 on
+36-64), 66 /EF1, 68 N2, 70 /EF2, 72 N1, 74 /EF3, 76 N0, 80/82 GND. The odd
+side is the X/I decoded selects, ±8 V and +5V/GND (1, 3, 5, 7); only X23
+(pin 23, port 4 decode, unused at ports 2/3) is out of reach. The full
+even row: 2 +5V, 4 +5V, 6 CLOCK, 8 /CLOCK, 10 /LOAD, 12 /DMA_IN, 14 RUN,
+16 /DMA_OUT, 18 Q, 20 /INT, 22 SC1, 24 /MWR, 26 SC0, 28 TPA, 30 /MRD,
+32 TPB, 34 D7, 36 A7, 38 D6, 40 A6, 42 D5, 44 A5, 46 D4, 48 A4, 50 D3,
+52 A3, 54 D2, 56 A2, 58 D1, 60 A1, 62 D0, 64 A0, 66 /EF1, 68 N2, 70 /EF2,
+72 N1, 74 /EF3, 76 N0, 78 /EF4, 80 GND, 82 GND, 84 X84, 86 BUS_CLK.
+So the slot would replace the whole DM harness, J1, J7 and the extra
+/DMA_IN wire, and adds /INT (not on the DM headers).
+**Catches:** +5 V (2, 4) and probably GND (80, 82) sit at the ends, where
+the cut-out strips don't reach: likely two short power wires (e.g. to DM2
++5V/GND). Every strip under a finger is joined to that bus line, so all
+fingers the card doesn't use must be cut just inside the edge, and no
+solder on the finger rows. No key: mark it, as a one-contact shift or a
+reversed board puts card lines on the wrong signals. Chamfer the edge so
+bare FR4 doesn't scrape the slot's springs; clean the copper rather than
+tin it.
+**Open:** which contact the first full strip meets (strips 3..39 → even
+positions ?), and which face of the slot is the even row.
+**Action:** user to check the alignment; then rework busguide.py's
+stripboard layout with the fingers at one edge as fixed pins.
+
 ### Q-19 · Loading over DMA instead of the EF-line loader
 Raised 2026-12-06 (user): load programs by DMA, so nothing is keyed in.
 Findings, from the AVI ELF II schematic (AVIELF2v1-Sch.pdf, 2023-10-23, in

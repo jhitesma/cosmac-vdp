@@ -37,6 +37,11 @@ Then summarize:
   Open: whether /DMA-IN asserted at /CLEAR's rising edge is still sampled
   after the init cycle (MPM-201A Fig. 113), the serial command set, and
   making "card resets with the host" firmware policy instead of JP5.
+- NEW at the very end (Q-20): the stripboard fits an Elf II slot as an
+  edge-finger card, and every signal the card uses is on the even
+  contacts. The user is checking which contact the first full strip meets;
+  then rework busguide.py's stripboard with the fingers as fixed pins
+  (replaces J1, J7 and the DM harness; likely 2 power wires).
 - First thing to discuss: anything from the stripboard build (layout
   fit, corner holes assumed 2 × 2, header P position on the perfboard),
   then the EF loader's first hardware test and the bus-monitor firmware

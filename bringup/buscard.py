@@ -131,7 +131,8 @@ ELF = {1: ('+5V_BUS', '+5V'), 3: ('+5V_BUS', '+5V'), 80: ('GND', 'GND'), 82: ('G
        62: ('D0', 'D0'), 58: ('D1', 'D1'), 54: ('D2', 'D2'), 50: ('D3', 'D3'),
        46: ('D4', 'D4'), 42: ('D5', 'D5'), 38: ('D6', 'D6'), 34: ('D7', 'D7'),
        76: ('N0', 'N0'), 72: ('N1', 'N1'), 68: ('N2', 'N2'), 30: ('MRD', 'MRD'),
-       32: ('TPB', 'TPB'), 14: ('/CLEAR', 'RUN'), 12: ('/DMA_IN', 'DMA_IN'), 20: ('/INT', 'INT'), 70: ('/FLAG', 'EF2'),
+       32: ('TPB', 'TPB'), 14: ('/CLEAR', 'RUN'), 12: ('/DMA_IN', 'DMA_IN'),
+       18: ('Q', 'Q'), 66: ('/EF1', 'EF1'), 74: ('/EF3', 'EF3'), 20: ('/INT', 'INT'), 70: ('/FLAG', 'EF2'),
        23: ('X23', 'X23')}
 part('ELF', 'Elf II bus slot (86-pin): the PCB, or a pogo fixture',
      [(str(p), sig, net) for p, (net, sig) in ELF.items()])
@@ -161,7 +162,7 @@ AVI_DM = {'DM2-1': 'D7', 'DM2-3': 'D6', 'DM2-5': 'D5', 'DM2-7': 'D4', 'DM2-9': '
 # AVI ELF II main board, connector P1-P5 (AVIELF2v1-Sch.pdf), even pins and
 # the odd pins used here. Checked against ELF above.
 AVI_BUS = {1: '+5V', 2: '+5V', 3: '+5V', 4: '+5V', 5: 'GND', 7: 'GND', 80: 'GND', 82: 'GND',
-           12: 'DMA_IN', 14: 'RUN', 20: 'INT', 23: 'X23', 30: 'MRD', 32: 'TPB', 34: 'D7', 38: 'D6',
+           12: 'DMA_IN', 14: 'RUN', 18: 'Q', 20: 'INT', 23: 'X23', 30: 'MRD', 32: 'TPB', 34: 'D7', 38: 'D6',
            42: 'D5', 46: 'D4', 50: 'D3', 54: 'D2', 58: 'D1', 62: 'D0', 66: 'EF1',
            68: 'N2', 70: 'EF2', 72: 'N1', 74: 'EF3', 76: 'N0', 78: 'EF4'}
 
