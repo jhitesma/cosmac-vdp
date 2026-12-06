@@ -20,8 +20,8 @@ Then summarize:
   - stage 2 will be built on a 41 × 34 stripboard beside the stage 1
     perfboard, joined by loose jumper wires. bringup/bus.html (from
     busguide.py, live on the Pages site) is the step-by-step guide:
-    41 perfboard wires to header P (inner ring first), 75 track cuts,
-    40 links, the parts, 35 jumpers; it computes cuts/links and checks
+    41 perfboard wires to header P (inner ring first), the track cuts,
+    links, parts and 35 jumpers; it computes cuts/links and checks
     every net. Parts list: bringup/bom-strip.csv (BOM.md). The user is
     about to order parts and build.
 - The Arduino Nano is gone everywhere: the RP2350 is the cosmac-loader
@@ -37,11 +37,12 @@ Then summarize:
   Open: whether /DMA-IN asserted at /CLEAR's rising edge is still sampled
   after the init cycle (MPM-201A Fig. 113), the serial command set, and
   making "card resets with the host" firmware policy instead of JP5.
-- NEW at the very end (Q-20): the stripboard fits an Elf II slot as an
-  edge-finger card, and every signal the card uses is on the even
-  contacts. The user is checking which contact the first full strip meets;
-  then rework busguide.py's stripboard with the fingers as fixed pins
-  (replaces J1, J7 and the DM harness; likely 2 power wires).
+- The stripboard is ALSO the slot card (Q-20, done at the end): its strip
+  ends are edge fingers on the Elf II slot's even contacts (copper facing
+  right, strip 3 = pin 8, strip 39 = pin 80 GND), which carry every signal
+  the card uses; +5 V and GND come in on two jumper wires; no harness, no
+  J1/J7 on this build. bus.html and bom-strip.csv reflect it (103 cuts,
+  52 links). First build step: beep strip 39 to ground to confirm.
 - First thing to discuss: anything from the stripboard build (layout
   fit, corner holes assumed 2 × 2, header P position on the perfboard),
   then the EF loader's first hardware test and the bus-monitor firmware

@@ -380,10 +380,15 @@ solder on the finger rows. No key: mark it, as a one-contact shift or a
 reversed board puts card lines on the wrong signals. Chamfer the edge so
 bare FR4 doesn't scrape the slot's springs; clean the copper rather than
 tin it.
-**Open:** which contact the first full strip meets (strips 3..39 → even
-positions ?), and which face of the slot is the even row.
-**Action:** user to check the alignment; then rework busguide.py's
-stripboard layout with the fingers at one edge as fixed pins.
+**Resolved 2026-12-06 (user):** copper faces right (seen from the front
+of the Elf), strip 3 meets pin 8 (/CLOCK) and strip 39 pin 80 (GND); the
+first and last three even contacts (2, 4, 6 and 82, 84, 86) are out of
+reach. **Done:** bus.html's stripboard is now the slot card: fingers as
+fixed pins on hole row 34, rows 32-34 kept clear, every unused finger cut
+at row 31, +5 V and GND in on a 2-pin PWR header (jumper wires to DM2), J1,
+J7 and the DM harness gone from this build, X23 left on J5 for a flying
+wire. 103 cuts, 52 links. bom-strip.csv follows. The guide's first step
+beeps strip 39 to ground before any cut, to confirm the orientation.
 
 ### Q-19 · Loading over DMA instead of the EF-line loader
 Raised 2026-12-06 (user): load programs by DMA, so nothing is keyed in.

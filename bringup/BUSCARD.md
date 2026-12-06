@@ -19,7 +19,10 @@ join the two. `bus.html`
 ([live](https://jhitesma.github.io/cosmac-vdp/bringup/bus.html)) is the
 step-by-step guide: the perfboard wires (inner ring first), every track
 cut, link and part of the stripboard, and the jumpers, generated and
-checked against this netlist by `busguide.py`. `checklist.html` is the
+checked against this netlist by `busguide.py`. The stripboard is also the
+slot card: its strips' ends are edge fingers on the slot's even contacts
+(Q-20), which carry every signal the card uses, so there is no harness;
++5 V and GND come in on two jumper wires to DM2. `checklist.html` is the
 older single-perfboard plan.
 
 `buscard.svg` is generated from `buscard.py`, which also checks the design.

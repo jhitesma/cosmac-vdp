@@ -235,18 +235,17 @@ STRIP = [
      'DIP-14 socket 0.3 in (U5\'s adapter plugs in; machined or plain)', '14 pin IC socket', 'common'),
     ('SW3', 1, 0, 'CTS', '206-3ST', 'CT2063ST-ND',
      '3-position DIP switch, through-hole (on the perfboard, by header P)', '3 position DIP switch', 'common'),
-    ('J1 J5 J7 JP1-JP9', 4, 0, 'Sullins', 'PRPC040SAAN-RC', 'S1011EC-40-ND',
-     '1x40 break-away male header 2.54 mm: about 130 pins (stripboard headers S, T, J1, J7, J5, '
-     'the jumpers; header P on the perfboard; U5\'s adapter pins)', '1x40 male header 2.54mm', 'common'),
+    ('J5 JP1-JP9 PWR', 3, 0, 'Sullins', 'PRPC040SAAN-RC', 'S1011EC-40-ND',
+     '1x40 break-away male header 2.54 mm: about 105 pins (stripboard headers S, T, PWR, J5, the '
+     'jumpers; header P on the perfboard; U5\'s adapter pins)', '1x40 male header 2.54mm', 'common'),
     ('(shunts JP1-JP9)', 9, 1, 'Sullins', 'QPC02SXGN-RC', 'S9337-ND',
      'Jumper shunt 2.54 mm', 'jumper cap 2.54mm', 'common'),
-    ('DM', 3, 0, 'Sullins', 'PRPC008DAAN-RC', '35-PRPC008DAAN-RC-ND',
-     'Harness: 2x8 male header 2.54 mm for Elf II DM2-DM4', '2x8 male header 2.54mm', 'common'),
-    ('(jumper wires)', 2, 0, 'Adafruit', '266', '1528-1379-ND',
-     '40 female-female jumper wires, 150 mm: 35 between the boards, about 25 for the harness',
+    ('(jumper wires)', 1, 1, 'Adafruit', '266', '1528-1379-ND',
+     '40 female-female jumper wires, 150 mm: 35 between the boards and 2 for +5 V and GND '
+     '(the stripboard plugs into an Elf II slot itself, so no harness)',
      'female-female dupont jumper wires', 'common'),
     ('(stripboard)', 1, 0, '', '', '',
-     'Stripboard 2.54 mm, at least 41 strips x 34 holes (the layout in bus.html)', 'stripboard', 'common'),
+     'Stripboard 2.54 mm, 41 strips x 34 holes, 1.6 mm: it is also the slot card (bus.html)', 'stripboard', 'common'),
     ('(link wire)', 1, 0, '', '', '',
      'Insulated hook-up wire for the 40 links, about 1 m (30 AWG wire-wrap wire is easiest)',
      '30AWG wire wrap wire', 'common'),
@@ -268,7 +267,7 @@ def check_strip():
             seen.add(r)
     for r in sorted(want - seen):
         errors.append('stripboard part %s is not on bom-strip.csv' % r)
-    for r in sorted(seen - want - {'DM'}):
+    for r in sorted(seen - want):
         errors.append('bom-strip.csv part %s is not in the stripboard build' % r)
     return errors
 

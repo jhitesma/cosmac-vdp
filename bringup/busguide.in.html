@@ -146,7 +146,9 @@ const NOTE = {
   'Port switch': 'SW3 sets the card\'s ports: each switch from a module pad to ground.',
   'Cuts': 'Cut the strip on the copper side so its two parts carry different signals.',
   'Parts': 'Fit and solder the part in the holes shown.',
-  'Jumpers': 'A jumper wire from the perfboard\'s P pin to the stripboard pin of the same signal.'};
+  'Jumpers': 'A jumper wire from the perfboard\'s P pin to the stripboard pin of the same signal.',
+  'Slot edge': 'The stripboard\'s bottom edge is the card\'s edge connector: its strips meet the Elf II slot\'s even contacts.',
+  'Power wires': 'The slot\'s +5 V contacts (pins 2 and 4) are beyond the strips, so +5 V comes in on a wire.'};
 const U = 26;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
 const lc = it => 'var(--' + (D.lanes[it.group] || 'g') + ')';
@@ -162,6 +164,8 @@ function title(it) {
   if (it.group === 'Cuts') return it.cut.gap ? `Knife: strip ${it.cut.x + 1}, holes ${it.cut.between[0] + 1}|${it.cut.between[1] + 1}` : `Cut ${sh([it.cut.x, it.cut.y])}`;
   if (it.group === 'Parts') return it.pins ? `Header ${it.ref} (1 × ${it.pins.length})` : `${it.ref}${PARTS[it.ref].chip ? ' ' + PARTS[it.ref].chip : ''}`;
   if (it.group === 'Jumpers') return `${it.a} → ${it.b} (${it.net})`;
+  if (it.edge) return it.edge === 'fit' ? 'Check the fit and the orientation' : 'Bevel and clean the edge';
+  if (it.pwr) return `PWR ${it.pwr} (${it.net}) → Elf II ${it.pwr === '1' ? '+5 V' : 'GND'}`;
   if (it.board === 'strip') return `Link ${it.net}: ${it.a[0] + 1}/${it.a[1] + 1} → ${it.b[0] + 1}/${it.b[1] + 1}`;
   const a = it.a === 'G' ? 'module G' : it.a === 'SW3' ? 'SW3' : /^\d+$/.test(it.a) ? 'GP' + it.a : /^P\d/.test(it.a) ? it.a : 'module ' + it.a;
   return `${a} → ${it.b}`;
@@ -216,11 +220,17 @@ function drawPerf(it) {
 function drawStrip(it) {
   const [W, H] = D.size, miss = new Set(D.missing.map(m => m.join()));
   const copper = view === 'bottom';
-  const F = frame(-1.8, -2.2, W + .8, H + .6, copper);
+  const F = frame(-1.8, -2.2, W + .8, H + 2.6, copper);
   let s = `<rect width="100%" height="100%" fill="var(--soft)"/>` + F.rect(-.6, -.6, W - .4, H - .4, `rx="6" fill="var(--board)"`);
+  s += F.rect(-.6, D.slot[0] - .5, W - .4, H - .4, `fill="#7a8a9a" opacity=".18"`);
+  s += F.text(W / 2, D.slot[0] - .65, 'into the slot: nothing soldered below this line', `font-size="11" text-anchor="middle" fill="var(--mute)"`);
   for (let x = 0; x < W; x++) {
     s += F.rect(x - .4, -.45, x + .4, H - .55, `fill="var(--cu)" opacity="${copper ? .95 : .28}"`);
     if (x % 5 === 0 || x === W - 1) s += F.text(x, -1, String(x + 1), `font-size="12" text-anchor="middle" fill="var(--mute)"`);
+  }
+  for (const f of D.fingers) {
+    s += F.rect(f.x - .42, H - .55, f.x + .42, H + .25, `fill="${f.used ? '#d4a017' : '#9aa3ab'}"`);
+    s += `<text x="${F.X(f.x)}" y="${F.Y(H + .55)}" font-size="${f.used ? 8.5 : 7.5}" font-weight="${f.used ? 700 : 400}" fill="${f.used ? 'var(--ink)' : 'var(--mute)'}" text-anchor="end" transform="rotate(-90 ${F.X(f.x)} ${F.Y(H + .55)})">${esc(f.sig)}</text>`;
   }
   for (let y = 0; y < H; y++) if (y % 5 === 0 || y === H - 1) s += F.text(-1.2, y + .15, String(y + 1), `font-size="12" text-anchor="middle" fill="var(--mute)"`);
   for (const k of [[0, 0], [W - 2, 0], [0, H - 2], [W - 2, H - 2]]) s += F.rect(k[0] - .5, k[1] - .5, k[0] + 1.5, k[1] + 1.5, `rx="4" fill="#d9b979"`);
@@ -268,18 +278,19 @@ function drawStrip(it) {
     s += F.rect(h.at[0] - .38, h.at[1] - .38, h.at[0] + .38, h.at[1] + .38, `fill="#2a2a2a" opacity="${copper ? .4 : 1}" ${sel ? 'stroke="var(--o)" stroke-width="3"' : ''}`);
     s += `<text x="${F.X(h.at[0])}" y="${F.Y(h.at[1]) + 3}" font-size="8" font-weight="700" fill="#f3d38a" text-anchor="middle" opacity="${copper ? .4 : 1}">${esc(h.name.slice(1))}</text>`;
   }
-  s += F.text(-1.2, 10.2, 'S', `font-size="14" font-weight="700" fill="var(--ink)" text-anchor="middle"`) + F.text(30, 3.2, 'T', `font-size="14" font-weight="700" fill="var(--ink)" text-anchor="middle"`);
+  for (const k of ['S', 'T']) { const h = D.head.find(h => h.name[0] === k); s += F.text(h.at[0] - .9, h.at[1] + .2, k, `font-size="14" font-weight="700" fill="var(--ink)" text-anchor="middle"`); }
   for (const l of IT) {
-    if (l.board !== 'strip' || !l.net || l === it) continue;
+    if (l.board !== 'strip' || !Array.isArray(l.a) || l === it) continue;
     const d = ticks[l.id];
     s += F.line(l.a, l.b, `stroke="${lc(l)}" stroke-width="${d ? 3.4 : 2.4}" stroke-opacity="${copper ? .3 : d ? .95 : .6}" stroke-linecap="round" data-k="${IT.indexOf(l)}" style="cursor:pointer"`);
   }
-  if (it.board === 'strip' && it.net) {
+  if (it.board === 'strip' && Array.isArray(it.a)) {
     s += F.line(it.a, it.b, `stroke="var(--soft)" stroke-width="11" stroke-linecap="round"`) + F.line(it.a, it.b, `stroke="${lc(it)}" stroke-width="5.5" stroke-linecap="round"`);
     s += ring(F, it.a, lc(it)) + ring(F, it.b, lc(it));
   }
   if (it.group === 'Cuts') s += ring(F, [it.cut.x, it.cut.y], 'var(--cut)');
-  if (it.group === 'Jumpers') s += ring(F, it.bh, lc(it));
+  if (it.group === 'Jumpers' || it.pwr) s += ring(F, it.bh, lc(it));
+  if (it.edge) for (const f of D.fingers) if (f.used) s += `<circle cx="${F.X(f.x)}" cy="${F.Y(H - .2)}" r="7" fill="none" stroke="var(--o)" stroke-width="3"/>`;
   if (it.group === 'Parts') { const q = it.pins ? it.pins[0][1] : PARTS[it.ref].pins[0].at; s += ring(F, q, 'var(--o)'); }
   s += `<text x="12" y="${.7 * U}" font-size="16" font-weight="700" fill="var(--mute)">Stripboard, ${copper ? 'copper side (mirrored): cut here' : 'parts side'}</text>`;
   return [F, s];
@@ -312,6 +323,15 @@ function card() {
       rows.push(['Holes', p.pins.map(q => `${esc(q.n)}${q.l && q.l !== q.n ? ' ' + esc(q.l) : ''} → ${q.at[0] + 1}/${q.at[1] + 1}`).join(', ') + ' (strip/hole)']);
       if (p.kind === 'dip') note = 'Pin 1 is bottom-left, notch to the left, as drawn. Use a socket.';
     }
+  } else if (it.edge === 'fit') {
+    rows.push(['Where', 'the bottom edge (hole row 34) goes into an empty Elf II slot, copper facing the slot\'s even contacts: to the right, seen from the front of the Elf']);
+    rows.push(['Check', 'before any cut, with the Elf off: push the bare board in, then beep strip 39 (the 3rd from the right on the parts side) to a ground point: it must beep (pin 80, GND). Strip 3 should sit on pin 8 (/CLOCK). If strip 3 beeps to ground instead, the board is the other way round: stop and say so']);
+    note = 'There is no key. Mark the board and the slot so it always goes in the same way: one contact out puts the card\'s lines on the wrong signals.';
+  } else if (it.edge === 'edge') {
+    rows.push(['Do', 'file a small bevel along the bottom edge so it doesn\'t scrape the slot\'s springs; clean the copper fingers (fine abrasive pad, then alcohol); don\'t tin them']);
+    rows.push(['Keep clear', 'hole rows 32-34 go into the slot: no solder, links or parts there']);
+  } else if (it.pwr) {
+    rows.push(['From', `stripboard <b>PWR pin ${it.pwr}</b> · ${sh(it.bh)}`], ['To', it.pwr === '1' ? 'Elf II <b>+5 V</b>: DM2 pin 2 (or 4), or any +5 V point' : 'Elf II <b>GND</b>: DM2 pin 6 (or 8). The slot\'s pin 80 grounds the card too; this wire adds a second path']);
   } else if (it.group === 'Jumpers') {
     rows.push(['From', `perfboard <b>${esc(it.a)}</b> · ${ph(it.ah)}`], ['To', `stripboard <b>${esc(it.b)}</b> · ${sh(it.bh)}`], ['Signal', esc(it.net)]);
   } else {

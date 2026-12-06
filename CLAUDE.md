@@ -61,8 +61,9 @@ module); the spec is the contract and hardware conforms to it.
   localStorage) and republished by hand as the private artifact "VDP HDMI
   wiring" (ticks in its db). `busguide.py` + `busguide.in.html` generate
   `bus.html` from `buscard.py`: stage 2 split over the stage 1 perfboard
-  (module pads to header P, SW3) and a 41 × 34 stripboard (chips, J1),
-  joined by jumper wires; the stripboard's cuts and links are computed
+  (module pads to header P, SW3) and a 41 × 34 stripboard that is also
+  the Elf II slot card (edge fingers on the even contacts, Q-20), joined
+  by jumper wires; the stripboard's cuts and links are computed
   from the placement and every net checked. One tick-off step per wire,
   cut, link, part and jumper; deployed at `/bringup/bus.html`.
 - `bringup/pcb/` the through-hole bring-up board (Q-18): stages 1 and 2 on a

@@ -11,7 +11,8 @@ rows of 12) and the port switch SW3. Each module pad stage 2 uses is wired
 to its P pin; wires may cross pins (leave slack), inner ring first.
 
 Stripboard: 41 strips running top to bottom, 34 holes each, the corner
-2 x 2 holes missing (the mounting pads). Strip x, hole y from the top-left
+2 x 2 holes missing (the mounting pads). It is also the slot card: the
+strips' bottom ends are its edge fingers in an Elf II slot (see FINGERS). Strip x, hole y from the top-left
 as seen from the component side. Each chip lies across the strips, so every
 pin has a strip of its own; its module-side pins run straight down (or up)
 their strips to a single-row header S or T, so most module signals need no
@@ -72,36 +73,52 @@ PERF_SW3 = dip(6, 7, 16, 'right')
 SB_W, SB_H = 41, 34
 MISSING = {(x, y) for x in (0, 1, SB_W - 2, SB_W - 1) for y in (0, 1, SB_H - 2, SB_H - 1)}
 
-SB = {   # ref -> pin -> hole
-    'U4': dip(20, 0, 5, 'up'), 'U2': dip(20, 10, 5, 'up'), 'U3': dip(20, 20, 5, 'up'),
-    'U5': dip(14, 31, 5, 'up'), 'U6': dip(14, 14, 22, 'up'),
-    'J1': {**{str(n): (9 + n, 1) for n in range(1, 11)}, **{str(n): (11 + n, 1) for n in range(11, 20)}},
-    'J7': {'1': (37, 0), '2': (36, 0), '3': (35, 0), '4': (34, 0), '5': (33, 0)},
-    'J5': {'1': (24, 28)},
-    'R19': two((0, 3), (1, 3)),                     # +5 V (strip 0, U4's VCC) to OE5_N (strip 1)
-    'R22': two((20, 4), (27, 4)),
-    'JP5': two((27, 2), (27, 3)), 'JP7': two((37, 4), (37, 3)), 'JP8': two((35, 4), (35, 3)),
-    'JP9': two((33, 4), (33, 3)),
-    'JP1': two((34, 13), (35, 13)), 'JP2': two((36, 13), (37, 13)),
-    'JP3': two((35, 16), (35, 15)), 'JP4': two((37, 16), (37, 15)),
-    'R20': two((38, 18), (35, 18)), 'R21': two((38, 20), (37, 20)),
-    'JP6': two((23, 31), (24, 31)),
-    'C1': two((10, 3), (11, 3)), 'C2': two((20, 2), (21, 2)), 'C3': two((31, 2), (32, 2)),
-    'C4': two((0, 12), (1, 12)), 'C5': two((14, 20), (13, 20)), 'C6': two((0, 14), (1, 14)),
-    'C7': two((38, 24), (40, 24)),
-    'D2': {'K': (39, 12), 'A': (39, 16)}, 'D3': {'A': (19, 29), 'K': (23, 29)},
-}
-for k in range(8):                                 # across a cut on U4's B strips: DB below, D above
-    SB['R%d' % (11 + k)] = two((2 + k, 4), (2 + k, 1))
-KIND = {'U': 'dip', 'J': 'hdr', 'R': 'res', 'C': 'cap', 'D': 'dio'}
+# The stripboard is a slot card: its strips end at the bottom edge (hole row
+# 34) as fingers, copper side to the slot's even contacts (to the right, seen
+# from the front of the Elf II). Strips 3-39 meet even pins 8-80; strips
+# 1-2 and 40-41 are cut back at the corners and reach nothing, so +5 V
+# (pins 2, 4) comes in on a jumper wire (PWR). Bus pins: AVIELF2v1-Sch.pdf.
+EVEN = {2: '+5V', 4: '+5V', 6: 'CLOCK', 8: '/CLOCK', 10: '/LOAD', 12: '/DMA_IN', 14: 'RUN', 16: '/DMA_OUT',
+        18: 'Q', 20: '/INT', 22: 'SC1', 24: '/MWR', 26: 'SC0', 28: 'TPA', 30: '/MRD', 32: 'TPB',
+        34: 'D7', 36: 'A7', 38: 'D6', 40: 'A6', 42: 'D5', 44: 'A5', 46: 'D4', 48: 'A4', 50: 'D3',
+        52: 'A3', 54: 'D2', 56: 'A2', 58: 'D1', 60: 'A1', 62: 'D0', 64: 'A0', 66: '/EF1', 68: 'N2',
+        70: '/EF2', 72: 'N1', 74: '/EF3', 76: 'N0', 78: '/EF4', 80: 'GND', 82: 'GND', 84: 'X84', 86: 'BUS_CLK'}
+FINGER_ROW, SLOT_ROWS = SB_H - 1, 3          # the bottom 3 hole rows go into the slot: nothing there
+FINGERS = {x: 8 + 2 * (x - 2) for x in range(2, 39)}      # strip -> bus pin
+ELF_NET = {p: n for p, (n, _) in B.ELF.items()}            # bus pin -> card net (buscard.ELF)
 
-# module-side headers: S (in line with the chips' module pins), T (above U5)
-S_ROW, T_ROW = 10, 3
-S_PINS = [(1 + k, 'DOUT%d' % k) for k in range(8)] + [(9, 'GND')] + \
-         [(11 + k, 'DIN%d' % k) for k in range(8)] + [(19, 'GND')] + \
-         [(21 + i, n) for i, n in enumerate(['N0_3V', 'N1_3V', 'N2_3V', 'MRD_3V', 'TPB_3V', 'CLEAR_3V', 'Q_3V'])] + \
-         [(29, 'GND'), (31, 'DOE'), (33, 'INT_3V'), (35, 'FLAG_3V'), (37, 'GND'), (39, '+5V_MOD')]
-T_PINS = [(31, '+3V3'), (32, 'DMA_3V'), (34, 'LDR_DAT_3V'), (36, 'LDR_CLK_3V')]
+SB = {   # ref -> pin -> hole
+    'U4': dip(20, 2, 4, 'right'), 'U2': dip(20, 13, 4, 'right'), 'U3': dip(20, 24, 4, 'right'),
+    'U5': dip(14, 34, 4, 'right'), 'U6': dip(14, 2, 16, 'up'),
+    'PWR': {'1': (0, 3), '2': (1, 3)},              # +5 V and GND in on jumper wires
+    'J5': {'1': (10, 25)},
+    'R19': two((11, 9), (10, 9)),
+    'R22': two((33, 9), (26, 9)),
+    'JP1': two((37, 3), (37, 2)), 'JP2': two((35, 3), (35, 2)),
+    'JP5': two((26, 11), (26, 10)),
+    'JP7': two((34, 12), (35, 12)), 'JP8': two((36, 14), (37, 14)), 'JP9': two((38, 10), (39, 10)),
+    'JP3': two((9, 24), (8, 24)), 'R20': two((12, 26), (9, 26)),
+    'JP4': two((33, 15), (33, 16)), 'R21': two((30, 13), (33, 13)),
+    'JP6': two((11, 23), (10, 23)),
+    'C1': two((22, 9), (21, 9)), 'C2': two((33, 11), (32, 11)), 'C3': two((40, 13), (38, 13)),
+    'C4': two((0, 10), (1, 10)), 'C5': two((0, 17), (1, 17)), 'C6': two((0, 5), (1, 5)),
+    'C7': two((0, 14), (1, 14)),
+    'D2': {'K': (12, 5), 'A': (12, 9)}, 'D3': {'A': (7, 21), 'K': (11, 21)},
+}
+for k in range(8):                     # 220 Ω across a cut on U4's DB strips: DB above, D below
+    SB['R%d' % (11 + k)] = two((9 - k, 9), (9 - k, 12))
+KIND = {'U': 'dip', 'J': 'hdr', 'R': 'res', 'C': 'cap', 'D': 'dio', 'P': 'hdr'}
+NOT_ON_STRIP = ('U1', 'SW3', 'J6', 'J2', 'D1', 'DM', 'ELF', 'J1', 'J7')   # J1, J7: the fingers do it
+EXTRA = {'PWR': ('Power in: +5 V and GND on jumper wires (slot pins 2/4 are out of reach)',
+                 {'1': '+5V_BUS', '2': 'GND'})}
+
+# module-side headers: S above the chips (in line with their module pins), T below U5
+S_ROW, T_ROW = 2, 9
+S_PINS = [(2, 'GND')] + [(10 - k, 'DOUT%d' % k) for k in range(8)][::-1] + [(12, '+5V_MOD'), (13, 'GND')] + \
+         [(21 - k, 'DIN%d' % k) for k in range(8)][::-1] + [(24, 'GND')] + \
+         [(32 - i, n) for i, n in enumerate(['N0_3V', 'N1_3V', 'N2_3V', 'MRD_3V', 'TPB_3V', 'CLEAR_3V', 'Q_3V'])][::-1] + \
+         [(34, 'GND'), (36, 'FLAG_3V'), (38, 'INT_3V'), (40, 'DOE')]
+T_PINS = [(35, 'LDR_CLK_3V'), (37, 'LDR_DAT_3V'), (39, 'DMA_3V'), (40, '+3V3')]
 HEAD = [('S%d' % (i + 1), (x, S_ROW), n) for i, (x, n) in enumerate(S_PINS)] + \
        [('T%d' % (i + 1), (x, T_ROW), n) for i, (x, n) in enumerate(T_PINS)]
 
@@ -116,18 +133,27 @@ for g, ns in [('Data bus', ['D%d' % i for i in range(8)] + ['DB%d' % i for i in 
         GROUP_OF[n] = g
 LANE = {'Inner ring': 'in', 'Outer ring': 'out', 'Module power': 'v5', 'Port switch': 'x',
         'Data bus': 'd', 'Control': 'c', 'Interrupt, flag': 'o', 'Loader': 'l', 'X23': 'x',
-        'Ground': 'g', '+3.3 V': 'v3', '+5 V': 'v5', 'Cuts': 'cut', 'Jumpers': 'j', 'Parts': 'part'}
+        'Ground': 'g', '+3.3 V': 'v3', '+5 V': 'v5', 'Cuts': 'cut', 'Jumpers': 'j', 'Parts': 'part',
+        'Slot edge': 'part', 'Power wires': 'v5'}
 for _g in list(LANE):
     if _g in ('Data bus', 'Control', 'Interrupt, flag', 'Loader', 'X23', 'Ground', '+3.3 V', '+5 V'):
         LANE['Links: ' + _g] = LANE[_g]
 
 
 def nets_of(ref):
+    if ref in EXTRA:
+        return dict(EXTRA[ref][1])
     return {pin: net for pin, _, net in B.PARTS[ref][1]}
 
 
 def labels_of(ref):
+    if ref in EXTRA:
+        return {}
     return {pin: label for pin, label, _ in B.PARTS[ref][1]}
+
+
+def title_of(ref):
+    return EXTRA[ref][0] if ref in EXTRA else B.PARTS[ref][0]
 
 
 def stripboard():
@@ -145,16 +171,34 @@ def stripboard():
         if xy in pins:
             errors.append('header %s and %s.%s share hole %s' % (name, pins[xy][0], pins[xy][1], xy))
         pins[xy] = (name, '', net)
+    for xy, v in pins.items():
+        if xy[1] > FINGER_ROW - SLOT_ROWS:
+            errors.append('%s.%s at %s is in the slot' % (v[0], v[1], xy))
+    unused = set()
+    for x, bp in FINGERS.items():
+        net = ELF_NET.get(bp)
+        if net is None:
+            net = 'bus:' + EVEN[bp]
+            unused.add(x)
+        pins[(x, FINGER_ROW)] = ('finger', str(bp), net)
+    slot = {(x, y) for x in range(SB_W) for y in range(FINGER_ROW - SLOT_ROWS + 1, SB_H)}
+    edge = FINGER_ROW - SLOT_ROWS                 # unused fingers are cut here, at the slot's mouth
     # cuts: between neighbouring pins of different nets on a strip
     cuts, cut_holes = [], set()
     segs = []                                     # [x, y0, y1]
     for x in range(SB_W):
         col = sorted((y, pins[(x, y)][2]) for y in range(SB_H) if (x, y) in pins)
         bounds = []
+        if x in unused and len(col) == 1:          # a bare strip on an unused bus line: cut it anyway
+            cuts.append({'x': x, 'y': edge, 'gap': False, 'between': [edge - 1, FINGER_ROW]})
+            cut_holes.add((x, edge))
+            bounds.append((edge - 1, edge + 1))
         for (ya, na), (yb, nb) in zip(col, col[1:]):
             if na == nb:
                 continue
-            free = [y for y in range(ya + 1, yb) if (x, y) not in MISSING]
+            free = [y for y in range(ya + 1, yb) if (x, y) not in MISSING and (x, y) not in slot]
+            if x in unused and yb == FINGER_ROW and edge in free:
+                free = [edge]
             if free:
                 y = free[len(free) // 2]
                 cuts.append({'x': x, 'y': y, 'gap': False, 'between': [ya, yb]})
@@ -174,11 +218,12 @@ def stripboard():
         ns = {pins[(x, y)][2] for y in range(y0, y1 + 1) if (x, y) in pins}
         seg_net.append(ns.pop() if len(ns) == 1 else None)
         seg_free.append([(x, y) for y in range(y0, y1 + 1)
-                         if (x, y) not in pins and (x, y) not in MISSING and (x, y) not in cut_holes])
+                         if (x, y) not in pins and (x, y) not in MISSING and (x, y) not in cut_holes
+                         and (x, y) not in slot])
     # links: per net, join its segments shortest first
     by_net = collections.defaultdict(list)
     for i, n in enumerate(seg_net):
-        if n and not n.startswith('nc:'):
+        if n and not n.startswith(('nc:', 'bus:')):
             by_net[n].append(i)
     links, used = [], set()
 
@@ -216,8 +261,18 @@ def stripboard():
     # every stripboard pin with a net shares it with something
     count = collections.Counter(v[2] for v in pins.values())
     for xy, (ref, pin, net) in pins.items():
-        if not net.startswith('nc:') and count[net] < 2:
+        if not net.startswith(('nc:', 'bus:')) and count[net] < 2:
             errors.append('%s%s on net %s is connected to nothing' % (ref, '.' + pin if pin else '', net))
+    # the bus pins the netlist puts on the slot are where the fingers say
+    reach = collections.defaultdict(list)
+    for bp, net in ELF_NET.items():
+        reach[net].append(bp in FINGERS.values())
+    for net, ok in reach.items():
+        if not any(ok) and net not in ('+5V_BUS', 'X23'):   # +5 V: PWR; X23: J5, a flying wire
+            errors.append('bus net %s reaches no finger' % net)
+    for bp, sig in B.AVI_BUS.items():
+        if bp in EVEN and EVEN[bp].lstrip('/') != sig:
+            errors.append('bus pin %d: EVEN says %s, buscard.AVI_BUS %s' % (bp, EVEN[bp], sig))
     return pins, cuts, segs, seg_net, links, errors
 
 
@@ -285,10 +340,10 @@ def build():
     errors += e2
     # the netlist must be fully covered: every bus card part placed somewhere
     for ref in B.PARTS:
-        if ref not in SB and ref not in ('U1', 'SW3', 'J6', 'J2', 'D1', 'DM', 'ELF'):
+        if ref not in SB and ref not in NOT_ON_STRIP:
             errors.append('%s is not placed' % ref)
     for ref, p in SB.items():
-        for pin, _, net in B.PARTS[ref][1]:
+        for pin, net in nets_of(ref).items():
             if pin not in p:
                 errors.append('%s pin %s (%s) has no hole' % (ref, pin, net))
     items = []
@@ -297,6 +352,8 @@ def build():
     for w in pwires:
         w['id'] = 'p|%s|%s' % (w['a'], w['b']) if w['a'] != 'SW3' else 'p|%s|%s' % (w['ah'], w['bh'])
         items.append(w)
+    items.append({'board': 'strip', 'group': 'Slot edge', 'id': 'e|fit', 'edge': 'fit'})
+    items.append({'board': 'strip', 'group': 'Slot edge', 'id': 'e|edge', 'edge': 'edge'})
     for i, c in enumerate(sorted(cuts, key=lambda c: (c['y'], c['x']))):
         items.append({'board': 'strip', 'group': 'Cuts', 'id': 'c|%s|%s' % (c['x'], c['y']), 'cut': c})
     gorder = ['Data bus', 'Control', 'Interrupt, flag', 'Loader', 'X23', 'Ground', '+3.3 V', '+5 V']
@@ -305,12 +362,15 @@ def build():
                   'id': 'l|%s|%s|%s' % (l['net'], l['a'], l['b'])})
         items.append(l)
     # parts, low ones first
-    rank = {'R': 0, 'D': 1, 'C': 2, 'J': 4, 'U': 5}
+    rank = {'R': 0, 'D': 1, 'C': 2, 'J': 4, 'P': 4, 'U': 5}
     for ref in sorted(SB, key=lambda r: (rank[r[0]] + (2 if r.startswith('JP') else 0), r)):
         items.append({'board': 'strip', 'group': 'Parts', 'id': 'f|' + ref, 'ref': ref})
     for hname, rows in (('S', [h for h in HEAD if h[0][0] == 'S']), ('T', [h for h in HEAD if h[0][0] == 'T'])):
         items.append({'board': 'strip', 'group': 'Parts', 'id': 'f|' + hname, 'ref': hname,
                       'pins': [[h[0], list(h[1]), h[2]] for h in rows]})
+    for pin, what in (('1', '+5V'), ('2', 'GND')):
+        items.append({'board': 'strip', 'group': 'Power wires', 'id': 'w|PWR.' + pin, 'net': what,
+                      'pwr': pin, 'bh': list(SB['PWR'][pin])})
     for p in P:
         s = next(h for h in HEAD if h[0] == p['to'])
         items.append({'board': 'both', 'group': 'Jumpers', 'id': 'j|%s|%s' % (p['name'], s[0]), 'net': p['net'],
@@ -318,7 +378,7 @@ def build():
     parts = []
     for ref, p in SB.items():
         lab, nets = labels_of(ref), nets_of(ref)
-        part = {'ref': ref, 'kind': KIND[ref[0]], 'title': B.PARTS[ref][0], 'chip': CHIP.get(ref, ''),
+        part = {'ref': ref, 'kind': KIND[ref[0]], 'title': title_of(ref), 'chip': CHIP.get(ref, ''),
                 'pins': [{'n': n, 'at': list(xy), 'net': nets.get(n, ''), 'l': lab.get(n, n)} for n, xy in p.items()]}
         if ref.startswith('JP'):
             part['kind'] = 'jp'
@@ -332,6 +392,8 @@ def build():
            'pins': [{'n': n, 'at': list(xy), 'net': nets_of('SW3')[n], 'l': n} for n, xy in PERF_SW3.items()]}
     return {'items': items, 'parts': parts, 'segs': [s + [n] for s, n in zip(segs, seg_net)],
             'head': [{'name': n, 'at': list(xy), 'net': net} for n, xy, net in HEAD], 'P': P,
+            'fingers': [{'x': x, 'pin': bp, 'sig': EVEN[bp], 'used': bp in ELF_NET} for x, bp in FINGERS.items()],
+            'slot': [FINGER_ROW - SLOT_ROWS + 1, FINGER_ROW],
             'core': core, 'sw3': sw3, 'size': [SB_W, SB_H], 'missing': sorted(MISSING), 'stats': stats,
             'lanes': LANE, 'coreNames': G.CORE_NAMES}, errors
 
