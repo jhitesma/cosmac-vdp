@@ -799,6 +799,11 @@ load's init-cycle report was always "had a TPB" (X left at -1); a load
 ignored the host losing power (now stopped from the interrupt); F and M
 answered K while armed (now E); and the staging time at 6.4 MHz is
 tight (GPIO 45 now shows the service time on a scope; BUSCARD.md step 4).
+**Next (user, 2026-12-07 evening):** the console on the stage 1 build,
+then cosmac_vdp_txb.uf2 alone (power-on screen; `s` gives late lines and
+the slowest line's render time), then the breakout test. Flashing needs
+no BOOTSEL button: every build has the SDK's 1200-baud and picotool
+(`load -f`) resets.
 
 ### Q-12 · Palette writes during the frame ("racing the beam")
 The OUT 2 demo (`web/examples/out2.asm`) rewrites the floor's 128 palette
