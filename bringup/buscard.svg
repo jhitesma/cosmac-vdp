@@ -2,7 +2,7 @@
 <style>.b{fill:#fffdf6;stroke:#333;stroke-width:1.2}.w{stroke:#333;stroke-width:1.2}.t{font-size:15px;font-weight:bold}.r{font-size:12px;font-weight:bold}.s{font-size:10.5px;fill:#444}.p{font-size:11px}.n{font-size:11px;fill:#a03010;font-weight:bold}</style>
 <rect width="100%" height="100%" fill="#fff"/>
 <text x="20" y="28" class="t">COSMAC VDP stage 2: 1802 bus interface (AVI Elf II). Pins with the same net name are connected</text>
-<rect x="40" y="50" width="250" height="594" class="b"/>
+<rect x="40" y="50" width="250" height="610" class="b"/>
 <text x="46" y="64" class="r">U1</text>
 <text x="80" y="64" class="s">Waveshare Core2350B1 (bus side; video </text>
 <text x="80" y="76" class="s">and USB as in wiring.svg) </text>
@@ -17,123 +17,126 @@
 <text x="319" y="126" class="n">GND</text>
 <text x="48" y="142" class="p">2 GPIO2</text>
 <line x1="290" y1="138" x2="315" y2="138" class="w"/>
-<text x="319" y="142" class="n">DOUT0</text>
+<text x="319" y="142" class="n">INT_3V</text>
 <text x="48" y="158" class="p">3 GPIO3</text>
 <line x1="290" y1="154" x2="315" y2="154" class="w"/>
-<text x="319" y="158" class="n">DOUT1</text>
+<text x="319" y="158" class="n">FLAG_3V</text>
 <text x="48" y="174" class="p">4 GPIO4</text>
 <line x1="290" y1="170" x2="315" y2="170" class="w"/>
-<text x="319" y="174" class="n">DOUT2</text>
+<text x="319" y="174" class="n">LDR_CLK_3V</text>
 <text x="48" y="190" class="p">5 GPIO5</text>
 <line x1="290" y1="186" x2="315" y2="186" class="w"/>
-<text x="319" y="190" class="n">DOUT3</text>
+<text x="319" y="190" class="n">LDR_DAT_3V</text>
 <text x="48" y="206" class="p">6 GPIO6</text>
 <line x1="290" y1="202" x2="315" y2="202" class="w"/>
-<text x="319" y="206" class="n">DOUT4</text>
+<text x="319" y="206" class="n">Q_3V</text>
 <text x="48" y="222" class="p">7 GPIO7</text>
 <line x1="290" y1="218" x2="315" y2="218" class="w"/>
-<text x="319" y="222" class="n">DOUT5</text>
+<text x="319" y="222" class="n">PSEL0</text>
 <text x="48" y="238" class="p">8 GPIO8</text>
 <line x1="290" y1="234" x2="315" y2="234" class="w"/>
-<text x="319" y="238" class="n">DOUT6</text>
+<text x="319" y="238" class="n">PSEL1</text>
 <text x="48" y="254" class="p">9 GPIO9</text>
 <line x1="290" y1="250" x2="315" y2="250" class="w"/>
-<text x="319" y="254" class="n">DOUT7</text>
+<text x="319" y="254" class="n">PSEL2</text>
 <text x="48" y="270" class="p">10 GPIO10</text>
 <line x1="290" y1="266" x2="315" y2="266" class="w"/>
-<text x="319" y="270" class="n">DOE</text>
-<text x="48" y="286" class="p">11 GPIO11</text>
+<text x="319" y="270" class="n">HOSTPWR_3V</text>
+<text x="48" y="286" class="p">20 GPIO20</text>
 <line x1="290" y1="282" x2="315" y2="282" class="w"/>
-<text x="319" y="286" class="n">TPB_3V</text>
-<text x="48" y="302" class="p">20 GPIO20</text>
+<text x="319" y="286" class="n">DIN0</text>
+<text x="48" y="302" class="p">21 GPIO21</text>
 <line x1="290" y1="298" x2="315" y2="298" class="w"/>
-<text x="319" y="302" class="n">DIN0</text>
-<text x="48" y="318" class="p">21 GPIO21</text>
+<text x="319" y="302" class="n">DIN1</text>
+<text x="48" y="318" class="p">22 GPIO22</text>
 <line x1="290" y1="314" x2="315" y2="314" class="w"/>
-<text x="319" y="318" class="n">DIN1</text>
-<text x="48" y="334" class="p">22 GPIO22</text>
+<text x="319" y="318" class="n">DIN2</text>
+<text x="48" y="334" class="p">23 GPIO23</text>
 <line x1="290" y1="330" x2="315" y2="330" class="w"/>
-<text x="319" y="334" class="n">DIN2</text>
-<text x="48" y="350" class="p">23 GPIO23</text>
+<text x="319" y="334" class="n">DIN3</text>
+<text x="48" y="350" class="p">24 GPIO24</text>
 <line x1="290" y1="346" x2="315" y2="346" class="w"/>
-<text x="319" y="350" class="n">DIN3</text>
-<text x="48" y="366" class="p">24 GPIO24</text>
+<text x="319" y="350" class="n">DIN4</text>
+<text x="48" y="366" class="p">25 GPIO25</text>
 <line x1="290" y1="362" x2="315" y2="362" class="w"/>
-<text x="319" y="366" class="n">DIN4</text>
-<text x="48" y="382" class="p">25 GPIO25</text>
+<text x="319" y="366" class="n">DIN5</text>
+<text x="48" y="382" class="p">26 GPIO26</text>
 <line x1="290" y1="378" x2="315" y2="378" class="w"/>
-<text x="319" y="382" class="n">DIN5</text>
-<text x="48" y="398" class="p">26 GPIO26</text>
+<text x="319" y="382" class="n">DIN6</text>
+<text x="48" y="398" class="p">27 GPIO27</text>
 <line x1="290" y1="394" x2="315" y2="394" class="w"/>
-<text x="319" y="398" class="n">DIN6</text>
-<text x="48" y="414" class="p">27 GPIO27</text>
+<text x="319" y="398" class="n">DIN7</text>
+<text x="48" y="414" class="p">28 GPIO28</text>
 <line x1="290" y1="410" x2="315" y2="410" class="w"/>
-<text x="319" y="414" class="n">DIN7</text>
-<text x="48" y="430" class="p">28 GPIO28</text>
+<text x="319" y="414" class="n">N0_3V</text>
+<text x="48" y="430" class="p">29 GPIO29</text>
 <line x1="290" y1="426" x2="315" y2="426" class="w"/>
-<text x="319" y="430" class="n">N0_3V</text>
-<text x="48" y="446" class="p">29 GPIO29</text>
+<text x="319" y="430" class="n">N1_3V</text>
+<text x="48" y="446" class="p">30 GPIO30</text>
 <line x1="290" y1="442" x2="315" y2="442" class="w"/>
-<text x="319" y="446" class="n">N1_3V</text>
-<text x="48" y="462" class="p">30 GPIO30</text>
+<text x="319" y="446" class="n">N2_3V</text>
+<text x="48" y="462" class="p">31 GPIO31</text>
 <line x1="290" y1="458" x2="315" y2="458" class="w"/>
-<text x="319" y="462" class="n">N2_3V</text>
-<text x="48" y="478" class="p">31 GPIO31</text>
+<text x="319" y="462" class="n">DOUT0</text>
+<text x="48" y="478" class="p">32 GPIO32</text>
 <line x1="290" y1="474" x2="315" y2="474" class="w"/>
-<text x="319" y="478" class="n">MRD_3V</text>
-<text x="48" y="494" class="p">32 GPIO32</text>
+<text x="319" y="478" class="n">DOUT1</text>
+<text x="48" y="494" class="p">33 GPIO33</text>
 <line x1="290" y1="490" x2="315" y2="490" class="w"/>
-<text x="319" y="494" class="n">CLEAR_3V</text>
-<text x="48" y="510" class="p">33 GPIO33</text>
+<text x="319" y="494" class="n">DOUT2</text>
+<text x="48" y="510" class="p">34 GPIO34</text>
 <line x1="290" y1="506" x2="315" y2="506" class="w"/>
-<text x="319" y="510" class="n">INT_3V</text>
-<text x="48" y="526" class="p">34 GPIO34</text>
+<text x="319" y="510" class="n">DOUT3</text>
+<text x="48" y="526" class="p">35 GPIO35</text>
 <line x1="290" y1="522" x2="315" y2="522" class="w"/>
-<text x="319" y="526" class="n">FLAG_3V</text>
+<text x="319" y="526" class="n">DOUT4</text>
 <text x="48" y="542" class="p">36 GPIO36</text>
 <line x1="290" y1="538" x2="315" y2="538" class="w"/>
-<text x="319" y="542" class="n">PSEL0</text>
+<text x="319" y="542" class="n">DOUT5</text>
 <text x="48" y="558" class="p">37 GPIO37</text>
 <line x1="290" y1="554" x2="315" y2="554" class="w"/>
-<text x="319" y="558" class="n">PSEL1</text>
+<text x="319" y="558" class="n">DOUT6</text>
 <text x="48" y="574" class="p">38 GPIO38</text>
 <line x1="290" y1="570" x2="315" y2="570" class="w"/>
-<text x="319" y="574" class="n">PSEL2</text>
+<text x="319" y="574" class="n">DOUT7</text>
 <text x="48" y="590" class="p">40 GPIO40</text>
 <line x1="290" y1="586" x2="315" y2="586" class="w"/>
-<text x="319" y="590" class="n">LDR_CLK_3V</text>
+<text x="319" y="590" class="n">MRD_3V</text>
 <text x="48" y="606" class="p">41 GPIO41</text>
 <line x1="290" y1="602" x2="315" y2="602" class="w"/>
-<text x="319" y="606" class="n">LDR_DAT_3V</text>
+<text x="319" y="606" class="n">TPB_3V</text>
 <text x="48" y="622" class="p">42 GPIO42</text>
 <line x1="290" y1="618" x2="315" y2="618" class="w"/>
-<text x="319" y="622" class="n">Q_3V</text>
+<text x="319" y="622" class="n">CLEAR_3V</text>
 <text x="48" y="638" class="p">43 GPIO43</text>
 <line x1="290" y1="634" x2="315" y2="634" class="w"/>
-<text x="319" y="638" class="n">DMA_3V</text>
-<text x="40" y="674" class="r">D1</text>
-<text x="80" y="674" class="n">USB_VBUS — +5V_MOD</text>
-<text x="80" y="688" class="s">1N5817 Schottky: USB 5 V to module</text>
-<text x="40" y="710" class="r">D2</text>
-<text x="80" y="710" class="n">+5V_BUS — +5V_MOD</text>
-<text x="80" y="724" class="s">1N5817 Schottky: bus 5 V to module</text>
-<rect x="40" y="734" width="250" height="66" class="b"/>
-<text x="46" y="748" class="r">J6</text>
-<text x="80" y="748" class="s">USB breakout (stage 1; VBUS now via </text>
-<text x="80" y="760" class="s">D1) </text>
-<text x="48" y="778" class="p">VBUS</text>
-<line x1="290" y1="774" x2="315" y2="774" class="w"/>
-<text x="319" y="778" class="n">USB_VBUS</text>
-<text x="48" y="794" class="p">GND</text>
+<text x="319" y="638" class="n">DOE</text>
+<text x="48" y="654" class="p">44 GPIO44</text>
+<line x1="290" y1="650" x2="315" y2="650" class="w"/>
+<text x="319" y="654" class="n">DMA_3V</text>
+<text x="40" y="690" class="r">D1</text>
+<text x="80" y="690" class="n">USB_VBUS — +5V_MOD</text>
+<text x="80" y="704" class="s">1N5817 Schottky: USB 5 V to module</text>
+<text x="40" y="726" class="r">D2</text>
+<text x="80" y="726" class="n">+5V_BUS — +5V_MOD</text>
+<text x="80" y="740" class="s">1N5817 Schottky: bus 5 V to module</text>
+<rect x="40" y="750" width="250" height="66" class="b"/>
+<text x="46" y="764" class="r">J6</text>
+<text x="80" y="764" class="s">USB breakout (stage 1; VBUS now via </text>
+<text x="80" y="776" class="s">D1) </text>
+<text x="48" y="794" class="p">VBUS</text>
 <line x1="290" y1="790" x2="315" y2="790" class="w"/>
-<text x="319" y="794" class="n">GND</text>
-<rect x="40" y="818" width="250" height="50" class="b"/>
-<text x="46" y="832" class="r">J2</text>
-<text x="80" y="832" class="s">HDMI breakout (stage 1; pin 18 now on </text>
-<text x="80" y="844" class="s">+5V_MOD) </text>
-<text x="48" y="862" class="p">18 +5 V</text>
-<line x1="290" y1="858" x2="315" y2="858" class="w"/>
-<text x="319" y="862" class="n">+5V_MOD</text>
+<text x="319" y="794" class="n">USB_VBUS</text>
+<text x="48" y="810" class="p">GND</text>
+<line x1="290" y1="806" x2="315" y2="806" class="w"/>
+<text x="319" y="810" class="n">GND</text>
+<rect x="40" y="834" width="250" height="50" class="b"/>
+<text x="46" y="848" class="r">J2</text>
+<text x="80" y="848" class="s">HDMI breakout (stage 1; pin 18 now on </text>
+<text x="80" y="860" class="s">+5V_MOD) </text>
+<text x="48" y="878" class="p">18 +5 V</text>
+<line x1="290" y1="874" x2="315" y2="874" class="w"/>
+<text x="319" y="878" class="n">+5V_MOD</text>
 <rect x="450" y="50" width="250" height="354" class="b"/>
 <text x="456" y="64" class="r">U2</text>
 <text x="490" y="64" class="s">74LVC245A at 3.3 V: data bus in (B to </text>
@@ -198,7 +201,7 @@
 <text x="458" y="398" class="p">11 B8</text>
 <line x1="700" y1="394" x2="725" y2="394" class="w"/>
 <text x="729" y="398" class="n">D7</text>
-<rect x="450" y="422" width="250" height="338" class="b"/>
+<rect x="450" y="422" width="250" height="354" class="b"/>
 <text x="456" y="436" class="r">U3</text>
 <text x="490" y="436" class="s">74LVC245A at 3.3 V: control in (B to </text>
 <text x="490" y="448" class="s">A) </text>
@@ -255,99 +258,101 @@
 <text x="729" y="722" class="n">Q</text>
 <text x="458" y="738" class="p">11 B8</text>
 <line x1="700" y1="734" x2="725" y2="734" class="w"/>
-<text x="729" y="738" class="n">GND</text>
+<text x="729" y="738" class="n">+5V_BUS</text>
 <text x="458" y="754" class="p">8 A7</text>
 <line x1="700" y1="750" x2="725" y2="750" class="w"/>
 <text x="729" y="754" class="n">Q_3V</text>
-<text x="458" y="772" class="s">A8 open</text>
-<rect x="450" y="792" width="250" height="354" class="b"/>
-<text x="456" y="806" class="r">U4</text>
-<text x="490" y="806" class="s">74AHCT245 at 5 V: data bus out (A to </text>
-<text x="490" y="818" class="s">B), INP cycles only </text>
-<text x="458" y="836" class="p">1 DIR</text>
-<line x1="700" y1="832" x2="725" y2="832" class="w"/>
-<text x="729" y="836" class="n">+5V_BUS</text>
-<text x="458" y="852" class="p">19 /OE</text>
-<line x1="700" y1="848" x2="725" y2="848" class="w"/>
-<text x="729" y="852" class="n">OE5_N</text>
-<text x="458" y="868" class="p">20 VCC</text>
-<line x1="700" y1="864" x2="725" y2="864" class="w"/>
-<text x="729" y="868" class="n">+5V_BUS</text>
-<text x="458" y="884" class="p">10 GND</text>
-<line x1="700" y1="880" x2="725" y2="880" class="w"/>
-<text x="729" y="884" class="n">GND</text>
-<text x="458" y="900" class="p">2 A1</text>
-<line x1="700" y1="896" x2="725" y2="896" class="w"/>
-<text x="729" y="900" class="n">DOUT0</text>
-<text x="458" y="916" class="p">3 A2</text>
-<line x1="700" y1="912" x2="725" y2="912" class="w"/>
-<text x="729" y="916" class="n">DOUT1</text>
-<text x="458" y="932" class="p">4 A3</text>
-<line x1="700" y1="928" x2="725" y2="928" class="w"/>
-<text x="729" y="932" class="n">DOUT2</text>
-<text x="458" y="948" class="p">5 A4</text>
-<line x1="700" y1="944" x2="725" y2="944" class="w"/>
-<text x="729" y="948" class="n">DOUT3</text>
-<text x="458" y="964" class="p">6 A5</text>
-<line x1="700" y1="960" x2="725" y2="960" class="w"/>
-<text x="729" y="964" class="n">DOUT4</text>
-<text x="458" y="980" class="p">7 A6</text>
-<line x1="700" y1="976" x2="725" y2="976" class="w"/>
-<text x="729" y="980" class="n">DOUT5</text>
-<text x="458" y="996" class="p">8 A7</text>
-<line x1="700" y1="992" x2="725" y2="992" class="w"/>
-<text x="729" y="996" class="n">DOUT6</text>
-<text x="458" y="1012" class="p">9 A8</text>
-<line x1="700" y1="1008" x2="725" y2="1008" class="w"/>
-<text x="729" y="1012" class="n">DOUT7</text>
-<text x="458" y="1028" class="p">18 B1</text>
-<line x1="700" y1="1024" x2="725" y2="1024" class="w"/>
-<text x="729" y="1028" class="n">DB0</text>
-<text x="458" y="1044" class="p">17 B2</text>
-<line x1="700" y1="1040" x2="725" y2="1040" class="w"/>
-<text x="729" y="1044" class="n">DB1</text>
-<text x="458" y="1060" class="p">16 B3</text>
-<line x1="700" y1="1056" x2="725" y2="1056" class="w"/>
-<text x="729" y="1060" class="n">DB2</text>
-<text x="458" y="1076" class="p">15 B4</text>
-<line x1="700" y1="1072" x2="725" y2="1072" class="w"/>
-<text x="729" y="1076" class="n">DB3</text>
-<text x="458" y="1092" class="p">14 B5</text>
-<line x1="700" y1="1088" x2="725" y2="1088" class="w"/>
-<text x="729" y="1092" class="n">DB4</text>
-<text x="458" y="1108" class="p">13 B6</text>
-<line x1="700" y1="1104" x2="725" y2="1104" class="w"/>
-<text x="729" y="1108" class="n">DB5</text>
-<text x="458" y="1124" class="p">12 B7</text>
-<line x1="700" y1="1120" x2="725" y2="1120" class="w"/>
-<text x="729" y="1124" class="n">DB6</text>
-<text x="458" y="1140" class="p">11 B8</text>
-<line x1="700" y1="1136" x2="725" y2="1136" class="w"/>
-<text x="729" y="1140" class="n">DB7</text>
-<text x="450" y="1176" class="r">R11</text>
-<text x="490" y="1176" class="n">DB0 — D0</text>
-<text x="490" y="1190" class="s">220 Ω series, U4 to the bus</text>
-<text x="450" y="1212" class="r">R12</text>
-<text x="490" y="1212" class="n">DB1 — D1</text>
-<text x="490" y="1226" class="s">220 Ω series, U4 to the bus</text>
-<text x="450" y="1248" class="r">R13</text>
-<text x="490" y="1248" class="n">DB2 — D2</text>
-<text x="490" y="1262" class="s">220 Ω series, U4 to the bus</text>
-<text x="450" y="1284" class="r">R14</text>
-<text x="490" y="1284" class="n">DB3 — D3</text>
-<text x="490" y="1298" class="s">220 Ω series, U4 to the bus</text>
-<text x="450" y="1320" class="r">R15</text>
-<text x="490" y="1320" class="n">DB4 — D4</text>
-<text x="490" y="1334" class="s">220 Ω series, U4 to the bus</text>
-<text x="450" y="1356" class="r">R16</text>
-<text x="490" y="1356" class="n">DB5 — D5</text>
-<text x="490" y="1370" class="s">220 Ω series, U4 to the bus</text>
-<text x="450" y="1392" class="r">R17</text>
-<text x="490" y="1392" class="n">DB6 — D6</text>
-<text x="490" y="1406" class="s">220 Ω series, U4 to the bus</text>
-<text x="450" y="1428" class="r">R18</text>
-<text x="490" y="1428" class="n">DB7 — D7</text>
-<text x="490" y="1442" class="s">220 Ω series, U4 to the bus</text>
+<text x="458" y="770" class="p">9 A8</text>
+<line x1="700" y1="766" x2="725" y2="766" class="w"/>
+<text x="729" y="770" class="n">HOSTPWR_3V</text>
+<rect x="450" y="794" width="250" height="354" class="b"/>
+<text x="456" y="808" class="r">U4</text>
+<text x="490" y="808" class="s">74AHCT245 at 5 V: data bus out (A to </text>
+<text x="490" y="820" class="s">B), INP cycles only </text>
+<text x="458" y="838" class="p">1 DIR</text>
+<line x1="700" y1="834" x2="725" y2="834" class="w"/>
+<text x="729" y="838" class="n">+5V_BUS</text>
+<text x="458" y="854" class="p">19 /OE</text>
+<line x1="700" y1="850" x2="725" y2="850" class="w"/>
+<text x="729" y="854" class="n">OE5_N</text>
+<text x="458" y="870" class="p">20 VCC</text>
+<line x1="700" y1="866" x2="725" y2="866" class="w"/>
+<text x="729" y="870" class="n">+5V_BUS</text>
+<text x="458" y="886" class="p">10 GND</text>
+<line x1="700" y1="882" x2="725" y2="882" class="w"/>
+<text x="729" y="886" class="n">GND</text>
+<text x="458" y="902" class="p">2 A1</text>
+<line x1="700" y1="898" x2="725" y2="898" class="w"/>
+<text x="729" y="902" class="n">DOUT0</text>
+<text x="458" y="918" class="p">3 A2</text>
+<line x1="700" y1="914" x2="725" y2="914" class="w"/>
+<text x="729" y="918" class="n">DOUT1</text>
+<text x="458" y="934" class="p">4 A3</text>
+<line x1="700" y1="930" x2="725" y2="930" class="w"/>
+<text x="729" y="934" class="n">DOUT2</text>
+<text x="458" y="950" class="p">5 A4</text>
+<line x1="700" y1="946" x2="725" y2="946" class="w"/>
+<text x="729" y="950" class="n">DOUT3</text>
+<text x="458" y="966" class="p">6 A5</text>
+<line x1="700" y1="962" x2="725" y2="962" class="w"/>
+<text x="729" y="966" class="n">DOUT4</text>
+<text x="458" y="982" class="p">7 A6</text>
+<line x1="700" y1="978" x2="725" y2="978" class="w"/>
+<text x="729" y="982" class="n">DOUT5</text>
+<text x="458" y="998" class="p">8 A7</text>
+<line x1="700" y1="994" x2="725" y2="994" class="w"/>
+<text x="729" y="998" class="n">DOUT6</text>
+<text x="458" y="1014" class="p">9 A8</text>
+<line x1="700" y1="1010" x2="725" y2="1010" class="w"/>
+<text x="729" y="1014" class="n">DOUT7</text>
+<text x="458" y="1030" class="p">18 B1</text>
+<line x1="700" y1="1026" x2="725" y2="1026" class="w"/>
+<text x="729" y="1030" class="n">DB0</text>
+<text x="458" y="1046" class="p">17 B2</text>
+<line x1="700" y1="1042" x2="725" y2="1042" class="w"/>
+<text x="729" y="1046" class="n">DB1</text>
+<text x="458" y="1062" class="p">16 B3</text>
+<line x1="700" y1="1058" x2="725" y2="1058" class="w"/>
+<text x="729" y="1062" class="n">DB2</text>
+<text x="458" y="1078" class="p">15 B4</text>
+<line x1="700" y1="1074" x2="725" y2="1074" class="w"/>
+<text x="729" y="1078" class="n">DB3</text>
+<text x="458" y="1094" class="p">14 B5</text>
+<line x1="700" y1="1090" x2="725" y2="1090" class="w"/>
+<text x="729" y="1094" class="n">DB4</text>
+<text x="458" y="1110" class="p">13 B6</text>
+<line x1="700" y1="1106" x2="725" y2="1106" class="w"/>
+<text x="729" y="1110" class="n">DB5</text>
+<text x="458" y="1126" class="p">12 B7</text>
+<line x1="700" y1="1122" x2="725" y2="1122" class="w"/>
+<text x="729" y="1126" class="n">DB6</text>
+<text x="458" y="1142" class="p">11 B8</text>
+<line x1="700" y1="1138" x2="725" y2="1138" class="w"/>
+<text x="729" y="1142" class="n">DB7</text>
+<text x="450" y="1178" class="r">R11</text>
+<text x="490" y="1178" class="n">DB0 — D0</text>
+<text x="490" y="1192" class="s">220 Ω series, U4 to the bus</text>
+<text x="450" y="1214" class="r">R12</text>
+<text x="490" y="1214" class="n">DB1 — D1</text>
+<text x="490" y="1228" class="s">220 Ω series, U4 to the bus</text>
+<text x="450" y="1250" class="r">R13</text>
+<text x="490" y="1250" class="n">DB2 — D2</text>
+<text x="490" y="1264" class="s">220 Ω series, U4 to the bus</text>
+<text x="450" y="1286" class="r">R14</text>
+<text x="490" y="1286" class="n">DB3 — D3</text>
+<text x="490" y="1300" class="s">220 Ω series, U4 to the bus</text>
+<text x="450" y="1322" class="r">R15</text>
+<text x="490" y="1322" class="n">DB4 — D4</text>
+<text x="490" y="1336" class="s">220 Ω series, U4 to the bus</text>
+<text x="450" y="1358" class="r">R16</text>
+<text x="490" y="1358" class="n">DB5 — D5</text>
+<text x="490" y="1372" class="s">220 Ω series, U4 to the bus</text>
+<text x="450" y="1394" class="r">R17</text>
+<text x="490" y="1394" class="n">DB6 — D6</text>
+<text x="490" y="1408" class="s">220 Ω series, U4 to the bus</text>
+<text x="450" y="1430" class="r">R18</text>
+<text x="490" y="1430" class="n">DB7 — D7</text>
+<text x="490" y="1444" class="s">220 Ω series, U4 to the bus</text>
 <rect x="860" y="50" width="250" height="258" class="b"/>
 <text x="866" y="64" class="r">U5</text>
 <text x="900" y="64" class="s">74LVC06A at 3.3 V: inverting </text>
@@ -759,9 +764,9 @@
 <line x1="1520" y1="1542" x2="1545" y2="1542" class="w"/>
 <text x="1549" y="1546" class="n">X23</text>
 <text x="20" y="1590" class="s">Power: the Elf II bus +5 V feeds U4, U6 and the pull-ups directly, and the module through D2. USB 5 V reaches the module only through D1, never the bus.</text>
-<text x="20" y="1608" class="s">Reset-safe: RP2350 GPIO start as inputs with pull-downs, so DOE, INT and FLAG read 0; U5 then releases OE5_N (R19 holds U4 off), /INT and /FLAG.</text>
+<text x="20" y="1608" class="s">Reset-safe: R23-R28 hold U5 inputs at 0 (and RP2350 GPIO start as inputs with pull-downs), so U5 releases OE5_N (R19 holds U4 off), /INT, /FLAG, the loader EFs and /DMA_IN. U3 A8 (GPIO 10) reads 1 only while the host is powered.</text>
 <text x="20" y="1626" class="s">Elf II settings: 1861 removed; /FLAG to EF2 (bus pin 70); JP3/JP4 off (the Elf II has 22 kΩ pull-ups); JP6 on only with no other card in the system.</text>
 <text x="20" y="1644" class="s">Main-board J4 stays on N2 while the card is on ports 2/3 (SW3 = 2). For ports 6/7 (SW3 = 6), move it to X23 and fit JP6.</text>
 <text x="20" y="1662" class="s">Bring-up uses the DM harness (ports 2/3, /INT not connected). The ELF slot pins are for the PCB, or a pogo-pin fixture pressed onto an empty slot.</text>
-<text x="20" y="1680" class="s">Loader (SPEC 3.4): the RP2350 is a cosmac-loader bridge on its second USB serial port. GPIO 40/41 via U5 to /EF3 (clock) and /EF1 (data), Q via U3 to GPIO 42; cosmac-load --clock-ef 3 --data-ef 1. DMA loading: GPIO 43 via U5 to /DMA_IN (bus pin 12).</text>
+<text x="20" y="1680" class="s">Loader (SPEC 3.4): the RP2350 is a cosmac-loader bridge on its second USB serial port. GPIO 4/5 via U5 to /EF3 (clock) and /EF1 (data), Q via U3 to GPIO 6; cosmac-load --clock-ef 3 --data-ef 1. DMA loading: GPIO 44 via U5 to /DMA_IN (bus pin 12).</text>
 </svg>

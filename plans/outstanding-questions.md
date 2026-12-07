@@ -163,6 +163,31 @@ breakout's pin labels.
 `bringup/bus.html` (busguide.py) is the step-by-step guide, `bom-strip.csv`
 the parts. The Nano is dropped (Q-16): the RP2350 is the loader. Not built
 yet; parts to order.
+**2026-12-06:** parts ordered, with a spare of each chip; the design as
+ordered is tagged `stage2-strip-v1`.
+**Decided 2026-12-07 (user): stripboard v2**, from the design review (Q-23)
+and before any stage 2 wiring. No new chips; resistors from stock:
+- 10 kΩ pull-downs R23-R28 on all six 74LVC06A inputs (DOE, INT, FLAG,
+  loader clock and data, DMA): a loose jumper wire or an unplugged module
+  must leave U4 off and every open-drain line released, not floating.
+- 100 kΩ pull-downs R29-R32 on N0-N2 and TPB (bus side), so they read 0
+  with the card out of its slot.
+- Host-power sense: U3 B8 on +5V_BUS, A8 to GPIO 10. The firmware leaves
+  the bus alone (DOUT low, DOE off, no decoding) unless it reads 1. Not a
+  guarantee on its own: an unpowered U4 back-fed through DOUT could lift
+  +5V_BUS, so the rule above (DOUT low except during an INP) stands.
+- GPIO remap (pins.h): every bus line, /DMA_IN and /CLEAR included, in
+  20-46, one PIO block with base 16; slow lines (INT, FLAG, loader EFs, Q,
+  port switch, power sense) on 2-10; 39, 45, 46 and 11 kept for card
+  memory (Q-21). GPIO 35 is no longer reserved for CLKOUT (Q-13). The
+  firmware drives DOE, INT, FLAG and DMA low as outputs from the start.
+Result: bus.html 107 cuts (6 by knife), 56 links, 36 jumpers, 42 perfboard
+wires; `BUSCARD.md` "What this build can test" lists every option against
+it. **Open:** SW3 = 0 or 7 is undefined in SPEC §3.2 and pins.h (propose:
+card off the bus). For the bus-monitor step: at the end of an OUT cycle
+/MRD may rise before N clears, a brief false INP; log the N-to-/MRD skew
+before ever enabling DOE, and commit an INP's side effects (VDATA advance)
+only at TPB.
 
 ### Q-16 · cosmac-loader on the card, and the chip-down PCB
 **Decided 2026-12-04 (user):** the card carries
@@ -313,6 +338,17 @@ Open:
   fitting or Basic swaps don't pay, see `pcb/elf2/ORDER.md`). Order once
   the breadboard bring-up proves the design; spares could sell for
   $40-50. The `elf2-card` branch stays unmerged until then.
+- **2026-12-07: changes rev A needs before ordering** (design review and
+  stripboard v2): the GPIO remap (pins.h changed on main; card.py's check
+  will fail after a merge until the card follows it); 10 kΩ pull-downs on
+  the 74LVC06A inputs; host-power sense (a spare 74LVC245 input on bus
+  +5 V); the /DMA_IN net (GPIO 44 to bus pin 12) it doesn't have; a
+  Schottky (BAT43/BAT85) for D3, since X23 crosses two diode drops into the
+  main board's 47 kΩ (about 3.9 V against a 3.5 V CMOS VIH); a footprint
+  or decision for CLKOUT (Q-13); and footprints kept free for card memory
+  (Q-21). Also untested by the stripboard: the chip-down RP2350, crystal,
+  flash, PSRAM, LDO, USB-C and ESD parts, the HDMI connector and the real
+  finger geometry.
 
 ### Q-18 · Through-hole bring-up PCB
 Stage 1 on perfboard was hard to wire (Q-02, 2026-12-06), so stages 1 and 2
@@ -353,6 +389,9 @@ the blitter and PSRAM: for example clk_sys 252 MHz with clk_hstx divided by 2
 (needs a core-voltage bump; one RP2350-PiZero project runs 252 MHz at 1.20 V).
 **Action:** decide when the bus-capture firmware starts; measure PSRAM
 bandwidth against the 8 bpp full-screen mode.
+**2026-12-07 (design review):** SPEC §2 says 25.175 MHz / 59.94 Hz (CEA-861);
+`dvi.c` makes 25.2 MHz / 60.00 Hz (VESA). Frame-exact comparisons with the
+model drift by 0.1 %: settle which one the spec means.
 
 ### Q-20 · The stripboard as an Elf II slot card (edge fingers)
 Raised 2026-12-06 (user): the 41 × 34 stripboard fits an AVI Elf II slot:
@@ -389,6 +428,16 @@ at row 31, +5 V and GND in on a 2-pin PWR header (jumper wires to DM2), J1,
 J7 and the DM harness gone from this build, X23 left on J5 for a flying
 wire. 103 cuts, 52 links. bom-strip.csv follows. The guide's first step
 beeps strip 39 to ground before any cut, to confirm the orientation.
+**2026-12-07 (design review):** that check passes face-reversed too
+(strip 39 then lands on odd pin 7, also GND), and reversed the N0 and N1
+strips would sit on the ±8 V pins. Added a second check: strip 4 beeps to
+RN1 pin 3 on the main board (/DMA_IN, slot pin 12) only with the copper on
+the even contacts. **Confirmed 2026-12-07 (user):** the corner copper is
+missing (strips 1, 2, 40, 41 reach nothing) and the board sits in the slot
+with no sideways play. **±8 V:** nothing on the main board makes 8 V: +8V
+is the adapter's raw input after D3 (before the 7805), put on the bus by
+jumper J+8V; −8 V would come from U1, not fitted (its silkscreen says
+−12 V, for the giant board). The guide says to leave J+8V and J−8V open.
 
 ### Q-19 · Loading over DMA instead of the EF-line loader
 Raised 2026-12-06 (user): load programs by DMA, so nothing is keyed in.
@@ -442,8 +491,87 @@ while armed, and aborts without driving the bus if TPB pulses arrive while
 /CLEAR is still low (that is LOAD mode). Also: JP5 on is needed to see
 /CLEAR, so whether a host reset resets the card's registers should become
 firmware policy rather than the jumper.
+**Corrected 2026-12-07 (design review, confirmed):** the trailing
+`C0 hh ll` is never executed. DMA-in stores at R(0) and increments it, and
+after the last DMA cycle the CPU fetches at R(0) too: the address after
+the last byte stored, not the branch. **Decided 2026-12-07 (user):** the PC
+tells the loader the host's memory map, and the card streams the whole
+64 K address space so R(0) wraps to 0000 (65,536 cycles, about 0.3 s at
+1.79 MHz), the image where it belongs and filler elsewhere. The map is
+needed because memory is not just 32 K or 64 K:
+- stock AVI Elf II: 32 K CY62256 with A15 not decoded (its /CE is only
+  RAM_CE, pin 69), so it repeats at 8000; the DIP switch (A8-A14 to RN4
+  pull-downs) makes it smaller and repeat more often, down to 256 bytes. The
+  image is repeated once per copy, or a later copy overwrites it;
+- the ELF II SD card (128 K 628128, banked: 8000-BFFF is a 16 K window
+  switched by a 74LS259 latch), the Hyperboard and the Elf 2K disk card
+  ground RAM_CE and supply all memory themselves, each with a ROM that
+  sits at 0000 after reset (BOOT flip-flops). DMA writes there are lost
+  and the wrap ends in that ROM, so the program is started from its
+  monitor; only the 64 K mapped at reset is loaded;
+- writes to ROM or empty addresses are harmless; memory-mapped I/O at
+  high addresses would be written, so the map can mark it.
+SPEC §3.4 rewritten to match. /DMA_IN (GPIO 44) and /CLEAR (GPIO 42) are
+now in the bus PIO's window, so the one-cycle release can be timed in PIO.
 
 ## 🟡 Open decisions
+
+### Q-23 · Design review, 2026-12-07
+An independent review (another model, read-only, given the repo, the
+`elf2-card` branch and the AVI schematics) before the stripboard is wired.
+Its findings and where they went: the DMA end address (Q-19, fixed in
+SPEC §3.4); the face-reversed slot check (Q-20, second check added); U5
+input pull-downs and host-power sense (Q-15, stripboard v2); /DMA_IN and
+/CLEAR outside the bus PIO window (fixed by the GPIO remap, Q-15); CLKOUT
+(Q-13); X23 margin and rev A changes (Q-17); pixel clock (Q-04); INP
+decode edges and SW3 = 0/7 (Q-15). Stale text it found: BUSCARD.md's
+harness sections and JP1 note (rewritten), bom-strip.csv's link count
+(now from the guide: 56 links). Checked with no issue: chip pinouts and
+'245/'06/'27 polarities, the Elf II's drive of the card's lines (RUN by a
+4049, /DMA_IN diode-isolated with RN1, EF1-4, /INT and D0-D7 22 kΩ
+pull-ups), Ioff on the LVC parts, D1/D2, loader.c and loader_rp.c, dvi.c,
+the elf2-card edge-finger arithmetic.
+
+### Q-21 · Memory on the card (RAM, boot ROM, storage) — shelved
+Raised 2026-12-07 (user): could the card add RAM and/or storage? How the
+AVI expansion cards do it (their schematics in github.com/awasson/AVI-ELF-II
+`notes/`): the ELF II SD card, the Hyperboard and the Elf 2K disk card all
+tie **RAM_CE** (bus pin 69, odd side) to GND, switching the main board's
+RAM off for good, and supply the whole 64 K themselves: each latches A8-A15
+from the bus's A0-A7 at TPA (74HC573) and decodes its own RAM and ROM, with
+a boot flip-flop that maps the ROM at 0000 after reset.
+For the VDP card the same scheme would need: the bus's A0-A7 (separate
+pins from D0-D7, 36-64 even, reachable by the fingers), TPA (28) and /MWR
+(24) as inputs, RAM_CE grounded by a jumper or a slow open-drain output
+(flying wire: pin 69 is out of the fingers' reach), and the card answering
+every memory cycle (U4 drives reads). On the stripboard: one more
+74LVC245A for A0-A7 sharing U2's GPIO through the two chips' /OE (one
+select GPIO, 39), another input for TPA and /MWR (45, 46), RAM_CE on 11.
+How much: the RP2350 has 520 KB; with 256 KB of VRAM and the firmware,
+perhaps 200 KB is left, two or three 64 K banks. The module's 2 MB PSRAM
+could hold more, but it is slower and shares the flash interface.
+Worth it on a stock Elf II (more RAM, a boot ROM, storage behind a port);
+not with an SD card, Hyperboard or disk card, which already supply memory
+and would collide with it.
+**Decided 2026-12-07 (user): shelved** until the video firmware works and
+shows how much RAM is left. The DMA loader with a memory map (Q-19) needs
+no boot ROM. Later idea (user): a version of Elf/OS
+(github.com/fourstix/Elfos-Diskless-Rom; MiniDOS, github.com/dmadole/
+MiniDOS-kernel) that uses the card for its console and, with card memory,
+for RAM and a disk. A first step needs no card memory: a BIOS console that
+writes to the card's text mode. Licences not checked yet.
+
+### Q-22 · Powering the host from the card's USB — shelved
+Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
+D3 1N4001 → VR1 LM7805 → +5 V, with no diode from VO to VI, so feeding
++5 V back into VO with no adapter is not guaranteed safe for the 7805;
+S5 wouldn't switch USB power; the card's D2 now stops USB 5 V reaching the
+bus on purpose. Current: the 1861 is out with this card, and the user's
+display is the MAX7219 matrix card, not TIL311s (those, and the giant
+board's ±8 V, would be marked incompatible). Would need: a protection
+diode on the host (or an ideal-diode / load switch on the card), a jumper,
+and the 5 V budget (USB-C up to 3 A with CC advertised, 0.5 A from a PC
+port). **Shelved 2026-12-07 (user).**
 
 ### Q-10 · Opcode 0x68 on an 1802, and the assembler's port check
 0x68 would be `INP 0`. The CDP1802A data sheet (Intersil file 1305.2, 1999;
@@ -612,6 +740,10 @@ made exactly enough (an integer divider of clk_sys won't hit it; a PIO
 fractional divider adds jitter); level shifting to 5 V; what happens to the
 Elf II's timing (1861 video, cassette, serial) at other speeds. Like the
 loader (SPEC 3.4), it would go into the spec as an optional card function.
+**2026-12-07:** the stripboard v2 GPIO map no longer reserves GPIO 35 for
+CLKOUT (it is DOUT4 now); 3.3 V also can't meet the 1802's 3.5 V VIH. If
+CLKOUT or the Elf II clock idea is accepted, the PCB needs a free GPIO and
+a 5 V buffer (for example U6 as 74HCT27, its spare gate) via a jumper.
 
 ### Q-14 · Host bus timing above 6.4 MHz (GitHub #2)
 #2 proposes guaranteeing back-to-back accesses for a 12 MHz 1802 (1.33 us

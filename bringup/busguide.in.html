@@ -326,7 +326,9 @@ function card() {
     }
   } else if (it.edge === 'fit') {
     rows.push(['Where', 'the bottom edge (hole row 34) goes into an empty Elf II slot, copper facing the slot\'s even contacts: to the right, seen from the front of the Elf']);
-    rows.push(['Check', 'before any cut, with the Elf off: push the bare board in, then beep strip 39 (the 3rd from the right on the parts side) to a ground point: it must beep (pin 80, GND). Strip 3 should sit on pin 8 (/CLOCK). If strip 3 beeps to ground instead, the board is the other way round: stop and say so']);
+    rows.push(['Check 1', 'before any cut, with the Elf off: push the bare board in, then beep strip 39 (the 3rd from the right on the parts side) to a ground point: it must beep (pin 80, GND). If strip 3 beeps to ground instead, the board is end for end: stop and say so']);
+    rows.push(['Check 2', 'which face touches: beep strip 4 to pin 3 of RN1 on the Elf\'s main board (the 22 kΩ resistor pack; pin 3 is /DMA_IN, slot pin 12). It must beep. Check 1 passes either way round, because the odd row has a GND (pin 7) where strip 39 lands when the board is face-reversed; this one only passes with the copper on the even contacts']);
+    rows.push(['Jumpers', 'leave the main board\'s J+8V and J-8V open: J+8V puts the adapter\'s raw input on the bus']);
     note = 'There is no key. Mark the board and the slot so it always goes in the same way: one contact out puts the card\'s lines on the wrong signals.';
   } else if (it.edge === 'edge') {
     rows.push(['Do', 'file a small bevel along the bottom edge so it doesn\'t scrape the slot\'s springs; clean the copper fingers (fine abrasive pad, then alcohol); don\'t tin them']);

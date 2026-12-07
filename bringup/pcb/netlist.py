@@ -62,7 +62,7 @@ for i in range(1, 7):
     FOOTPRINTS['C%d' % i] = 'Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P2.50mm'
 for i in range(1, 10):
     FOOTPRINTS['JP%d' % i] = HDR % 2
-for r in list(range(1, 9)) + list(range(11, 25)):
+for r in list(range(1, 9)) + list(range(11, 33)):
     FOOTPRINTS['R%d' % r] = R_H
 
 # KiCad's diode footprints: pad 1 is the cathode (the band)

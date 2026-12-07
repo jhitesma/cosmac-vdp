@@ -10,14 +10,29 @@
 #include "tusb.h"
 
 #include "dvi.h"
+#include "pins.h"
 #include "loader_rp.h"
 #include "pattern.h"
 
 static uint8_t framebuf[DVI_WIDTH * DVI_HEIGHT];
 
+// The bus outputs (each through a 74LVC06A with a 10 kΩ pull-down): drive
+// them at 0, released, from the start, instead of leaving them to the
+// GPIO's own pull-downs (design review 2026-12-07). Nothing here drives the
+// 1802 bus yet.
+static void bus_outputs_released(void) {
+    static const unsigned pins[] = {PIN_DOE, PIN_INT, PIN_FLAG, PIN_LDR_DMA};
+    for (unsigned i = 0; i < sizeof pins / sizeof pins[0]; i++) {
+        gpio_init(pins[i]);
+        gpio_put(pins[i], 0);
+        gpio_set_dir(pins[i], GPIO_OUT);
+    }
+}
+
 int main(void) {
     // 126 MHz: the HSTX serialiser runs from clk_sys and needs 5 x 25.2 MHz.
     set_sys_clock_khz(126000, true);
+    bus_outputs_released();
     tusb_init();            // before stdio: it expects TinyUSB running (usb_descriptors.c)
     stdio_init_all();
     loader_rp_init();

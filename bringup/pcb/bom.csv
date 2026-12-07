@@ -8,7 +8,8 @@ Quantity,Manufacturer Part Number,Manufacturer,DigiKey Part Number,Customer Refe
 10,MFR-25FBF52-270R,Yageo,MFR-25FBF52-270R-ND,R1-R8,270 Ω 1% 1/4 W metal film (HSTX to HDMI),8,270R 1/4W metal film 1%,yes
 10,MFR-25FBF52-220R,Yageo,MFR-25FBF52-220R-ND,R11-R18,220 Ω 1% 1/4 W metal film (U4 to the bus),8,220R 1/4W metal film 1%,yes
 5,MFR-25FBF52-2K2,Yageo,MFR-25FBF52-2K2-ND,R19,2.2 kΩ 1% 1/4 W metal film (U4 /OE pull-up),1,2.2K 1/4W metal film 1%,yes
-5,MFR-25FBF52-10K,Yageo,10.0KXBK-ND,R20 R21 R22,10 kΩ 1% 1/4 W metal film (pull-ups),3,10K 1/4W metal film 1%,yes
+11,MFR-25FBF52-10K,Yageo,10.0KXBK-ND,R20-R28,10 kΩ 1% 1/4 W metal film (pull-ups; pull-downs on U5's inputs),9,10K 1/4W metal film 1%,yes
+6,MFR-25FBF52-100K,Yageo,100KXBK-ND,R29-R32,"100 kΩ 1% 1/4 W metal film (pull-downs on N0-N2, TPB)",4,100K 1/4W metal film 1%,yes
 10,FG18X7R1H104KNT06,TDK,445-173265-1-ND,C1-C6,"100 nF 50 V X7R ceramic, radial, 2.5 mm",6,100nF 50V ceramic radial,yes
 2,ESK106M025AC3AA,KEMET,399-ESK106M025AC3AA-ND,C7,"10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch",1,10uF 25V electrolytic radial,yes
 3,110-43-320-41-001000,Mill-Max,ED90036-ND,sockets U2 U3 U4,DIP-20 socket 0.3 in (machined; a plain one is fine),3,20 pin IC socket,yes

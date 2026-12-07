@@ -30,14 +30,16 @@ def part(ref, title, pins):
 
 part('U1', 'Waveshare Core2350B1 (bus side; video and USB as in wiring.svg)',
      [('VB', 'VBUS', '+5V_MOD'), ('3V', '3V3', '+3V3'), ('G', 'GND', 'GND')] +
-     [('%d' % (2 + i), 'GPIO%d' % (2 + i), 'DOUT%d' % i) for i in range(8)] +
-     [('10', 'GPIO10', 'DOE'), ('11', 'GPIO11', 'TPB_3V')] +
+     # GPIO 2-11: slow lines, outside the bus PIO's window (pins.h)
+     [('2', 'GPIO2', 'INT_3V'), ('3', 'GPIO3', 'FLAG_3V'), ('4', 'GPIO4', 'LDR_CLK_3V'),
+      ('5', 'GPIO5', 'LDR_DAT_3V'), ('6', 'GPIO6', 'Q_3V'), ('7', 'GPIO7', 'PSEL0'),
+      ('8', 'GPIO8', 'PSEL1'), ('9', 'GPIO9', 'PSEL2'), ('10', 'GPIO10', 'HOSTPWR_3V')] +
+     # GPIO 20-46: every bus line, in the window of a PIO block with base 16
      [('%d' % (20 + i), 'GPIO%d' % (20 + i), 'DIN%d' % i) for i in range(8)] +
-     [('28', 'GPIO28', 'N0_3V'), ('29', 'GPIO29', 'N1_3V'), ('30', 'GPIO30', 'N2_3V'),
-      ('31', 'GPIO31', 'MRD_3V'), ('32', 'GPIO32', 'CLEAR_3V'), ('33', 'GPIO33', 'INT_3V'),
-      ('34', 'GPIO34', 'FLAG_3V'), ('36', 'GPIO36', 'PSEL0'), ('37', 'GPIO37', 'PSEL1'),
-      ('38', 'GPIO38', 'PSEL2'), ('40', 'GPIO40', 'LDR_CLK_3V'), ('41', 'GPIO41', 'LDR_DAT_3V'),
-      ('42', 'GPIO42', 'Q_3V'), ('43', 'GPIO43', 'DMA_3V')])
+     [('28', 'GPIO28', 'N0_3V'), ('29', 'GPIO29', 'N1_3V'), ('30', 'GPIO30', 'N2_3V')] +
+     [('%d' % (31 + i), 'GPIO%d' % (31 + i), 'DOUT%d' % i) for i in range(8)] +
+     [('40', 'GPIO40', 'MRD_3V'), ('41', 'GPIO41', 'TPB_3V'), ('42', 'GPIO42', 'CLEAR_3V'),
+      ('43', 'GPIO43', 'DOE'), ('44', 'GPIO44', 'DMA_3V')])
 
 part('J6', 'USB breakout (stage 1; VBUS now via D1)', [('VBUS', 'VBUS', 'USB_VBUS'), ('GND', 'GND', 'GND')])
 part('J2', 'HDMI breakout (stage 1; pin 18 now on +5V_MOD)', [('18', '+5 V', '+5V_MOD')])
@@ -54,8 +56,11 @@ part('U3', '74LVC245A at 3.3 V: control in (B to A)',
       ('2', 'A1', 'N0_3V'), ('3', 'A2', 'N1_3V'), ('4', 'A3', 'N2_3V'), ('5', 'A4', 'MRD_3V'),
       ('6', 'A5', 'TPB_3V'), ('7', 'A6', 'CLEAR_3V'),
       ('18', 'B1', 'N0'), ('17', 'B2', 'N1'), ('16', 'B3', 'N2'), ('15', 'B4', 'MRD'),
-      ('14', 'B5', 'TPB'), ('13', 'B6', 'CLEAR_IN'), ('12', 'B7', 'Q'), ('11', 'B8', 'GND'),
-      ('8', 'A7', 'Q_3V')])
+      ('14', 'B5', 'TPB'), ('13', 'B6', 'CLEAR_IN'), ('12', 'B7', 'Q'), ('11', 'B8', '+5V_BUS'),
+      ('8', 'A7', 'Q_3V'), ('9', 'A8', 'HOSTPWR_3V')])
+# B8 on the bus's +5 V: A8 reads 1 only while the host is powered (and the
+# card is in its slot), so the firmware leaves the bus alone otherwise
+# (Ioff: U3 B inputs take no current from an unpowered host).
 
 part('U4', '74AHCT245 at 5 V: data bus out (A to B), INP cycles only',
      [('1', 'DIR', '+5V_BUS'), ('19', '/OE', 'OE5_N'), ('20', 'VCC', '+5V_BUS'), ('10', 'GND', 'GND')] +
@@ -74,6 +79,16 @@ part('U5', '74LVC06A at 3.3 V: inverting open-drain outputs (5 V tolerant)',
       ('11', '5A', 'LDR_DAT_3V'), ('10', '5Y', 'LDR_DAT_OD'),
       ('13', '6A', 'DMA_3V'), ('12', '6Y', 'DMA_OD')])
 part('R19', '2.2 kΩ: U4 /OE pull-up (off unless the RP2350 drives DOE)', [('1', '1', '+5V_BUS'), ('2', '2', 'OE5_N')])
+
+# Pull-downs. U5's inputs come over loose jumper wires: if one falls off, or
+# the module is unplugged, the input must read 0 (U4 off, nothing pulled),
+# not float. The RP2350's own pull-downs are not enough on their own
+# (design review 2026-12-07; erratum RP2350-E9). The N lines and TPB read 0
+# with the card out of its slot.
+for i, net in enumerate(['DOE', 'INT_3V', 'FLAG_3V', 'LDR_CLK_3V', 'LDR_DAT_3V', 'DMA_3V']):
+    part('R%d' % (23 + i), '10 kΩ: %s pull-down (U5 input)' % net, [('1', '1', net), ('2', '2', 'GND')])
+for i, net in enumerate(['N0', 'N1', 'N2', 'TPB']):
+    part('R%d' % (29 + i), '100 kΩ: %s pull-down (bus side)' % net, [('1', '1', net), ('2', '2', 'GND')])
 
 part('JP1', 'Jumper: /INT out', [('1', '1', 'INT_OD'), ('2', '2', '/INT')])
 part('JP2', 'Jumper: /FLAG out', [('1', '1', 'FLAG_OD'), ('2', '2', '/FLAG')])
@@ -166,7 +181,7 @@ AVI_BUS = {1: '+5V', 2: '+5V', 3: '+5V', 4: '+5V', 5: 'GND', 7: 'GND', 80: 'GND'
            42: 'D5', 46: 'D4', 50: 'D3', 54: 'D2', 58: 'D1', 62: 'D0', 66: 'EF1',
            68: 'N2', 70: 'EF2', 72: 'N1', 74: 'EF3', 76: 'N0', 78: 'EF4'}
 
-NOT_FITTED = {'U3': 'A8 open', 'U6': '3Y open'}
+NOT_FITTED = {'U6': '3Y open'}
 
 
 def pins_h():
@@ -182,7 +197,8 @@ def pins_h():
     for k, net in [('DOE', 'DOE'), ('TPB', 'TPB_3V'), ('N0', 'N0_3V'), ('N1', 'N1_3V'),
                    ('N2', 'N2_3V'), ('MRD', 'MRD_3V'), ('CLEAR', 'CLEAR_3V'),
                    ('INT', 'INT_3V'), ('FLAG', 'FLAG_3V'), ('LDR_CLK', 'LDR_CLK_3V'),
-                   ('LDR_DAT', 'LDR_DAT_3V'), ('LDR_Q', 'Q_3V'), ('LDR_DMA', 'DMA_3V')]:
+                   ('LDR_DAT', 'LDR_DAT_3V'), ('LDR_Q', 'Q_3V'), ('LDR_DMA', 'DMA_3V'),
+                   ('HOSTPWR', 'HOSTPWR_3V')]:
         want[defs[k]] = net
     return want
 
@@ -262,11 +278,11 @@ def svg(path):
         bottom = max(bottom, y)
     notes = [
         'Power: the Elf II bus +5 V feeds U4, U6 and the pull-ups directly, and the module through D2. USB 5 V reaches the module only through D1, never the bus.',
-        'Reset-safe: RP2350 GPIO start as inputs with pull-downs, so DOE, INT and FLAG read 0; U5 then releases OE5_N (R19 holds U4 off), /INT and /FLAG.',
+        'Reset-safe: R23-R28 hold U5 inputs at 0 (and RP2350 GPIO start as inputs with pull-downs), so U5 releases OE5_N (R19 holds U4 off), /INT, /FLAG, the loader EFs and /DMA_IN. U3 A8 (GPIO 10) reads 1 only while the host is powered.',
         'Elf II settings: 1861 removed; /FLAG to EF2 (bus pin 70); JP3/JP4 off (the Elf II has 22 kΩ pull-ups); JP6 on only with no other card in the system.',
         'Main-board J4 stays on N2 while the card is on ports 2/3 (SW3 = 2). For ports 6/7 (SW3 = 6), move it to X23 and fit JP6.',
         'Bring-up uses the DM harness (ports 2/3, /INT not connected). The ELF slot pins are for the PCB, or a pogo-pin fixture pressed onto an empty slot.',
-        'Loader (SPEC 3.4): the RP2350 is a cosmac-loader bridge on its second USB serial port. GPIO 40/41 via U5 to /EF3 (clock) and /EF1 (data), Q via U3 to GPIO 42; cosmac-load --clock-ef 3 --data-ef 1. DMA loading: GPIO 43 via U5 to /DMA_IN (bus pin 12).',
+        'Loader (SPEC 3.4): the RP2350 is a cosmac-loader bridge on its second USB serial port. GPIO 4/5 via U5 to /EF3 (clock) and /EF1 (data), Q via U3 to GPIO 6; cosmac-load --clock-ef 3 --data-ef 1. DMA loading: GPIO 44 via U5 to /DMA_IN (bus pin 12).',
     ]
     for i, n in enumerate(notes):
         out.append('<text x="20" y="%d" class="s">%s</text>' % (bottom + 20 + 18 * i, html.escape(n)))

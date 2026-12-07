@@ -67,7 +67,7 @@ for r, row in enumerate(CORE):
 INNER = {(c, r) for c in range(1, 9) for r in range(1, 9) if c in (1, 8) or r in (1, 8)}
 SILK = {'+3V3': '3V', '+5V_MOD': 'VB'}
 P_COLS, P_ROWS, P_X, P_Y = 12, 3, -1, 12          # header P: 3 rows of 12 below the module
-PERF_SW3 = dip(6, 7, 16, 'right')
+PERF_SW3 = dip(6, -1, 16, 'right')
 
 # ================================================================ stripboard
 SB_W, SB_H = 41, 34
@@ -104,6 +104,11 @@ SB = {   # ref -> pin -> hole
     'C4': two((0, 10), (1, 10)), 'C5': two((0, 17), (1, 17)), 'C6': two((0, 5), (1, 5)),
     'C7': two((0, 14), (1, 14)),
     'D2': {'K': (12, 5), 'A': (12, 9)}, 'D3': {'A': (7, 21), 'K': (11, 21)},
+    # pull-downs (stripboard v2): 10 kΩ on U5's inputs, 100 kΩ on N0-N2 and TPB
+    'R23': two((40, 3), (39, 3)), 'R24': two((38, 0), (34, 0)), 'R25': two((36, 3), (33, 3)),
+    'R26': two((35, 10), (32, 10)), 'R27': two((37, 10), (38, 12)), 'R28': two((39, 14), (38, 14)),
+    'R29': two((36, 25), (38, 25)), 'R30': two((5, 21), (8, 21)), 'R31': two((29, 13), (32, 13)),
+    'R32': two((14, 28), (16, 28)),
 }
 for k in range(8):                     # 220 Ω across a cut on U4's DB strips: DB above, D below
     SB['R%d' % (11 + k)] = two((9 - k, 9), (9 - k, 12))
@@ -117,7 +122,7 @@ S_ROW, T_ROW = 2, 9
 S_PINS = [(2, 'GND')] + [(10 - k, 'DOUT%d' % k) for k in range(8)][::-1] + [(12, '+5V_MOD'), (13, 'GND')] + \
          [(21 - k, 'DIN%d' % k) for k in range(8)][::-1] + [(24, 'GND')] + \
          [(32 - i, n) for i, n in enumerate(['N0_3V', 'N1_3V', 'N2_3V', 'MRD_3V', 'TPB_3V', 'CLEAR_3V', 'Q_3V'])][::-1] + \
-         [(34, 'GND'), (36, 'FLAG_3V'), (38, 'INT_3V'), (40, 'DOE')]
+         [(25, 'HOSTPWR_3V'), (34, 'GND'), (36, 'FLAG_3V'), (38, 'INT_3V'), (40, 'DOE')]
 T_PINS = [(35, 'LDR_CLK_3V'), (37, 'LDR_DAT_3V'), (39, 'DMA_3V'), (40, '+3V3')]
 HEAD = [('S%d' % (i + 1), (x, S_ROW), n) for i, (x, n) in enumerate(S_PINS)] + \
        [('T%d' % (i + 1), (x, T_ROW), n) for i, (x, n) in enumerate(T_PINS)]
@@ -276,19 +281,65 @@ def stripboard():
     return pins, cuts, segs, seg_net, links, errors
 
 
+def assign(cost):
+    """Minimum-cost assignment (Hungarian method) of rows to columns of a
+    square cost matrix: returns the column for each row."""
+    n = len(cost)
+    INF = float('inf')
+    u, v, p, way = [0] * (n + 1), [0] * (n + 1), [0] * (n + 1), [0] * (n + 1)
+    for i in range(1, n + 1):
+        p[0], j0 = i, 0
+        minv, used = [INF] * (n + 1), [False] * (n + 1)
+        while True:
+            used[j0] = True
+            i0, delta, j1 = p[j0], INF, 0
+            for j in range(1, n + 1):
+                if not used[j]:
+                    cur = cost[i0 - 1][j - 1] - u[i0] - v[j]
+                    if cur < minv[j]:
+                        minv[j], way[j] = cur, j0
+                    if minv[j] < delta:
+                        delta, j1 = minv[j], j
+            for j in range(n + 1):
+                if used[j]:
+                    u[p[j]] += delta
+                    v[j] -= delta
+                else:
+                    minv[j] -= delta
+            j0 = j1
+            if p[j0] == 0:
+                break
+        while j0:
+            j1 = way[j0]
+            p[j0] = p[j1]
+            j0 = j1
+    col = [0] * n
+    for j in range(1, n + 1):
+        col[p[j] - 1] = j - 1
+    return col
+
+
 def perfboard():
     """Header P pins in the order of S then T, three to a column, and the
     module wires to them."""
-    order = [(n, name) for name, _, n in HEAD]
-    P = []
-    for i, (net, sname) in enumerate(order):
-        col, row = divmod(i, P_ROWS)
-        P.append({'name': 'P%d' % (i + 1), 'at': [P_X + col, P_Y + row], 'net': net, 'to': sname})
-    wires, errors = [], []
     u1 = {}
     for _, label, net in B.PARTS['U1'][1]:
         u1[net] = SILK.get(net, {'GND': 'G'}.get(net, label.replace('GPIO', '')))
     gnd_pads = PAD['G']
+    # Each S/T signal gets the P pin nearest its module pad: the jumpers are
+    # loose, so P's order needn't follow S's, and a minimum-length matching
+    # has no crossing wires.
+    slots = [[P_X + i // P_ROWS, P_Y + i % P_ROWS] for i in range(len(HEAD))]
+    def pad_of(net, slot):
+        if net == 'GND':
+            return min(gnd_pads, key=lambda q: math.dist(q, slot))
+        return PAD[u1[net]][0] if net in u1 else slot
+    cost = [[math.dist(pad_of(n, sl), sl) for sl in slots] for _, _, n in HEAD]
+    P = [None] * len(slots)
+    for h, sl in enumerate(assign(cost)):
+        name, _, net = HEAD[h]
+        P[sl] = {'name': 'P%d' % (sl + 1), 'at': slots[sl], 'net': net, 'to': name}
+    wires, errors = [], []
     prev = None
     for p in P:
         net = p['net']

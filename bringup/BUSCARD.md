@@ -3,17 +3,13 @@
 Stage 2 of bring-up connects the card to a real 1802. Stage 1
 (`BRINGUP.md`) only puts a picture on a monitor. This document covers the
 bus interface: level shifting, port decoding, the Elf II-specific `X23`
-output, and how to reach the Elf II's bus without a card-edge connector.
-The design is built on perfboard first. A PCB with edge fingers comes later
-(see the end).
+output, and how the stripboard build reaches the Elf II's bus: it is a slot
+card itself. A PCB comes later (see the end).
 
 ![Bus card netlist](buscard.svg)
 
-Parts: `BOM.md` and `bom-tht.csv` (upload it to DigiKey or Mouser).
-To build it, work from `checklist.html`: every placement, rail link and wire
-of the whole perfboard (stage 1 included), in build order, to tick off.
-It is generated from both netlists, so it always matches them. **Built on two
-boards** (the plan now): the module stays on the stage 1 perfboard with a
+Parts: `BOM.md` and `bom-strip.csv` (upload it to DigiKey or Mouser).
+**Built on two boards:** the module stays on the stage 1 perfboard with a
 header (P) below it, the chips go on a 41 × 34 stripboard, and jumper wires
 join the two. `bus.html`
 ([live](https://jhitesma.github.io/cosmac-vdp/bringup/bus.html)) is the
@@ -22,8 +18,11 @@ cut, link and part of the stripboard, and the jumpers, generated and
 checked against this netlist by `busguide.py`. The stripboard is also the
 slot card: its strips' ends are edge fingers on the slot's even contacts
 (Q-20), which carry every signal the card uses, so there is no harness;
-+5 V and GND come in on two jumper wires to DM2. `checklist.html` is the
-older single-perfboard plan.
++5 V and GND come in on two jumper wires to DM2. The parts were ordered
+for the design tagged `stage2-strip-v1`; the current design ("v2") adds
+pull-down resistors and host-power sense and moves the GPIO (Q-15), with
+no new chips. `checklist.html` is the older single-perfboard plan, wired
+to the DM headers (below).
 
 `buscard.svg` is generated from `buscard.py`, which also checks the design.
 `make test` fails if any net has fewer than two pins, if a module GPIO
@@ -46,7 +45,25 @@ male pins, so it stays removable. Stage 1's parts (USB breakout J6, buttons SW1/
 HDMI breakout J2, R1–R8) go on the same perfboard. Keep the HDMI wires under
 10 cm, so put the module near the HDMI breakout.
 
-### Reaching the Elf II bus: headers DM2–DM4
+### Reaching the Elf II bus: the stripboard is the slot card
+
+The stripboard's strips run to its bottom edge, and with the copper facing
+the slot's even contacts (to the right, seen from the front of the Elf II)
+strips 3-39 meet even pins 8-80 (Q-20). The even row carries every signal
+the card uses: D0-D7, N0-N2, /MRD, TPB, RUN (/CLEAR), Q, /INT, /EF1-/EF3,
+/DMA_IN and GND, so there is no harness and /INT is connected. Every finger
+the card doesn't use is cut at hole row 31, and hole rows 32-34 stay bare.
+Two things are out of reach: +5 V (pins 2 and 4, past the corner cut-outs)
+comes in on two jumper wires from the PWR header to DM2, and **X23** (pin
+23, odd side) needs a flying wire from J5 if the card is to drive it (ports
+6/7). Before cutting anything, `bus.html`'s first steps check the board's
+orientation with a meter, both ends and both faces. Leave the main board's
+J+8V and J−8V open.
+
+### Older plan: headers DM2–DM4
+
+`checklist.html` (the single-perfboard build) reaches the bus through the
+main board's DM2-DM4 headers instead. Kept for reference:
 
 The expansion slots stay empty for their real connectors. Bring-up taps the
 bus at **DM1–DM4** instead, the main board's 2 × 8 headers (0.1 in),
@@ -100,24 +117,6 @@ Two signals are missing, and bring-up does without them:
   with main-board J4 left on N2. Ports 6 and 7 wait for the PCB, or for one
   of your expansion cards, which drive X23 themselves.
 
-### Spring contacts in a slot, if you want the full bus
-
-The test-fixture form of an "inverted pogo pin" is a bed of nails: pogo
-pins with a pointed (cone or spear) tip, pressed into the plated holes so
-the tip seats on the hole's rim. This holds nothing in the hole and leaves
-the slot undamaged. No common off-the-shelf part expands inside a 1 mm
-hole the way a cleco does (none found so far).
-
-A fixture for one slot: perfboard, with pogo pins of about 1 mm barrel
-diameter (the common P75 size) soldered in two rows 0.2 in apart, matching
-the slot (2 × 43 holes, 0.1 in pitch, rows 0.2 in apart, 1.0 mm drills,
-measured from the AVI main board's drill file). Fit only the ~21 positions
-`ELF` lists in `buscard.svg`. Two unsoldered header pins in unused slot
-holes locate it, and something has to hold it down against the springs: a
-clamp, or screws to the board's mounting holes through standoffs. It works,
-but it is fiddlier than the DM headers. Only take this route if you need INT
-or X23 before the PCB exists.
-
 ### The program loader
 
 The RP2350 is also a
@@ -126,13 +125,14 @@ The RP2350 is also a
 over the module's own USB. The firmware presents two USB serial ports: the
 first is the console, the second speaks cosmac-loader's protocol, so
 `cosmac-load` works unchanged. The loader's default lines won't do, because
-the card's /FLAG is on /EF2 and the demos test it with `B2`. So GPIO 40
-(clock) drives **/EF3** and GPIO 41 (data) drives **/EF1**, which is free
+the card's /FLAG is on /EF2 and the demos test it with `B2`. So GPIO 4
+(clock) drives **/EF3** and GPIO 5 (data) drives **/EF1**, which is free
 while the 1861 is out, through U5's spare open-drain gates and jumpers JP7
-and JP8. Q comes back through U3's spare channel to GPIO 42. The Elf II
+and JP8. Q comes back through U3's spare channel to GPIO 6. The Elf II
 already pulls the EF lines up (RN3, 22 kΩ). For DMA loading (SPEC §3.4,
-Q-19; firmware still to come), GPIO 43 drives **/DMA_IN** through U5's
-last gate and JP9. J7, a 1 × 5 header, carries these lines and GND to the
+Q-19; firmware still to come), GPIO 44 drives **/DMA_IN** through U5's
+last gate and JP9. On the stripboard the fingers carry all of these. In
+the older DM-header plan, J7, a 1 × 5 header, carries them and GND to the
 harness:
 
 | Signal | J7 pin | Elf II pin |
@@ -160,24 +160,26 @@ on the Elf II needs EF1 or EF3.
 | Block | Part | Why |
 |---|---|---|
 | Data in | U2 74LVC245A at 3.3 V, B→A, always on | 5 V-tolerant inputs (SN74LVC245A data sheet). The RP2350's GPIO aren't 5 V-tolerant when unpowered. |
-| Control in | U3 74LVC245A: N0–N2, MRD, TPB, /CLEAR | Same reason. B7/B8 are grounded. |
+| Control in | U3 74LVC245A: N0–N2, MRD, TPB, /CLEAR, Q; B8 on bus +5 V | Same reason. A8 (GPIO 10) reads 1 only while the host is powered, so the firmware leaves the bus alone otherwise. R29–R32 (100 kΩ) pull N0–N2 and TPB to 0 with the card out of its slot. |
 | Data out | U4 74AHCT245 at 5 V, A→B, enabled only on the card's INP cycles | TTL-level inputs take 3.3 V and drive a full 5 V CMOS high, which the 1802 needs (SN74AHCT245 data sheet). R11–R18 (220 Ω) limit the current if a firmware bug ever drives the bus at the same time as something else. |
-| Open-drain outputs | U5 74LVC06A at 3.3 V: U4's /OE, /INT, /FLAG | Inverting, with open-drain outputs that tolerate 5 V (SN74LVC06A data sheet). Each output is active only while its GPIO is high, so the RP2350 in reset (inputs, pull-downs) or in BOOTSEL leaves the bus alone: R19 holds U4 off, and /INT and /FLAG float to the host's pull-ups. |
+| Open-drain outputs | U5 74LVC06A at 3.3 V: U4's /OE, /INT, /FLAG | Inverting, with open-drain outputs that tolerate 5 V (SN74LVC06A data sheet). Each output is active only while its input is high, and R23–R28 (10 kΩ) pull every input low, so the RP2350 in reset or BOOTSEL, an unplugged module or a loose jumper wire leaves the bus alone: R19 holds U4 off, and /INT, /FLAG, the loader's EF lines and /DMA_IN float to the host's pull-ups. |
 | X23 | U6 74HC27, D3, JP6 | Port 4 fully decoded (N2·/N1·/N0), wire-ORed through a diode as the SD Card and Hyperboard do. Pure logic, so the keypad and display work even with no firmware running. Fit JP6 only with no other card in the system (the ELF 2K card drives X23 from a gate output). |
-| Port select | SW3, three switches on GPIO 36–38 | P = 1–6 (SPEC §3.2). A closed switch is a 1 bit, S1 = bit 0. |
+| Port select | SW3, three switches on GPIO 7–9 | P = 1–6 (SPEC §3.2). A closed switch is a 1 bit, S1 = bit 0. |
 | Power | D2 1N5817 from bus +5 V, D1 1N5817 from USB | The module's VBUS pin is its only 5 V input. The two diodes let USB stay plugged in for loading firmware without feeding the Elf II's 5 V rail. U4, U6 and the pull-ups run straight from bus +5 V. |
 
-The GPIO map is in `firmware/src/pins.h`, with the reasoning behind it. All
-bus signals are in GPIO 0–31, so one PIO block sees every one of them, and a
-single 12-bit read from GPIO 20 samples D0–D7, N0–N2 and MRD together. The
-card never drives the bus except during an `INP` from its own ports. The
+The GPIO map is in `firmware/src/pins.h`, with the reasoning behind it.
+Every bus line, /DMA_IN and /CLEAR included, is in GPIO 20–46, so one PIO
+block (base 16) sees them all; the slow lines (/INT, /FLAG, the loader, the
+port switch, power sense) are on GPIO 2–10. GPIO 39, 45, 46 and 11 are kept
+for memory on the card (Q-21, shelved). The card never drives the bus
+except during an `INP` from its own ports. The
 firmware raises DOE only then, and drops it when N returns to 0 (SPEC §3.2).
 
 ## Jumpers for the Elf II
 
 | Jumper | Setting | Why |
 |---|---|---|
-| JP1, JP2 | JP2 on; JP1 on only when /INT is wired (slot or PCB) | /INT and /FLAG reach the bus |
+| JP1, JP2 | On (with the DM harness, JP1 off: no /INT there) | /INT and /FLAG reach the bus |
 | JP3, JP4 | Off | The Elf II already pulls INT and EF2 up (22 kΩ, RN1/RN3) |
 | JP5 | Your choice | On: the card resets whenever the Elf is in RESET or LOAD. Off: the picture survives a host reset. |
 | JP6 | On only with no other expansion card | Drives X23 |
@@ -201,16 +203,44 @@ Main board: remove the 1861 (it answers every odd port).
 2. **Plug in with the Elf II off,** fit the 1861 change and the jumpers
    above, then power the Elf on, with the module running the stage-1
    firmware (it leaves the bus pins alone). Check: U4 pin 19 is about 5 V; EF2
-   (DM3-6) is high; the card doesn't load the Elf. Toggle
+   (slot pin 70) is high; GPIO 10 reads 1 (0 with the Elf off); the card
+   doesn't load the Elf. Toggle
    in a short program that copies the switches to the display with
    `INP 4`/`OUT 4`, and run it: it must behave exactly as without the card.
-   With a slot connection (later), JP6 fitted and J4 on X23, it must still
-   work: that tests U6.
-3. **Bus-monitor firmware** (not written yet): a PIO program that logs each
+   With the J5 flying wire to slot pin 23, JP6 fitted and J4 on X23, it
+   must still work: that tests U6.
+3. **The loader:** `cosmac-load keyin` and `send` (above), then a program
+   from the PC.
+4. **Bus-monitor firmware** (not written yet): a PIO program that logs each
    `OUT`/`INP` cycle (N, MRD, data) over USB serial. Run `OUT 2`/`OUT 3`
-   loops on the Elf, check the log, then answer `INP 3` with a fixed byte.
-4. **The card firmware**, then the conformance programs and the OUT 2 demo
+   loops on the Elf, check the log, including how long /MRD and N overlap
+   at the end of a cycle (Q-15), then answer `INP 3` with a fixed byte.
+5. **The card firmware**, then the conformance programs and the OUT 2 demo
    from cosmac-loader (Q-11).
+6. **DMA loading** (SPEC §3.4, Q-19), once its firmware exists.
+
+## What this build can test
+
+Every option discussed so far, against the stripboard v2 build:
+
+| Option | What it needs | On this build | How to test it |
+|---|---|---|---|
+| DVI video | Stage 1 | Yes, working | Test pattern (done) |
+| The card on ports 2/3 | D0–D7, N0–N2, /MRD, TPB in; U4 out | Yes (fingers) | Bus monitor, then `INP 3`, then the card firmware and conformance programs |
+| Ports 1–6 by switch | SW3 | Yes | Change SW3; programs' port equates |
+| Ports 6/7 on the Elf II (X23) | U6, D3, JP6, slot pin 23 | Yes, with a flying wire from J5 | Keypad and display still work with J4 on X23 |
+| /FLAG | EF2, slot pin 70, JP2 | Yes | Programs testing `B2` |
+| Interrupts | /INT, slot pin 20, JP1 | Yes | The `irq` and `lineirq` conformance programs |
+| Host reset | RUN (pin 14), JP5 | Yes | Card registers after RESET, JP5 on and off |
+| EF-line loader | /EF1, /EF3, Q; JP7, JP8 | Yes | `cosmac-load keyin`, `send` |
+| DMA loading | /DMA_IN (pin 12), JP9; /CLEAR and TPB in the same PIO | Yes; firmware not written | Load with a memory map (SPEC §3.4) |
+| Host power and card-out safety | U3 B8 → GPIO 10; R23–R32 | Yes | GPIO 10 follows the Elf's power; bus reads 0 out of the slot |
+| Hosts other than the Elf II (J1 cable) | J1 header | No (not on the stripboard) | Later, or on the PCB |
+| Bus speed above 1.79 MHz | A faster host clock | No (the Elf II runs at 1.79 MHz) | Later |
+| CLKOUT / clocking the Elf (Q-13) | A free GPIO and a 5 V buffer | No | Not in the pin map now |
+| Memory on the card (Q-21) | A0–A7, TPA, /MWR, RAM_CE (pin 69) | No: fingers reachable, GPIO kept, 2 chips more | Shelved |
+| The assembled card's own parts (Q-17) | Chip-down RP2350, flash, PSRAM, USB-C, HDMI, real fingers | No | The PCB itself |
+
 
 ## The PCB, later
 
