@@ -13,11 +13,11 @@
 #include "screen.h"
 #include "term.h"
 
-#define RING 256                        // edges; 1200 baud makes at most 1200 a second
+#define RING 1024                       // edges: about 100 characters at 4800 baud while a fill runs
 
 static volatile uint32_t ring_t[RING];
 static volatile uint8_t ring_l[RING];
-static volatile uint32_t head, tail;
+static volatile uint32_t head, tail, peak;
 static qterm_t q;
 static screen_t screen;
 static bool active, was_tek, was_regis;
@@ -32,6 +32,7 @@ static void on_edge(uint gpio, uint32_t events) {
     ring_t[h % RING] = t;
     ring_l[h % RING] = (events & GPIO_IRQ_EDGE_RISE) ? 1 : 0;
     head = h + 1;
+    if (h + 1 - tail > peak) peak = h + 1 - tail;
 }
 
 static void console(void *ctx, uint8_t b) {
@@ -49,11 +50,10 @@ void qterm_rp_init(vdp_t *v) {
 
 static void emit(const uint8_t *b, int n) {
     for (int i = 0; i < n; i++) {
-        // ReGIS, Tektronix 4014 or text (screen.c); the registers they set
-        // are the bus side's too, so its interrupts wait meanwhile
-        uint32_t save = save_and_disable_interrupts();
+        // ReGIS, Tektronix 4014 or text (screen.c), with interrupts on: a
+        // fill can take tens of ms, and Q's edges must keep their times
+        // meanwhile; its register writes hold the bus side off (qlock.h)
         screen_byte(&screen, b[i]);
-        restore_interrupts(save);
         if (screen.tek.on != was_tek) {
             was_tek = screen.tek.on;
             printf(was_tek ? "\n[Tektronix 4014 graphics]\n" : "\n[text]\n");
@@ -79,3 +79,10 @@ void qterm_rp_task(void) {
 }
 
 bool qterm_rp_active(void) { return active; }
+
+void qterm_rp_stats(uint32_t *bytes, uint32_t *baud, uint32_t *errors, uint32_t *ring_peak) {
+    *bytes = screen.bytes;
+    *baud = qterm_baud(&q);
+    *errors = q.errors;
+    *ring_peak = peak;
+}

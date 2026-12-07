@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "fonts.h"
+#include "qlock.h"
 
 #define W 640
 #define H 480
@@ -15,6 +16,7 @@ static uint8_t *bitmap(tek_t *t) { return t->v->vram + TEK_BASE; }
 static void put16(uint8_t *r, int a, uint32_t v) { r[a] = (uint8_t)v; r[a + 1] = (uint8_t)(v >> 8); }
 
 void tek_layers(tek_t *t) {
+    uint32_t s = qlock();
     uint8_t *g = t->v->regs;
     g[0x0E] = 0;                                // BACKDROP: black
     put16(g, 0x28, 0); put16(g, 0x2A, 0); put16(g, 0x2C, W); put16(g, 0x2E, H);
@@ -26,6 +28,7 @@ void tek_layers(tek_t *t) {
     g[0x08] |= 0x04;                            // DISPLAY
     memcpy(t->v->active + 0x0E, g + 0x0E, 1);
     memcpy(t->v->active + 0x28, g + 0x28, 0x50 - 0x28);
+    qunlock(s);
 }
 
 static void clear(tek_t *t) {
@@ -51,7 +54,9 @@ static void enter(tek_t *t) {
 
 static void leave(tek_t *t) {
     t->on = false;
+    uint32_t s = qlock();
     vdp_reset(t->v);                            // the power-on registers: the text screen again
+    qunlock(s);
 }
 
 // Tek units to pixels: 1024 -> 640 across, 780 -> 480 up (y grows upwards).

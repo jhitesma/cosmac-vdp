@@ -1,6 +1,7 @@
 // The Q terminal's screen: see screen.h.
 #include "screen.h"
 
+#include "qlock.h"
 #include "term.h"
 
 static void over_picture(void *ctx) { term_over_picture(((screen_t *)ctx)->v); }
@@ -17,7 +18,9 @@ void screen_init(screen_t *s, vdp_t *v) {
 }
 
 void screen_reset(screen_t *s) {
+    uint32_t k = qlock();
     vdp_reset(s->v);
+    qunlock(k);
     regis_reset(&s->regis);
     s->regis.shown = false;
     s->tek.on = false;
@@ -41,6 +44,7 @@ static void other(screen_t *s, uint8_t b) {
 }
 
 void screen_byte(screen_t *s, uint8_t b) {
+    QWORK(200);
     s->bytes++;
     if (s->dcs == 1) {                          // ESC P params ... final
         if (b >= 48 && b <= 57) { s->dcs_param = s->dcs_param * 10 + b - 48; return; }

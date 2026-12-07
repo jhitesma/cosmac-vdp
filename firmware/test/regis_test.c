@@ -4,11 +4,13 @@
 // qterm.c, which must find 4800 baud by itself), and writes each frame as a
 // PPM for make test to compare byte for byte with the model's
 // (regis_frames.mjs, q_model_frame.mjs).
-// usage: regis_test OUT_DIR DEMO_EDGES.txt SCRIPT.rgs ...
+// usage: regis_test OUT_DIR NAME_edges.txt[,NAME2_edges.txt...] SCRIPT.rgs ...
+// (each demo NAME is drawn to OUT_DIR/NAME.ppm)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "../src/qlock.h"
 #include "../src/qterm.h"
 #include "../src/screen.h"
 #include "../src/vdp_render.h"
@@ -19,6 +21,7 @@ static screen_t scr;
 static int fails;
 
 static void frame(const char *path) {
+    vdp_latch_pal(&v);                          // as the next vertical blank would
     FILE *o = fopen(path, "wb");
     if (!o) { printf("FAIL regis: can't write %s\n", path); fails++; return; }
     fprintf(o, "P6 640 480 255\n");
@@ -68,29 +71,78 @@ int main(int argc, char **argv) {
         frame(path);
         scripts++;
     }
-    // the 1802 program, through the Q decoder
-    FILE *f = fopen(argv[2], "r");
-    if (!f) { printf("FAIL regis: no %s\n", argv[2]); return 1; }
-    vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, NULL, NULL);
-    screen_init(&scr, &v);
-    qterm_t q;
-    qterm_init(&q, 1200);
-    uint8_t out[16];
-    unsigned long us = 0;
-    int level;
-    while (fscanf(f, "%lu %d", &us, &level) == 2) {
-        int k = qterm_edge(&q, level, (uint32_t)us, out, 16);
-        for (int i = 0; i < k; i++) screen_byte(&scr, out[i]);
+    // the 1802 programs, through the Q decoder, in time: the card drains the
+    // edge ring, decodes and draws each byte as it comes (qterm_rp.c), and
+    // drawing takes the time QWORK estimates (qlock.h), so a demo that draws
+    // faster than the card could must show the ring filling here
+    for (char *list = argv[2], *tok; (tok = strtok(list, ",")); list = NULL) {
+        FILE *f = fopen(tok, "r");
+        if (!f) { printf("FAIL regis: no %s\n", tok); return 1; }
+        static uint32_t et[1 << 22];
+        static uint8_t el[1 << 22];
+        int ne = 0, level;
+        unsigned long t;
+        while (ne < (1 << 22) && fscanf(f, "%lu %d", &t, &level) == 2) { et[ne] = (uint32_t)t; el[ne++] = (uint8_t)level; }
+        fclose(f);
+        char name[200];
+        const char *base = strrchr(tok, '/');
+        base = base ? base + 1 : tok;
+        snprintf(name, sizeof name, "%.*s", (int)(strstr(base, "_edges") ? strstr(base, "_edges") - base : (long)strlen(base)), base);
+        vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, NULL, NULL);
+        screen_init(&scr, &v);
+        qterm_t q;
+        qterm_init(&q, 1200);
+        uint8_t out[16];
+        double now = 0, late = 0;                  // the card's time, us; the worst wait for a byte
+        int peak = 0, holds = 0;
+        double busiest = 0;
+        uint32_t busiest_byte = 0;
+        for (int i = 0; i < ne;) {
+            double arrived = et[i];
+            int k;
+            if (now < et[i] - 1) {                  // idle: the main loop polls until the next edge
+                if (i && et[i] - et[i - 1] >= 300000) {     // a pause: its frame, as q_model_frame.mjs
+                    int k2 = qterm_poll(&q, et[i] - 1, out, 16);
+                    for (int j = 0; j < k2; j++) screen_byte(&scr, out[j]);
+                    snprintf(path, sizeof path, "%s/%s-%d.ppm", argv[1], name, ++holds);
+                    frame(path);
+                }
+                now = et[i] - 1;
+                k = qterm_poll(&q, et[i] - 1, out, 16);
+            } else {
+                k = qterm_edge(&q, el[i], et[i], out, 16);
+                i++;
+            }
+            for (int j = 0; j < k; j++) {
+                uint64_t w0 = q_work;
+                screen_byte(&scr, out[j]);
+                double us = (double)(q_work - w0) / 252.0;
+                if (us > busiest) { busiest = us; busiest_byte = scr.bytes; }
+                now += us;
+            }
+            if (now - arrived > late) late = now - arrived;
+            int n = i;                              // edges in by now, not yet taken
+            while (n < ne && et[n] <= now) n++;
+            if (n - i > peak) peak = n - i;
+        }
+        int k = qterm_poll(&q, et[ne - 1] + 100000, out, 16);
+        for (int j = 0; j < k; j++) screen_byte(&scr, out[j]);
+        if (q.errors) { printf("FAIL regis: %u framing errors on %s\n", (unsigned)q.errors, name); fails++; }
+        if (qterm_baud(&q) != 4800) { printf("FAIL regis: %s decoded at %u baud\n", name, (unsigned)qterm_baud(&q)); fails++; }
+        // qterm_rp.c's ring holds 1024 edges; half of that is the limit here,
+        // as the costs are guesses until the card's `s` shows the real peak
+        if (peak > 512) {
+            printf("FAIL regis: %s would fill the card's Q edge ring (%d edges waiting; byte %u alone takes %.0f us)\n",
+                   name, peak, (unsigned)busiest_byte, busiest);
+            fails++;
+        }
+        snprintf(path, sizeof path, "%s/%s.ppm", argv[1], name);
+        frame(path);
+        printf("ok   q terminal: %s, %u bytes at 4800 baud, drawn through screen.c (%d pauses); in time on the card: at most "
+               "%d of 1024 edges waiting, %.1f ms behind, slowest byte %.1f ms\n",
+               name, (unsigned)scr.bytes, holds, peak, late / 1000, busiest / 1000);
     }
-    fclose(f);
-    int k = qterm_poll(&q, (uint32_t)(us + 100000), out, 16);
-    for (int i = 0; i < k; i++) screen_byte(&scr, out[i]);
-    if (q.errors) { printf("FAIL regis: %u framing errors on regisdemo.asm\n", (unsigned)q.errors); fails++; }
-    if (qterm_baud(&q) != 4800) { printf("FAIL regis: regisdemo.asm decoded at %u baud\n", (unsigned)qterm_baud(&q)); fails++; }
-    snprintf(path, sizeof path, "%s/regisdemo.ppm", argv[1]);
-    frame(path);
     if (fails) return 1;
-    printf("ok   regis: %d scripts and regisdemo.asm (%u bytes, found 4800 baud) drawn by regis.c\n", scripts,
-           (unsigned)scr.bytes);
+    printf("ok   regis: %d scripts drawn by regis.c\n", scripts);
     return 0;
 }

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "fonts.h"
+#include "qlock.h"
 
 #define W 640
 #define H 480
@@ -244,9 +245,12 @@ static void set_colour(regis_t *r, int i, const int rgb[3]) {
         r->map[i][k] = rgb[k];
         c[k] = (uint8_t)(imax(0, imin(100, rgb[k])) * 255 / 100);
     }
-    vdp_set_pal(r->v, REGIS_PAL + i, c[0], c[1], c[2]);
+    uint32_t s = qlock();
+    vdp_set_pal_at_vblank(r->v, REGIS_PAL + i, c[0], c[1], c[2]);   // at the next frame: cycling doesn't tear
+    qunlock(s);
 }
 static void layers(regis_t *r) {
+    uint32_t s = qlock();
     uint8_t *g = r->v->regs;
     g[0x0E] = REGIS_PAL;
     g[0x28] = 0; g[0x29] = 0; g[0x2A] = 0; g[0x2B] = 0;
@@ -259,9 +263,10 @@ static void layers(regis_t *r) {
     g[0x08] |= 0x04;
     r->v->active[0x0E] = g[0x0E];
     memcpy(r->v->active + 0x28, g + 0x28, 0x50 - 0x28);
+    qunlock(s);
     for (int i = 0; i < 16; i++) set_colour(r, i, r->map[i]);
 }
-static void erase(regis_t *r) { memset(r->v->vram + REGIS_BASE, r->bg * 0x11, STRIDE * H); }
+static void erase(regis_t *r) { QWORK(STRIDE * H / 2); memset(r->v->vram + REGIS_BASE, r->bg * 0x11, STRIDE * H); }
 static void show(regis_t *r) {
     if (r->shown) return;
     r->shown = true;
@@ -286,6 +291,7 @@ static int pat_bit(regis_t *r) {
     return w->neg ? on ^ 1 : on;
 }
 static void put(regis_t *r, int x, int y, int on) {
+    QWORK(40);
     if (x < 0 || x >= W || y < 0 || y >= H) return;
     const regis_write_t *w = &r->wr;
     uint8_t *p = r->v->vram + REGIS_BASE + y * STRIDE + (x >> 1);
@@ -329,6 +335,7 @@ static int32_t g_pts[1100][2];          // arc and spline points (one at a time;
 static int arc_points(int cx, int cy, int rad, int a0, int sweep) {
     int n = iabs(sweep), s = sweep < 0 ? -1 : 1, cnt = 0;
     if (n > 1080) n = 1080;
+    QWORK(30 * (n + 1));
     for (int k = 0; k <= n; k++) {
         int d = a0 + s * k, c = icos(d), sn = isin(d);
         g_pts[cnt][0] = cx + (rad * c + (c >= 0 ? 8192 : -8192)) / 16384;
@@ -340,6 +347,7 @@ static int arc_points(int cx, int cy, int rad, int a0, int sweep) {
 static int angle_of(int dx, int dy) {
     int best = 0;
     int64_t bd = INT64_MAX;
+    QWORK(360 * 40);
     int rad = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
     if (!rad) rad = 1;
     for (int d = 0; d < 360; d++) {
@@ -358,6 +366,7 @@ static void poly_fill(regis_t *r) {
     if (y1 >= H) y1 = H - 1;
     static int xs[REGIS_FILL_MAX];
     for (int y = y0; y <= y1; y++) {
+        QWORK(20 + 12 * n);
         int nx = 0, yc = 2 * y + 1;
         for (int i = 0; i < n; i++) {
             int ax = r->fill[i][0], ay = r->fill[i][1], bx = r->fill[(i + 1) % n][0], by = r->fill[(i + 1) % n][1];
@@ -733,6 +742,7 @@ static void invoke(regis_t *r, int name) {
 
 // ---- the byte stream (states as in regis.js) ----
 void regis_byte(regis_t *r, uint8_t b) {
+    QWORK(30);
     switch (r->st) {
     case 1:
         if (r->q) { if (b == r->q) r->q = 0; }

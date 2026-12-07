@@ -72,6 +72,23 @@ void vdp_set_pal(vdp_t *v, int i, uint8_t r, uint8_t g, uint8_t b) {
     pal565(v, i);
 }
 
+void vdp_set_pal_at_vblank(vdp_t *v, int i, uint8_t r, uint8_t g, uint8_t b) {
+    v->pal_next[i * 3] = r;
+    v->pal_next[i * 3 + 1] = g;
+    v->pal_next[i * 3 + 2] = b;
+    v->pal_pend[i >> 5] |= 1u << (i & 31);
+}
+
+void vdp_latch_pal(vdp_t *v) {
+    for (int w = 0; w < 8; w++) {
+        uint32_t m = v->pal_pend[w];
+        v->pal_pend[w] = 0;
+        for (int b = 0; m; b++, m >>= 1)
+            if (m & 1) vdp_set_pal(v, w * 32 + b, v->pal_next[(w * 32 + b) * 3], v->pal_next[(w * 32 + b) * 3 + 1],
+                                   v->pal_next[(w * 32 + b) * 3 + 2]);
+    }
+}
+
 void vdp_init(vdp_t *v, uint8_t *vram, uint32_t vram_size, uint8_t port, uint8_t caps,
               uint8_t *scratch, uint32_t scratch_size, vdp_line_fn fn, void *ctx) {
     memset(v, 0, sizeof *v);
@@ -136,6 +153,7 @@ void vdp_reset(vdp_t *v) {
     memcpy(v->active, g, 256);
     default_palette(v->pal);
     for (int i = 0; i < 256; i++) pal565(v, i);
+    memset(v->pal_pend, 0, sizeof v->pal_pend);
     v->commit = false;
     v->line_seen = false;
     v->busy = false;
@@ -481,6 +499,7 @@ static void line_start(vdp_t *v, uint32_t line) {
                 if (shadowed((uint8_t)a)) v->active[a] = g[a];
             v->commit = false;
         }
+        vdp_latch_pal(v);
         v->frames++;
     }
 }

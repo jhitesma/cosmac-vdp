@@ -94,6 +94,10 @@ static void status(void) {
            bus_drive() && !b.answering ? " but idle" : "", (unsigned long)b.cycles, (unsigned long)b.ours,
            (unsigned long)b.clears, (unsigned long)b.ring_max);
     printf("  DMA loader: %s\n", dl);
+    uint32_t qb, qbaud, qerr, qpeak;
+    qterm_rp_stats(&qb, &qbaud, &qerr, &qpeak);
+    printf("  Q terminal: %lu bytes, %lu baud, %lu framing errors, edge ring peak %lu of 1024\n",
+           (unsigned long)qb, (unsigned long)qbaud, (unsigned long)qerr, (unsigned long)qpeak);
 }
 
 static void help(void) {

@@ -662,6 +662,29 @@ byte-identically by the model and the firmware; the decoder at 2400 and
 **Next (user, 2026-12-07):** after the hardware test, bigger Tek and
 ReGIS demos in the spirit of out2.asm, to show what the two methods can
 do from an 1802.
+**2026-12-07, built:** `web/examples/regisscene.asm` (ReGIS at 4800: a
+loader screen while 3.5 KB of macrographs go across; a 36-disc tunnel
+flown through by colour-map cycling with a glass ball bouncing under
+gravity, computed on the 1802, drawn by complementing one bitplane; four
+frames of a star prism in four bitplanes, flipped by the colour map with
+phosphor trails; copper bars and a rainbow title; text over the picture)
+and `tekscene.asm` (Tek 4014 at 4800: six epicycloids from sine-table
+additions, a moiré, and a 48 × 128 hidden-line surface by floating
+horizon, the 1802 encoding the 4014's addresses with bytes left out),
+from `tools/regisscene.py` / `tekscene.py`. Each animation frame of
+regisscene is a 2-byte macrograph call. Found on the way, both fixed:
+(1) `qterm_rp.c` drew each byte with interrupts off, so a big fill (tens
+of ms on the card) would have delayed Q's edge timestamps and garbled the
+serial; it now draws with interrupts on, holding them off only around
+register and palette writes (`qlock.h`), and the edge ring is 1024; (2)
+`S(M…)` changes tore mid-frame; SPEC §3.5 now has them reach the palette
+at the next vertical blank (`vdp_set_pal_at_vblank`, model `setPalAtVblank`).
+`make test` replays each demo's Q edges in time against estimated drawing
+costs (`QWORK`): regisscene peaks at 166 of 1024 edges waiting.
+**On hardware, check:** the costs are guesses; the console's `s` now
+shows the ring's peak (and the Q byte count, rate and framing errors):
+run regisscene and compare with make test's 166. Still open from the list above:
+ReGIS shading and italics (not needed by these demos).
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →

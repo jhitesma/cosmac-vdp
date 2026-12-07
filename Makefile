@@ -69,13 +69,20 @@ test:
 	cp firmware/test/regis/*.rgs $(BUILD)/regis_in/
 	node firmware/test/regis_frames.mjs $(BUILD)/regis_m $(BUILD)/regis_in
 	node firmware/test/q_model_frame.mjs web/examples/regisdemo.asm 3.2 $(BUILD)/regis_m/regisdemo.ppm >/dev/null
+	node firmware/test/qterm_edges.mjs $(BUILD)/regisscene_edges.txt web/examples/regisscene.asm 54.6
+	node firmware/test/q_model_frame.mjs web/examples/regisscene.asm 54.6 $(BUILD)/regis_m/regisscene.ppm \
+	  $(BUILD)/regisscene_edges.txt >/dev/null
+	node firmware/test/qterm_edges.mjs $(BUILD)/tekscene_edges.txt web/examples/tekscene.asm 58
+	node firmware/test/q_model_frame.mjs web/examples/tekscene.asm 58 $(BUILD)/regis_m/tekscene.ppm \
+	  $(BUILD)/tekscene_edges.txt >/dev/null
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/regis_test firmware/test/regis_test.c \
 	  firmware/src/regis.c firmware/src/screen.c firmware/src/tek.c firmware/src/term.c firmware/src/qterm.c \
 	  firmware/src/vdp_core.c firmware/src/vdp_render.c -lm
-	$(BUILD)/regis_test $(BUILD)/regis_c $(BUILD)/regisdemo_edges.txt $(BUILD)/regis_in/*.rgs
+	$(BUILD)/regis_test $(BUILD)/regis_c $(BUILD)/regisdemo_edges.txt,$(BUILD)/regisscene_edges.txt,$(BUILD)/tekscene_edges.txt \
+	  $(BUILD)/regis_in/*.rgs
 	@n=0; for f in $(BUILD)/regis_m/*.ppm; do n=$$((n+1)); cmp -s $$f $(BUILD)/regis_c/$$(basename $$f) \
 	  || { echo "FAIL regis: model/regis.js and regis.c draw $$(basename $$f .ppm) differently"; exit 1; }; done; \
-	  echo "ok   regis: the model and regis.c draw all $$n frames identically (scripts, 100 random, regisdemo.asm)"
+	  echo "ok   regis: the model and regis.c draw all $$n frames identically (scripts, 100 random, regisdemo, regisscene, tekscene)"
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex >/dev/null
 	$(PY) tools/asm1802.py web/examples/tekdemo.asm $(BUILD)/tekdemo.hex >/dev/null
 	$(PY) firmware/test/dmaload_test.py $(BUILD)/qterm.hex
@@ -140,6 +147,9 @@ demo:
 	$(PY) tools/asm1802.py web/examples/out2-pe-copper.asm $(BUILD)/out2-pe-copper.hex
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex
 	$(PY) tools/asm1802.py web/examples/tekdemo.asm $(BUILD)/tekdemo.hex
+	$(PY) tools/asm1802.py web/examples/regisdemo.asm $(BUILD)/regisdemo.hex
+	$(PY) tools/asm1802.py web/examples/regisscene.asm $(BUILD)/regisscene.hex
+	$(PY) tools/asm1802.py web/examples/tekscene.asm $(BUILD)/tekscene.hex
 
 site:
 	$(PY) tools/mksite.py dist

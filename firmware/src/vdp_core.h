@@ -39,6 +39,8 @@ struct vdp {
     uint8_t active[256];    // shadowed registers as displayed
     uint8_t pal[768];
     uint16_t pal565[256];   // pal as RGB565, for the fast renderer (vdp_render.h)
+    uint8_t pal_next[768];  // entries for the next vertical blank (vdp_set_pal_at_vblank)
+    uint32_t pal_pend[8];   // which
     uint8_t prefetch[2];
     uint8_t sel, pal_sub;
     bool commit, line_seen;
@@ -64,6 +66,11 @@ void vdp_power_on(vdp_t *v);
 void vdp_reset(vdp_t *v);                       // CTRL.RESET and /CLEAR
 // Set palette entry i (as PAL_DATA would; the RGB565 copy too).
 void vdp_set_pal(vdp_t *v, int i, uint8_t r, uint8_t g, uint8_t b);
+// The same at the next vertical blank, with any others set so (the Q
+// terminal's ReGIS colour map, SPEC §3.5: colour cycling without tearing);
+// vdp_latch_pal applies them now (the raster does at line 480).
+void vdp_set_pal_at_vblank(vdp_t *v, int i, uint8_t r, uint8_t g, uint8_t b);
+void vdp_latch_pal(vdp_t *v);
 
 void vdp_write_control(vdp_t *v, uint8_t value);
 uint8_t vdp_read_status(const vdp_t *v);

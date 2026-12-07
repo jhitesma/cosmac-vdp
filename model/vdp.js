@@ -68,6 +68,7 @@ export class VDP {
     this.regs = new Uint8Array(256);           // written values; shadowed ones pending
     this.active = new Uint8Array(256);         // shadowed registers as displayed
     this.pal = new Uint8Array(768);
+    this.palNext = new Map();                  // index -> [r, g, b] at the next vertical blank
     this.frame = new Uint8ClampedArray(W * H * 4);
     this.onFrame = null;                       // called at the start of each vertical blank
     this.dot = 0;                              // position in the frame, 0 .. FRAME_DOTS - 1
@@ -101,6 +102,7 @@ export class VDP {
     this.put16(R.L1 + L.PATTERN, (this.vramSize - 4 * 1024) >> 8);
     this.active.set(g);
     this.pal.set(defaultPalette());
+    this.palNext.clear();
     this.commit = false;
     this.lineSeen = false;
     this.sel = 0;
@@ -261,9 +263,18 @@ export class VDP {
         for (const a of SHADOWED) this.active[a] = g[a];
         this.commit = false;
       }
+      this.latchPal();
       this.frames++;
       if (this.onFrame) this.onFrame(this.frame);
     }
+  }
+
+  // Palette entries for the next vertical blank, all at once (the Q
+  // terminal's ReGIS colour map, SPEC §3.5: colour cycling without tearing).
+  setPalAtVblank(i, r, g, b) { this.palNext.set(i, [r, g, b]); }
+  latchPal() {
+    for (const [i, c] of this.palNext) this.pal.set(c, i * 3);
+    this.palNext.clear();
   }
 
   // Run to the start of the next vertical blank, rendering a whole frame.

@@ -205,8 +205,8 @@ export class Regis {
   // ---- the card ----
   setColour(i, rgb) {
     this.map[i] = rgb;
-    const p = (REGIS_PAL + i) * 3;
-    for (let c = 0; c < 3; c++) this.v.pal[p + c] = tdiv(Math.max(0, Math.min(100, rgb[c])) * 255, 100);
+    const c = rgb.map(v => tdiv(Math.max(0, Math.min(100, v)) * 255, 100));
+    this.v.setPalAtVblank(REGIS_PAL + i, c[0], c[1], c[2]);   // at the next frame: cycling doesn't tear
   }
   // Point the card's layers at the picture, text over it (both register copies).
   layers() {

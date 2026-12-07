@@ -348,6 +348,9 @@ bit-banged routine and nothing on the bus (`web/examples/qterm.asm`,
   480 4 bpp bitmap at VRAM 0x10000 through palette entries 0xF0–0xFF (the
   VT340's 16-entry colour map, its default values), L1 stays the text
   layer with transparent backgrounds, the backdrop is map entry 0.
+  Colour map changes (`S(M…)`, and the map ReGIS starts with) reach the
+  palette together at the next vertical blank, not while a frame is
+  drawn, so colour-map cycling doesn't tear.
   ReGIS's addresses (default 0–799 × 0–479, y down; `S(A…)` changes them)
   map to the screen as x × 640/800, y × 1, and curves are drawn in screen
   space, so a circle stays round. The commands are those of the VT340
