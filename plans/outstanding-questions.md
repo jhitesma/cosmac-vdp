@@ -642,6 +642,12 @@ The rule "spec, then model, then firmware" is bent: the model doesn't
 have it yet (add it to `model/` so the emulator can show it). Later
 candidates: ReGIS, Bob's port protocol once the bus works (a port
 register feeding the same drawing code), colour.
+**2026-12-07:** the Q terminal is in the model too (`model/qterm.js`,
+the emulator draws tekdemo; `make test` checks the model draws the
+firmware's frame byte for byte). **Next (user): ReGIS**, which nobody on
+the list has shown running from an Elf: proposal in `plans/regis.md`
+(VT340 subset, 4 bpp L0, macrographs, BASIC-friendly decimal syntax; the
+manual is vt100.net/docs/vt3xx-gp), three questions open there.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
