@@ -659,6 +659,9 @@ send loop is 14 + 3N instructions a bit (N = 3: 4863 baud at 1.79 MHz).
 byte-identically by the model and the firmware; the decoder at 2400 and
 4800, +-3 %. The fonts table is now one copy (fonts.h with FONTS_DEFINE),
 8 KB of RAM back; about 19 KB of SRAM free. Not yet on hardware.
+**Next (user, 2026-12-07):** after the hardware test, bigger Tek and
+ReGIS demos in the spirit of out2.asm, to show what the two methods can
+do from an 1802.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →

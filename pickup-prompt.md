@@ -50,8 +50,15 @@ Then summarize:
   plans/regis-reference.md). The Q decoder finds 1200/2400/4800 baud.
   Later: ReGIS shading/italics/reports, an xterm cross-check, Bob
   Kuczewski's port protocol once the bus works.
-- First thing to discuss: the user's results from those steps (the `s`
-  output, anything odd on screen: flicker, stray lines, colours), and
-  where any step failed.
+- First thing to discuss: the user's hardware results from the evening's
+  steps above (the `s` output, the breakout loader, qterm, tekdemo,
+  regisdemo at 4800 baud), and where any step failed.
+- Then (user, next session): push the two Q-terminal graphics methods
+  further with bigger demos, as out2.asm does for the card's own modes:
+  what Tek 4014 and ReGIS can show at 1200-4800 baud from an 1802 (e.g.
+  ReGIS macrographs replayed for animation, colour-map cycling via
+  S(M...), filled scenes, Tek line art), what the subset would need for
+  them (shading, italics, more speed), and keeping the model and firmware
+  byte-identical in make test.
 
 Don't propose code yet. After your summary, ask me how to proceed.
