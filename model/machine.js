@@ -8,6 +8,7 @@
 
 import { CPU1802 } from './cpu1802.js';
 import { VDP } from './vdp.js';
+import { QTerminal } from './qterm.js';
 
 export const DOT_HZ = 25_175_000;
 
@@ -15,7 +16,9 @@ export class Machine {
   // host: optional other devices, { out(n, v), inp(n) -> byte or undefined, ef(n) -> bool },
   // for ports the card does not use and EF lines other than flagEF (an Elf's switches,
   // hex display and IN button, say).
-  constructor({ clockHz = 1_789_773, flagEF = 2, intWired = true, vdp = {}, host = null } = {}) {
+  // qterm: also decode the host's Q as the card's Q terminal (SPEC §3.5:
+  // serial text and Tektronix 4014 graphics); off for the conformance suite.
+  constructor({ clockHz = 1_789_773, flagEF = 2, intWired = true, vdp = {}, host = null, qterm = false } = {}) {
     this.host = host;
     this.clockHz = clockHz;
     this.flagEF = flagEF;
@@ -24,6 +27,8 @@ export class Machine {
     this.vdp = new VDP(vdp);
     this.acc = 0;                               // dot remainder, in units of 1 / clockHz
     this.io = null;                             // optional (kind, n, value) hook for traces
+    this.qterm = qterm ? new QTerminal(this.vdp) : null;
+    this.lastQ = 0;
     const vdpRef = this.vdp, mem = this.mem;
     this.cpu = new CPU1802({
       read: a => mem[a],
@@ -54,10 +59,21 @@ export class Machine {
     const dots = Math.floor(this.acc / this.clockHz);
     this.acc -= dots * this.clockHz;
     this.vdp.advance(dots);
+    if (this.qterm && this.cpu.q !== this.lastQ) {
+      this.lastQ = this.cpu.q;
+      this.qterm.edge(this.lastQ ? 1 : 0, this.us());
+    }
     return c;
   }
 
-  run(cycles) { let n = 0; while (n < cycles) n += this.step(); }
+  // Microseconds since power-on, from the CPU's machine cycles.
+  us() { return Math.floor(this.cpu.cycles * 8 * 1e6 / this.clockHz); }
+
+  run(cycles) {
+    let n = 0;
+    while (n < cycles) n += this.step();
+    if (this.qterm) this.qterm.poll(this.us());
+  }
 
   // Run until `count` more frames have finished (each at the start of vertical blank).
   runFrames(count = 1) {

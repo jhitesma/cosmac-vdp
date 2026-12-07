@@ -141,6 +141,7 @@ code{font-family:"IBM Plex Mono",monospace;font-size:.92em;overflow-wrap:anywher
     </div>
   </div>
   <div class="notes">
+    <p>The card also listens to Q as a serial terminal (1200 baud at 1.79 MHz; SPEC §3.5): text appears in its text screen, Tektronix 4014 graphics in green (try <code>tekdemo</code>).</p>
     <p>Ports: <code>OUT 3</code> selects a card register, <code>OUT 2</code> / <code>INP 2</code> write or read it, <code>INP 3</code> reads STATUS. The card's /FLAG is on EF2 and its /INT on INTERRUPT; the Elf's switches, hex display and IN button are port 4 and EF4. Programs load at 0000 with 64 KiB of RAM; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> assembles and runs.</p>
     <p>The conformance examples are the suite every implementation must pass (each with its expected RAM bytes in the header); the demos are interactive.</p>
   </div>
@@ -197,7 +198,7 @@ const shown = new ImageData(W, H);
 let m = null, image = null, running = true, clockHz = 1789773;
 
 function boot() {
-  m = new Machine({ host, clockHz: clockHz || 1789773 });
+  m = new Machine({ host, clockHz: clockHz || 1789773, qterm: true });
   if (image) for (const [a, b] of image) m.mem[a & 0xFFFF] = b;
   m.vdp.onFrame = f => shown.data.set(f);
   shown.data.set(m.vdp.frame);

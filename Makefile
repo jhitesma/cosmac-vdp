@@ -59,6 +59,10 @@ test:
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/tek_test firmware/test/tek_test.c \
 	  firmware/src/tek.c firmware/src/qterm.c firmware/src/vdp_core.c firmware/src/vdp_render.c
 	$(BUILD)/tek_test $(BUILD)/tek_edges.txt $(BUILD)/tek.ppm
+	node firmware/test/tek_model_frame.mjs $(BUILD)/tek_model.ppm >/dev/null
+	@cmp -s $(BUILD)/tek_model.ppm $(BUILD)/tek.ppm \
+	  && echo "ok   tek 4014: the model (model/qterm.js) draws the firmware's frame, byte for byte" \
+	  || { echo "FAIL tek 4014: model/qterm.js and tek.c draw different frames"; exit 1; }
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex >/dev/null
 	$(PY) tools/asm1802.py web/examples/tekdemo.asm $(BUILD)/tekdemo.hex >/dev/null
 	$(PY) firmware/test/dmaload_test.py $(BUILD)/qterm.hex
