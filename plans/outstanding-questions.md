@@ -593,6 +593,36 @@ writes to the card's text mode. Licences not checked yet. **2026-12-07:** the fi
 45 as a scope probe (`VDP_SERVICE_PIN`, bus.c); card memory would take
 it back for TPA.
 
+### Q-24 · ReGIS (and other serial graphics) on the card — idea
+Raised 2026-12-07 (user), from the cosmacelf mailing list: a standard way
+for an Elf to draw, such as DEC's ReGIS (VT125/VT240/VT330/VT340: text
+commands inside `ESC P p … ESC \`: P position, V vectors, C circles and
+arcs, F fill, T text, W writing modes, S screen, L character sets, @
+macrographs, R reports). Feasible on this hardware, and without the bus:
+- **Input:** the Q terminal already decodes serial text from Q (1200
+  baud, `qterm.c`); ReGIS would be a parser behind it, switched on by the
+  `ESC P p` introducer. ReGIS is compact (`V[100,100][200,200]`), so 1200
+  baud draws something; a bit-banged 1802 at 1.79 MHz could likely send
+  4800 (about 23 instructions a bit). Later the same parser could take
+  bytes from a port register over the bus (a SPEC change).
+- **Output:** the card's own layers: L0 a 640 × 480 4 bpp bitmap (150 KB,
+  16 colours like a VT340), L1 the text layer over it (transparent 0), so
+  text and graphics mix as on a VT terminal. ReGIS addresses 800 × 480 by
+  default; scale x by 0.8 or set screen addressing to 640 × 480.
+- **Size:** a useful subset (P, V, C, F, T, W, S) is a few thousand lines
+  of C; xterm implements ReGIS (VT340 emulation) and would be the
+  reference to compare against on the host. The protocol is DEC's,
+  documented in the VT330/VT340 Programmer Reference Manual (vt100.net).
+- **Alternatives:** Tektronix 4010/4014 vectors (simpler, widely
+  supported), Sixel (DEC bitmaps), and ANSI/VT100 text first, which the Q
+  terminal half does already.
+- **The spec leads:** an optional card function like the loader (SPEC
+  §3.4), with what owns the layers while it draws (a host program using
+  the ports at the same time would collide).
+**Action:** after the hardware bring-up; first decide the subset and the
+serial speed, then SPEC, then the model (so the browser emulator can
+show it), then firmware.
+
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
 D3 1N4001 → VR1 LM7805 → +5 V, with no diode from VO to VI, so feeding

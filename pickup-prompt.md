@@ -36,6 +36,8 @@ Then summarize:
   3. Wire the WCMCU-0108 breakout per BREAKOUT.md (Elf powered before or
      with the module), cosmac-load keyin + send build/qterm.hex, run it:
      text on HDMI and the console.
+- Logged as an idea (Q-24): ReGIS serial graphics on the card, via the
+  Q terminal, after the bring-up.
 - First thing to discuss: the user's results from those steps (the `s`
   output, anything odd on screen: flicker, stray lines, colours), and
   where any step failed.
