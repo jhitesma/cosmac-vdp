@@ -13,14 +13,18 @@ Membership Card, or anything else with an 1802 and a few spare I/O ports.
   cycles. No DMA, interrupts or wait states required.
 - **Generic 20-pin header**, with an adapter per host machine.
 
-Status: **spec draft v0.1, breadboard bring-up in progress.** Nothing has run
-on hardware yet.
+Status: **work in progress.** Spec v0.2, the reference model and emulator
+are done; stage 1 (the RP2350 module and HDMI) shows its test pattern on a
+real monitor; stage 2, the Elf II bus card, is next. Project page, emulator
+and build guides: **https://jhitesma.github.io/cosmac-vdp/**
 
 | | |
 |---|---|
 | [`SPEC.md`](SPEC.md) | The specification: header, ports, registers, modes |
 | [`bringup/BRINGUP.md`](bringup/BRINGUP.md) | Breadboard bring-up on a Waveshare Core2350B |
-| [HDMI wiring guide](https://jhitesma.github.io/cosmac-vdp/bringup/hdmi.html) | Core2350B to HDMI breakout, wire by wire, to tick off |
+| [Emulator](https://jhitesma.github.io/cosmac-vdp/emulator/) | The reference model in the browser, with demos |
+| [HDMI wiring guide](https://jhitesma.github.io/cosmac-vdp/bringup/hdmi.html) | Stage 1: Core2350B to HDMI breakout, wire by wire, to tick off |
+| [Bus card guide](https://jhitesma.github.io/cosmac-vdp/bringup/bus.html) | Stage 2 on a stripboard that is also the Elf II slot card |
 | [`firmware/`](firmware/) | RP2350 firmware (Pico SDK) |
 | [`plans/outstanding-questions.md`](plans/outstanding-questions.md) | What's open |
 
