@@ -685,6 +685,54 @@ costs (`QWORK`): regisscene peaks at 166 of 1024 edges waiting.
 shows the ring's peak (and the Q byte count, rate and framing errors):
 run regisscene and compare with make test's 166. Still open from the list above:
 ReGIS shading and italics (not needed by these demos).
+**Next (user, 2026-12-07): LIFE-5, a colour Life in ReGIS over Q**, to
+run on the real Elf II through the breakout before the bus card is built
+(a few days off), then submitted as a PR to jhitesma/cosmac-color-life
+(its units LIFE-0..4; LIFE-4 is the bus version on this card). No Tek
+version (user: not worth it; a storage tube can't erase a cell). Order:
+first any firmware/core changes needed to make it realistic on hardware,
+then the LIFE-5 unit. Speed (user): Elfs commonly run serial at 9600 but
+reliability slips quickly above that; an 8 kbaud-class bit loop is not
+realistic in practice. The card decodes 1200-4800 today; whether to add
+9600 is part of the first step. Sketch (not yet checked against the
+cosmac-color-life code): the 1802 computes Life as now (LIFE-0's 64 x 32
+engine the likely base, unread) and sends only births and deaths; a
+draw-cell and an erase-cell macrograph (~2 bytes a call) and pixel-vector
+moves with the PV multiplier set to a cell (`W(M n)`, 1 byte a neighbour
+step), about 3-5 bytes per changed cell, ~100-150 changes/s at 4800;
+ages through the colour map (as LIFE-4 keeps them in the palette): a cell
+drawn in the index of its birth generation mod 8, one 2-byte macrograph
+per generation rotating the map (1 green, 2 yellow, 3-4 red, 5-8 violet),
+a cell repainted once into a fixed aqua index at age 9 and white at 16;
+keypad rules (background, colour off) as colour-map changes, the
+generation counter as ReGIS text. Check against make test's in-time
+replay (QWORK) and on hardware with the console's `s`.
+**Decided 2026-12-07 (user): the card decodes 9600 too, LIFE-5 plans on
+4800**; measure in emulation now, on hardware later. **Done:** SPEC §3.5,
+`qterm.c` and `model/qterm.js` take 1200/2400/4800/9600 (tests: each
+found from 1200 at +-3 %, and 4800 straight on to 9600; the glitch test's
+pulse is now 30 us, as 100 us is a bit at 9600). 9600 is out of reach of
+a bit loop on a 1.79 MHz 1802 (11.7 instructions a bit), so it is for
+faster hosts or a UART. **Fill rule changed (SPEC §3.5, model, firmware):**
+a span covered its right end (`x <= xs[i+1]`) but rows were chosen by pixel
+centre, so neighbouring fills overlapped a column and erasing a cell clipped
+its neighbour; fills now cover pixels whose centres are inside, so with
+`S(A[0,0][63,31])` a cell is exactly 10 x 15 pixels, `W(M1)` pixel vectors
+move one cell, and fills tile (`firmware/test/regis/cells.rgs`, a model
+test). The demos' frames moved by a pixel at right edges; the model and
+firmware still match on all 113 frames. **Measured in emulation:**
+LIFE-0's engine (cell by cell through column sums) is ~48 instructions a
+cell, 98k a generation, 0.88 s at 1.79 MHz (on its 1861 with DMA, 1.8 s a
+generation); LIFE-4's bit-sliced engine ~6 instructions a cell (its 320 x
+232 field, early dense generations), so ~0.1-0.15 s for 64 x 32. Traffic
+(reference Life, 12 soups at 25 %, 64 x 32 torus): births + deaths per
+generation ~560 at first, ~330 by gen 6-20, ~180 by 21-100, ~80 after 300;
+at ~5-5.7 bytes an event (a move as PV digits, relative or absolute,
+whichever is shortest, plus a 2-byte macrograph call; repaints at ages 9
+and 16; ~34 bytes a generation of colour, rotation and counter) that is
+~2.7 KB a generation at first, ~1 KB by gen 21-100, ~450 bytes after 300:
+at 4800 (230 instructions a byte, the CPU busy while sending) 5.5 s down to
+0.9 s of sending a generation. Sending dominates, not computing.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
@@ -897,6 +945,46 @@ then cosmac_vdp_txb.uf2 alone (power-on screen; `s` gives late lines and
 the slowest line's render time), then the breakout test. Flashing needs
 no BOOTSEL button: every build has the SDK's 1200-baud and picotool
 (`load -f`) resets.
+**2026-12-07, first full firmware on hardware (user; `cosmac_vdp_txb.uf2`,
+stage 1 build, no host):** USB console works; the power-on screen is crisp
+and steady on HDMI. But `s` shows **96 % of lines late** (3,181,872 of
+3,298,560) and the slowest line 110 us (budget 31.7 us), in every window,
+with core 0 drawing 36 % of lines. On a still screen a late line goes out
+from its ring slot's last ticket, the same line of the previous frame
+(480 is a multiple of 8), so it looks right; while core 0 prints the
+status (several ms of USB and UART) core 1 alone falls further behind and
+stale slots show the line 8 above: **visible echoes of the banner's rows
+below it whenever `s` is pressed.** Not flash (the renderer, `line_src`
+and fonts are at 0x2000xxxx; Release, -O3): the renderer itself is too
+slow, ~27,700 cycles a line (~43 a pixel) against 8,000: every layer pixel
+goes through a 16-bit buffer (`fetch`) and then the palette (`expand`), the
+backdrop is filled first, the layers are decoded every line. **Next:** fast
+paths (text: a glyph byte to 8 pixels through a 2-entry LUT; 4/8 bpp
+bitmaps a byte at a time; no backdrop fill under an opaque layer; layers
+decoded once a frame), so core 1 alone has margin; `make test` already
+compares the fast renderer with the reference on every line. On hardware:
+`s` with no echo and late lines ~0.
+**Fixed 2026-12-07 (not yet on hardware):** `vdp_render_tmpl.h` draws the
+common modes directly into the line, two pixels a 32-bit store: text at
+scale 1 (a tight whole-cell loop through a 4-entry pair table kept per
+attribute; a blank cell over a picture costs one test), 4 bpp bitmaps
+through a 256-entry pair table per core (rebuilt only when the layer's 16
+colours change), 8 bpp at any scale (2 x 2 as one doubled store), 1/2 bpp
+skipping a transparent layer's zero bytes, the backdrop only where no
+opaque layer covers it; tiles and scaled text or sub-byte bitmaps keep
+fetch + expand. Still equal to the reference on every line (`make test`).
+Measured as Cortex-M33 instructions a line (the renderer's own -O3 code run
+in Unicorn, a scratch harness; old -> new): power-on text 16,705 -> 2,561,
+ReGIS 4 bpp + transparent text 32,649 -> 4,860, 8 bpp 12,711 -> 3,327,
+8 bpp at 2 x 2 (LIFE-4) 12,075 -> 2,355. The old text line took ~27,700
+cycles on the board (~1.7 a counted instruction), so ~4,400 cycles (~17
+us) now: core 1 alone covers the 8,000-cycle line. **On hardware:** `s`
+pressed repeatedly with no echo, late lines ~0, slowest line well under
+31.7 us.
+**Resolved 2026-12-07 (user, on the board):** clean, no echo while `s`
+prints; 0 late of 660,296 lines, slowest line 16 us of 31.7 (estimated
+~17 from the instruction count), core 0 drawing only ~1,000 lines between
+presses: core 1 carries the picture alone with half its time spare.
 
 ### Q-12 · Palette writes during the frame ("racing the beam")
 The OUT 2 demo (`web/examples/out2.asm`) rewrites the floor's 128 palette

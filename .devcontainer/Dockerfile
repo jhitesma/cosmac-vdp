@@ -20,7 +20,7 @@ RUN apt-get update \
       gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib \
       gdb-multiarch libusb-1.0-0-dev libhidapi-dev \
       autoconf automake libtool texinfo \
-      librsvg2-bin poppler-utils minicom picocom \
+      librsvg2-bin poppler-utils minicom picocom ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 
 # KiCad from the official PPA (kicad-cli, pcbnew, symbol and footprint

@@ -2,11 +2,17 @@
 // SPEC.md's.
 #include "vdp_render.h"
 
+#include <stddef.h>
+#include <string.h>
+
 #if defined(__arm__) && !defined(VDP_HOST)
 #include "pico.h"
+#include "hardware/sync.h"
 #define FAST __not_in_flash_func
+#define CORE() get_core_num()
 #else
 #define FAST(f) f
+#define CORE() 0
 #endif
 
 enum { R_CTRL = 0x08, R_BACKDROP = 0x0E, R_WINDOW = 0x28, R_L0 = 0x30, R_L1 = 0x40 };
@@ -94,19 +100,25 @@ static void FAST(fetch)(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, uint3
     }
 }
 
+// PAIR: two pixels in one store, the first in the low half (little-endian;
+// the M33 and the host both store unaligned words)
 #define PIX uint8_t
+#define PAIR uint16_t
 #define COLOUR(v, i) ((uint8_t)(i))
 #define NAME(f) f##_idx
 #include "vdp_render_tmpl.h"
 #undef PIX
+#undef PAIR
 #undef COLOUR
 #undef NAME
 
 #define PIX uint16_t
+#define PAIR uint32_t
 #define COLOUR(v, i) ((v)->pal565[(i)])
 #define NAME(f) f##_565
 #include "vdp_render_tmpl.h"
 #undef PIX
+#undef PAIR
 #undef COLOUR
 #undef NAME
 
