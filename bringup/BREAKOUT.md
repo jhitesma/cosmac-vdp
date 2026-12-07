@@ -32,13 +32,14 @@ module pads used here are the ones header P will use later.
 Leave A4-A8/B4-B8 unconnected. Keep the wires short, under about 15 cm:
 the TXB0108's one-shot edge boosters dislike long, loaded lines.
 
-Check on your breakout before wiring OE:
-- **Is OE pulled up on the board?** If it has its own resistor to VA, the
-  RP2350's weak pull-down can't hold it low at power-up, and the EF lines
-  are driven low for the few milliseconds before the firmware runs (the
-  pins start low, which the inverted firmware reads as asserted). Harmless
-  if the Elf is in RESET when the module powers up; otherwise remove or
-  lift that resistor.
+Before wiring OE:
+- **OE has no pull-up on the WCMCU-0108** (checked 2026-12-07: the board
+  carries only the chip and two decoupling capacitors). So until the
+  firmware drives GPIO 11, OE is held low by the RP2350's reset-default pad
+  pull-down and the breakout stays in high impedance: the Elf sees nothing
+  during the module's boot. (A breakout with its own OE pull-up to VA would
+  enable early and drive the EF lines low for a few milliseconds, harmless
+  only with the Elf in RESET.)
 - VA must not exceed VB: power the Elf before, or with, the module. With
   either supply off, the TXB0108 puts all outputs in high impedance (TI
   data sheet, "VCC isolation"), so neither side back-feeds the other.

@@ -28,7 +28,8 @@ Then summarize:
   second orientation check (strip 4 to RN1 pin 3). The user builds from
   the current bus.html, not the tag. The GitHub Pages site now has a
   work-in-progress landing page; the emulator moved to /emulator/.
-- Firmware plan F1-F4 (Q-11). F1 done, untested on hardware: the Q
+- Firmware plan F1-F4 (Q-11); the firmware as a whole is NOT done: the
+  card runs on the RP2350 only after F3. F1 done, untested on hardware: the Q
   terminal (web/examples/qterm.asm sends text on Q at 1200 baud; the card
   shows it on HDMI and the USB console) and the TXB0108 build of the
   loader. F2 done: firmware/src/vdp_core.c, a C port of model/vdp.js,
@@ -42,7 +43,7 @@ Then summarize:
   The parked elf2-card PCB (Q-17) needs the GPIO remap and the review's
   changes before it could be ordered.
 - First thing to discuss: the user's breakout test (wiring per
-  BREAKOUT.md, the loader on the real Elf, then qterm.asm), whether
+  BREAKOUT.md; its OE has no pull-up, so no board change is needed, the loader on the real Elf, then qterm.asm), whether
   they found more TXB0108 boards, and whether to start F3.
 
 Don't propose code yet. After your summary, ask me how to proceed.

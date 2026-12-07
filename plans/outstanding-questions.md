@@ -191,8 +191,10 @@ only at TPB.
 **2026-12-07: interim breakout (F1).** Until the parts arrive, a
 WCMCU-0108 (TI TXB0108, chip marked YF08E; the user may have more) carries
 the loader's three lines: `bringup/BREAKOUT.md`, firmware
-`cosmac_vdp_txb.uf2` (loader pins inverted, OE on GPIO 11). To check on
-the breakout: whether its OE has a pull-up of its own. The Elf's 22 kΩ EF
+`cosmac_vdp_txb.uf2` (loader pins inverted, OE on GPIO 11). **Resolved
+2026-12-07 (user):** the breakout has no OE pull-up (only the chip and two
+capacitors), so the RP2350's reset pull-down on GPIO 11 keeps it disabled
+until the firmware enables it. The Elf's 22 kΩ EF
 pull-ups load the TXB0108 (TI wants above about 50 kΩ): about 0.8 V low,
 inside the 1802's 1.5 V limit.
 
@@ -728,6 +730,13 @@ from §4.6 only when source and destination overlap with different strides.
 The core renders pixel by pixel like the model: correct, far too slow for
 60 Hz on the RP2350 as is (F3 needs span-based renderers, kept identical
 by the same replay test).
+**2026-12-07 (user asked):** "done" for F1 and F2 means those steps, not
+the firmware. The firmware on the chip today is the test pattern, the
+loader and the Q terminal; the card itself (ports, registers, modes) runs
+on the RP2350 only after F3 (the fast renderers, which are firmware) and
+reaches the 1802 bus only after F4. F2 was kept on the host on purpose:
+correctness first, proven against the model, then speed measured on the
+chip with the slow renderer as the reference.
 
 ### Q-12 · Palette writes during the frame ("racing the beam")
 The OUT 2 demo (`web/examples/out2.asm`) rewrites the floor's 128 palette
