@@ -319,7 +319,7 @@ export class Regis {
       }
       xs.sort((a, b) => a - b);
       for (let i = 0; i + 1 < xs.length; i += 2)
-        for (let x = xs[i]; x <= xs[i + 1]; x++) this.put(x, y, 1);
+        for (let x = xs[i]; x < xs[i + 1]; x++) this.put(x, y, 1);   // pixel centres inside: fills tile
     }
   }
   spline(pts, closed) {                         // Catmull-Rom through screen points

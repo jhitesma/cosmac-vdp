@@ -13,7 +13,7 @@ Membership Card, or anything else with an 1802 and a few spare I/O ports.
   cycles. No DMA, interrupts or wait states required.
 - **Generic 20-pin header**, with an adapter per host machine.
 - **Graphics with no bus at all** (experimental): the card is also a serial
-  terminal on the 1802's Q line, 1200 to 4800 baud found by itself, for
+  terminal on the 1802's Q line, 1200 to 9600 baud found by itself, for
   text, Tektronix 4014 vectors and ReGIS (DEC VT340 colour graphics; SPEC
   §3.5). Demos: `tekscene` and `regisscene` in the emulator.
 

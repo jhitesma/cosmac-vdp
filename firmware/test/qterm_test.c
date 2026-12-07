@@ -75,11 +75,12 @@ int main(int argc, char **argv) {
               "speed x%.2f: \"%s\", %u errors", speeds[i], text, (unsigned)q.errors);
     }
 
-    // a short glitch is not a character
+    // a short glitch is not a character (30 us: under any rate's window;
+    // 100 us would be a bit at 9600)
     qterm_init(&q, 1200);
     ntext = 0;
     take(b, qterm_edge(&q, 1, 1000, b, sizeof b));
-    take(b, qterm_edge(&q, 0, 1100, b, sizeof b));
+    take(b, qterm_edge(&q, 0, 1030, b, sizeof b));
     take(b, qterm_poll(&q, 20000, b, sizeof b));
     CHECK(ntext == 0 && q.errors == 1, "glitch: %d characters, %u errors", ntext, (unsigned)q.errors);
 
@@ -92,14 +93,15 @@ int main(int argc, char **argv) {
     send(&q, "ok", 2, 1e6 / 1200, 110000);
     CHECK(strcmp(text, "ok") == 0 && q.errors == 1, "break: \"%s\", %u errors", text, (unsigned)q.errors);
 
-    // 2400 and 4800 baud, +-3 %, found from the default 1200 with nothing
+    // 2400, 4800 and 9600 baud, +-3 %, found from the default 1200 with nothing
     // lost: "ESC P" starts with a one-bit pulse, 'P' has its first narrow
     // interval later in the character
     const char *firsts[] = {"\x1bP1p", "P[100,200]V[300]"};
-    for (int r = 0; r < 2; r++)
+    const double bauds[] = {2400, 4800, 9600};
+    for (int r = 0; r < 3; r++)
         for (int fi = 0; fi < 2; fi++)
             for (int i = 0; i < 3; i++) {
-                double baud = r ? 4800 : 2400;
+                double baud = bauds[r];
                 qterm_init(&q, 1200);
                 ntext = 0;
                 int len = (int)strlen(firsts[fi]);
@@ -117,11 +119,18 @@ int main(int argc, char **argv) {
     send(&q, "!", 1, 1e6 / 4800, t + 1500000);
     CHECK(qterm_baud(&q) == 4800 && strcmp(text, "fastslow down now!") == 0 && q.errors == 0,
           "4800 then 1200: \"%s\", at %u", text, (unsigned)qterm_baud(&q));
+    // a host that speeds up without a pause: 4800, then 9600 straight after
+    qterm_init(&q, 1200);
+    ntext = 0;
+    t = send(&q, "\x1bPp", 3, 1e6 / 4800, 1000);
+    send(&q, "P[100,200]V[300]", 16, 1e6 / 9600, t);
+    CHECK(qterm_baud(&q) == 9600 && strcmp(text, "\x1bPpP[100,200]V[300]") == 0 && q.errors == 0,
+          "4800 then 9600: \"%s\", at %u, %u errors", text, (unsigned)qterm_baud(&q), (unsigned)q.errors);
 
     if (failures) {
         printf("FAIL qterm: %d failures\n", failures);
         return 1;
     }
-    printf("ok   qterm: qterm.asm on the reference CPU decodes at 1200 baud; +-3 %% at 1200, 2400, 4800 found by itself, back to 1200, glitch, break\n");
+    printf("ok   qterm: qterm.asm on the reference CPU decodes at 1200 baud; +-3 %% at 1200, 2400, 4800, 9600 found by itself, 4800 to 9600, back to 1200, glitch, break\n");
     return 0;
 }

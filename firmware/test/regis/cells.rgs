@@ -1,0 +1,8 @@
+; ReGIS test: Life cells in cell-unit addressing (64 x 32, 10 x 15 pixels a
+; cell): fills tile without overlap, erase leaves neighbours, PV moves a cell
+S(A[0,0][63,31])S(E)W(M1)
+@:AF(V[+1][,+1][-1][,-1])@;@:BW(E)F(V[+1][,+1][-1][,-1])W(V)@;
+W(I1)P[0,0]@AP0@AP0@AP6@AP4@AP4@A
+W(I2)P[63,31]@AP2@AP4@A
+W(I3)P[30,15]@AP0@AP0@AP4@B
+W(I5)P[10,20]@AP0@AP0@AP0@AP4@BP4@B

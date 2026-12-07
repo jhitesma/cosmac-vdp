@@ -1,7 +1,7 @@
 // Q terminal decoder: see qterm.h.
 #include "qterm.h"
 
-static const uint32_t BAUD[QTERM_RATES] = {1200, 2400, 4800};
+static const uint32_t BAUD[QTERM_RATES] = {1200, 2400, 4800, 9600};
 
 static void set_rate(qterm_t *q, int r) {
     q->rate = r;

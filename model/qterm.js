@@ -14,8 +14,8 @@ export const BAUD = 1200;
 export const TEK_BASE = 0x10000;
 
 // ---- the serial decoder (qterm.c): 8N1, LSB first, Q on = start and 0 bits;
-// 1200, 2400 or 4800 baud, found by itself ----
-const RATES = [1200, 2400, 4800];
+// 1200, 2400, 4800 or 9600 baud, found by itself ----
+const RATES = [1200, 2400, 4800, 9600];
 const bitUs16 = baud => Math.floor((16_000_000 + Math.floor(baud / 2)) / baud);
 const u32 = v => v >>> 0;
 const s32 = v => v | 0;

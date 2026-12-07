@@ -379,7 +379,7 @@ static void poly_fill(regis_t *r) {
             xs[j + 1] = v;
         }
         for (int i = 0; i + 1 < nx; i += 2)
-            for (int x = xs[i]; x <= xs[i + 1]; x++) put(r, x, y, 1);
+            for (int x = xs[i]; x < xs[i + 1]; x++) put(r, x, y, 1);    // pixel centres inside: fills tile
     }
 }
 static int spline(const int32_t (*pts)[2], int n, bool closed) {

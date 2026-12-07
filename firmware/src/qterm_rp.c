@@ -13,7 +13,7 @@
 #include "screen.h"
 #include "term.h"
 
-#define RING 1024                       // edges: about 100 characters at 4800 baud while a fill runs
+#define RING 1024                       // edges: about 100 characters at 4800 baud (50 at 9600) while a fill runs
 
 static volatile uint32_t ring_t[RING];
 static volatile uint8_t ring_l[RING];

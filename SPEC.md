@@ -321,11 +321,13 @@ would make it (Q on = space), so any 1802 can print or draw with a
 bit-banged routine and nothing on the bus (`web/examples/qterm.asm`,
 `tekdemo.asm`, `regisdemo.asm`).
 
-- **Speed:** 1200, 2400 or 4800 baud, found by the card: an interval
+- **Speed:** 1200, 2400, 4800 or 9600 baud, found by the card: an interval
   between Q edges well under a bit (below 3/4) that fits a faster rate
   (within 30 %) switches to it, and the character in progress is decoded
   again from its start, so nothing is lost; after a second with Q idle, or
-  two framing errors in a row, it starts again from 1200.
+  two framing errors in a row, it starts again from 1200. (9600 is for a
+  faster-clocked host or a UART on Q: an 1802 at 1.79 MHz has about 11.7
+  instructions a bit there, too few for a bit loop; 4800 is its rate.)
 - **Text** goes to the power-on text map (§5: 80 × 30 at 0x00000,
   attribute 0x47; 0x07, transparent background, once ReGIS has drawn); the
   first character clears it. CR, LF, BS and TAB work; the bottom line
@@ -365,8 +367,11 @@ bit-banged routine and nothing on the bus (`web/examples/qterm.asm`,
   unit and display cells, height, spacing `T[dx,dy]`, (B)/(E)), and
   macrographs (`@:X…@;`, `@X`, `@.`; 26, 10,000 bytes, 16 deep). Not yet:
   shading, text direction and italics, loadable alphabets (L), reports (R:
-  the card has no way to answer over Q), scrolling, pages. Limits: a fill
-  uses up to 1,024 points, a curve 64. The exact pixels are those of the
+  the card has no way to answer over Q), scrolling, pages. A fill covers
+  the pixels whose centres are inside the shape, so fills that share an
+  edge tile without overlap (with `S(A[0,0][63,31])` a cell-unit square is
+  exactly 10 × 15 pixels). Limits: a fill uses up to 1,024 points, a
+  curve 64. The exact pixels are those of the
   reference model (`model/regis.js`), which the firmware matches.
 - `ESC c` (RIS) resets it all: the card's power-on registers, Tek and
   ReGIS state, the text attribute.
