@@ -3,55 +3,46 @@ card for CDP1802 systems, RP2350B on a Waveshare Core2350B module).
 Before we do anything else, read these files in order:
 
 1. CLAUDE.md — commands, layout and the rules that matter
-2. SPEC.md — the card's contract (v0.2, plus §3.4 the program loader,
-   now with an optional DMA-loading paragraph)
+2. SPEC.md — the card's contract (v0.2; §3.4 the program loader, whose
+   DMA paragraph was rewritten this session)
 3. plans/outstanding-questions.md — concerns ranked by severity
-   (this session touched Q-02, Q-15, Q-16, Q-18, Q-19)
-4. bringup/BUSCARD.md — stage 2, the Elf II bus card
+   (this session touched Q-04, Q-11, Q-13, Q-15, Q-17, Q-19, Q-20 and
+   added Q-21 card memory, shelved; Q-22 USB power for the host, shelved;
+   Q-23 the design review)
+4. bringup/BUSCARD.md (stage 2, now with "What this build can test") and
+   bringup/BREAKOUT.md (the interim TXB0108 wiring)
 
 Then summarize:
 
-- Where we left off (2026-12-06, main at the session-wrap commit after
-  f985325; make test: pass; make fw: builds). Stage 1 works on hardware: the
-  test pattern shows on a monitor (Q-02). Hand-wiring it was hard, so:
-  - the through-hole bring-up PCB (bringup/pcb/, Q-18) was designed and
-    then PAUSED unrouted (5 connections, DRC errors; still carries the
-    old Nano placement);
-  - stage 2 will be built on a 41 × 34 stripboard beside the stage 1
-    perfboard, joined by loose jumper wires. bringup/bus.html (from
-    busguide.py, live on the Pages site) is the step-by-step guide:
-    41 perfboard wires to header P (inner ring first), the track cuts,
-    links, parts and 35 jumpers; it computes cuts/links and checks
-    every net. Parts list: bringup/bom-strip.csv (BOM.md). The user is
-    about to order parts and build.
-- The Arduino Nano is gone everywhere: the RP2350 is the cosmac-loader
-  bridge (firmware/src/loader.c + loader_rp.c, second USB CDC port,
-  timer-driven wire; host test in make test; verified against the real
-  cosmac-load tool over a pty). Not yet tried on hardware. The Elf II
-  pulls EF1-EF4 and DMA-IN up itself (RN3, RN1), so no pull-ups on the card.
-- DMA loading (Q-19, SPEC §3.4): hardware is in the netlist (GPIO 43 ->
-  U5 6A/6Y -> JP9 -> J7 pin 5 -> Elf bus pin 12, one extra harness wire;
-  JP9 off for now). The user wants the EF-line loader tested first. Loads
-  happen only when armed from the PC, never on a plain RESET/RUN (the Elf
-  II has RUN/LOAD switches, no reset button; most resets are restarts).
-  Open: whether /DMA-IN asserted at /CLEAR's rising edge is still sampled
-  after the init cycle (MPM-201A Fig. 113), the serial command set, and
-  making "card resets with the host" firmware policy instead of JP5.
-- The stripboard is ALSO the slot card (Q-20, done at the end): its strip
-  ends are edge fingers on the Elf II slot's even contacts (copper facing
-  right, strip 3 = pin 8, strip 39 = pin 80 GND), which carry every signal
-  the card uses; +5 V and GND come in on two jumper wires; no harness, no
-  J1/J7 on this build. bus.html and bom-strip.csv reflect it (103 cuts,
-  52 links). First build step: beep strip 39 to ground to confirm.
-- First thing to discuss: anything from the stripboard build (layout
-  fit, corner holes assumed 2 × 2, header P position on the perfboard),
-  then the EF loader's first hardware test and the bus-monitor firmware
-  (BUSCARD.md step 3).
-
-The private claude.ai artifact "VDP bus card wiring" (checklist.html) is
-the older single-perfboard plan and still shows the Nano; bus.html
-supersedes it. The elf2-card branch is parked (Q-17) and doesn't have this
-session's netlist changes (R23/R24 never existed there; JP9/DMA line and
-J7's new order would need adding when it resumes).
+- Where we left off (2026-12-07, main at the session-wrap commit after
+  cd0ec9c; make test: pass, 36 checks; make fw: builds cosmac_vdp.uf2
+  and cosmac_vdp_txb.uf2). Hardware: only the stage 1 perfboard exists
+  (test pattern on HDMI works). Stage 2 parts are ordered (a spare of
+  each chip), arriving in a few days to a week; the design they were
+  ordered for is tagged `stage2-strip-v1`. Since then, "stripboard v2"
+  (no new chips): 10 kΩ pull-downs on U5's inputs, 100 kΩ on N0-N2/TPB,
+  host-power sense (U3 B8 -> GPIO 10), and a GPIO remap putting every
+  bus line incl. /DMA_IN and /CLEAR in 20-46 (one PIO block, base 16),
+  slow lines on 2-10, 39/45/46/11 kept for card memory. bus.html: 107
+  cuts, 56 links, 36 jumpers, header P matched to the module pads, a
+  second orientation check (strip 4 to RN1 pin 3). The user builds from
+  the current bus.html, not the tag. The GitHub Pages site now has a
+  work-in-progress landing page; the emulator moved to /emulator/.
+- Firmware plan F1-F4 (Q-11). F1 done, untested on hardware: the Q
+  terminal (web/examples/qterm.asm sends text on Q at 1200 baud; the card
+  shows it on HDMI and the USB console) and the TXB0108 build of the
+  loader. F2 done: firmware/src/vdp_core.c, a C port of model/vdp.js,
+  bit-exact with the model on all conformance programs and three demos
+  (trace replay in make test). Next: F3, the core on the RP2350 with
+  line-by-line rendering on core 1 (span renderers, same replay test),
+  then F4 with the stripboard.
+- Tabled until the current build is tested: driving the Elf II's clock
+  from the card (Q-13 has the Elf's clock circuit and the experiment:
+  pull A16, flying wire to CLOCK, U6's spare gate, ideally a 74HCT27).
+  The parked elf2-card PCB (Q-17) needs the GPIO remap and the review's
+  changes before it could be ordered.
+- First thing to discuss: the user's breakout test (wiring per
+  BREAKOUT.md, the loader on the real Elf, then qterm.asm), whether
+  they found more TXB0108 boards, and whether to start F3.
 
 Don't propose code yet. After your summary, ask me how to proceed.

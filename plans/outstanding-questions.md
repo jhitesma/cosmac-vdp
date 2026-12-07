@@ -188,6 +188,13 @@ card off the bus). For the bus-monitor step: at the end of an OUT cycle
 /MRD may rise before N clears, a brief false INP; log the N-to-/MRD skew
 before ever enabling DOE, and commit an INP's side effects (VDATA advance)
 only at TPB.
+**2026-12-07: interim breakout (F1).** Until the parts arrive, a
+WCMCU-0108 (TI TXB0108, chip marked YF08E; the user may have more) carries
+the loader's three lines: `bringup/BREAKOUT.md`, firmware
+`cosmac_vdp_txb.uf2` (loader pins inverted, OE on GPIO 11). To check on
+the breakout: whether its OE has a pull-up of its own. The Elf's 22 kΩ EF
+pull-ups load the TXB0108 (TI wants above about 50 kΩ): about 0.8 V low,
+inside the 1802's 1.5 V limit.
 
 ### Q-16 · cosmac-loader on the card, and the chip-down PCB
 **Decided 2026-12-04 (user):** the card carries
@@ -700,6 +707,27 @@ torture test for the firmware, after the suite: COMMIT timing, same-frame
 palette writes (Q-12), a fast blitter (64 blits per vector-balls pass),
 VDATA reads, tiles, STEP 8 streams, the IRQ_STATUS vertical-blank latch, and
 cosmac-loader feeding 26.6 KB through back-to-back cycles.
+**2026-12-07: firmware plan (user agreed)**, in four steps:
+F1 the Q terminal and a TXB0108 breakout build of the loader (done:
+`qterm.c`, `term.c`, `cosmac_vdp_txb.uf2`, `bringup/BREAKOUT.md`; not yet
+on hardware); F2 the card's core in portable C (done: `vdp_core.c`, a
+line-for-line port of `model/vdp.js`; `make test` replays every
+conformance program's and three demos' port traffic, recorded with its
+timing from the model, and all 13 final frames match the model's hashes,
+every INP reads the same); F3 the core on the RP2350: line-by-line
+rendering on core 1 (the 300 KB test-pattern frame buffer can't sit beside
+256 KB of VRAM in 520 KB), probably clk_sys 252 MHz (Q-04), the power-on
+console on HDMI from USB power alone, the Q terminal drawing into the
+card's own text layer; F4 with the stripboard: the bus PIO, the bus
+monitor, INP, the full card, DMA loading. The trace replay is also a
+ready-made form of this question's "host-test mode": the same traces could
+be fed to the firmware over USB.
+**Open for F2:** the C blitter's overlap-safe copy uses a scratch buffer;
+copies larger than it fall back to a direction-chosen copy, which differs
+from §4.6 only when source and destination overlap with different strides.
+The core renders pixel by pixel like the model: correct, far too slow for
+60 Hz on the RP2350 as is (F3 needs span-based renderers, kept identical
+by the same replay test).
 
 ### Q-12 · Palette writes during the frame ("racing the beam")
 The OUT 2 demo (`web/examples/out2.asm`) rewrites the floor's 128 palette
