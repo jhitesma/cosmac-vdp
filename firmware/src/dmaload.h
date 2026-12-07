@@ -11,10 +11,14 @@
 void dmaload_init(void);
 void dmaload_task(void);                    // core 0's main loop
 
-void dmaload_fill(uint8_t b);
-void dmaload_write(uint16_t addr, const uint8_t *data, unsigned n);
+// false (and nothing changed) while a load is armed or running
+bool dmaload_fill(uint8_t b);
+bool dmaload_write(uint16_t addr, const uint8_t *data, unsigned n);
 // host clock in kHz (for the initialization-cycle window), timeout in s
 bool dmaload_arm(uint16_t host_khz, uint8_t timeout_s);
 void dmaload_cancel(void);
+// From bus.c's interrupt when the host's power goes: stop driving at once
+// (dmaload_task then aborts the load).
+void dmaload_halt(void);
 // a status line: "idle", "armed", "loading", "done ..." or "aborted ..."
 unsigned dmaload_status(char *buf, unsigned size);

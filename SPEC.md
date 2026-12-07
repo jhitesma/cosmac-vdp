@@ -296,8 +296,8 @@ then behaves exactly like that project's Arduino bridge:
   `F b` fills the card's 64 KB image with b; `M lo hi n b1 … bn` stores n
   bytes (1–64) at hi:lo, wrapping at FFFF; `A klo khi s` arms the load for
   a host clock of khi:klo kHz with a timeout of s seconds (0 = 60); `X`
-  cancels. Each answers `K`, or `E` for a bad count or for `A` while a
-  load is armed or running. `S` answers a status line (`idle`, `armed`,
+  cancels. Each answers `K`, or `E` for a bad count or for `F`, `M` or
+  `A` while a load is armed or running. `S` answers a status line (`idle`, `armed`,
   `loading`, `done …`, `aborted: …`) ending CR LF.
   **The memory map** is applied by the PC (`tools/vdp-dmaload.py`), which
   sends the whole 64 KB stream: RAM of size S repeats every S bytes, so
@@ -518,7 +518,7 @@ alone, so a host reset keeps the picture and any font it loaded.
   (`firmware/`) keeps 256 KiB of VRAM in the RP2350's SRAM, quantises the
   palette to RGB565, and draws each line at most six lines (about 0.2 ms)
   ahead of the beam, so VRAM and palette writes show within a few lines.
-  Its blitter runs to completion when `BLT_OP` is written, with
+  Its blitter runs in slices between bus cycles and raster lines, with
   `STATUS.BUSY` set meanwhile.
 - **v1 AVI Elf II card:** the same circuit with the RP2350B, 16 MB flash and
   8 MB PSRAM on a 4-layer card for the 86-pin bus, HDMI and USB-C, and the

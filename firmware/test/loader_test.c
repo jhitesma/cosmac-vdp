@@ -39,9 +39,11 @@ static uint8_t image[65536];
 static int armed;
 static uint16_t armed_khz;
 static uint8_t armed_s;
-static void d_fill(uint8_t b) { memset(image, b, sizeof image); }
-static void d_write(uint16_t a, const uint8_t *d, unsigned n) {
+static bool d_fill(uint8_t b) { if (armed) return false; memset(image, b, sizeof image); return true; }
+static bool d_write(uint16_t a, const uint8_t *d, unsigned n) {
+    if (armed) return false;
     for (unsigned i = 0; i < n; i++) image[(uint16_t)(a + i)] = d[i];
+    return true;
 }
 static bool d_arm(uint16_t khz, uint8_t s) {
     if (armed) return false;
@@ -233,6 +235,7 @@ int main(void) {
     CHECK(armed && armed_khz == 1770 && armed_s == 30, "A: not armed as asked");
     send(a, sizeof a); expect("A while armed", "E");
     send((const uint8_t *)"S", 1); expect("S armed", "armed\r\n");
+    send(f, sizeof f); expect("F while armed", "E");
     send((const uint8_t *)"X", 1); expect("X", "K");
     CHECK(!armed, "X: still armed");
 

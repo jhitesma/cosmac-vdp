@@ -539,7 +539,10 @@ in SPEC §3.4. The data sheets (RCA/Intersil CDP1802) say the
 initialization cycle is 9 clocks with DMA suppressed, but not whether it
 shows a TPB, so the PIO decides by time: a TPB within 12 host clocks of
 RUN is the initialization cycle's. `S` reports which; **record it here
-after the first load** and then fix the behaviour.
+after the first load** and then fix the behaviour. The window depends on
+the clock given to `A`: a value far too low would take the first DMA
+cycle's TPB for the initialization cycle's and store every byte one
+address high, so the tool defaults to the Elf II's 1790 kHz.
 
 ## 🟡 Open decisions
 
@@ -586,7 +589,9 @@ no boot ROM. Later idea (user): a version of Elf/OS
 (github.com/fourstix/Elfos-Diskless-Rom; MiniDOS, github.com/dmadole/
 MiniDOS-kernel) that uses the card for its console and, with card memory,
 for RAM and a disk. A first step needs no card memory: a BIOS console that
-writes to the card's text mode. Licences not checked yet.
+writes to the card's text mode. Licences not checked yet. **2026-12-07:** the firmware drives GPIO
+45 as a scope probe (`VDP_SERVICE_PIN`, bus.c); card memory would take
+it back for TPA.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
@@ -780,6 +785,20 @@ stability at 1.20 V. A long blit runs inside the bus interrupt; STATUS
 shows BUSY meanwhile and a data-port read then returns an undefined byte
 (SPEC §4.3, new). Ticket counters wrap after 41 hours: one frame drawn a
 line out, then resync.
+**2026-12-07: review of F3/F4** (a second agent, read-only, given the
+code): seven findings, all fixed before tagging `fw-f4`. bus_inp could
+drive D0-D7 at the end of an OUT (it dispatched on N alone; now /MRD must
+be high before N is looked at, again after the 80 ns confirm, and the
+hold ends when /MRD falls); a cycle could wait a whole line if the ring
+DMA hadn't landed it when the interrupt read the ring (the service now
+looks again); a long blit ran inside the top-priority interrupt (now in
+2 KB slices per service call, `vdp_blit_step`, with STATUS.BUSY; cycles
+that would need it finished wait in the ring; `make test` checks 3,000
+random blits in random steps against running them at once); the DMA
+load's init-cycle report was always "had a TPB" (X left at -1); a load
+ignored the host losing power (now stopped from the interrupt); F and M
+answered K while armed (now E); and the staging time at 6.4 MHz is
+tight (GPIO 45 now shows the service time on a scope; BUSCARD.md step 4).
 
 ### Q-12 · Palette writes during the frame ("racing the beam")
 The OUT 2 demo (`web/examples/out2.asm`) rewrites the floor's 128 palette

@@ -130,6 +130,7 @@ void vdp_reset(vdp_t *v) {
     for (int i = 0; i < 256; i++) pal565(v, i);
     v->commit = false;
     v->line_seen = false;
+    v->busy = false;
     v->sel = 0;
     v->pal_sub = 0;
     fetch(v, 0);
@@ -144,7 +145,7 @@ bool vdp_irq(const vdp_t *v) { return (v->regs[R_IRQ_STATUS] & v->regs[R_IRQ_ENA
 
 uint8_t vdp_read_status(const vdp_t *v) {
     uint32_t line = v->dot / VDP_LINE_DOTS;
-    return (uint8_t)((line >= VDP_VBLANK_LINE ? ST_VBLANK : 0) | (vdp_irq(v) ? ST_IRQ : 0) |
+    return (uint8_t)((line >= VDP_VBLANK_LINE ? ST_VBLANK : 0) | (v->busy ? ST_BUSY : 0) | (vdp_irq(v) ? ST_IRQ : 0) |
                      (v->line_seen ? ST_LINE : 0) | (v->commit ? ST_COMMIT : 0));
 }
 
@@ -180,43 +181,92 @@ static void pal_step(vdp_t *v) {
     }
 }
 
-// ---- blitter (§4.6): finishes at once, as in the model ----
+// ---- blitter (§4.6) ----
+// An operation is set up when BLT_OP is written and then runs in steps
+// (vdp_blit_step); unless v->blit_async is set it runs to the end at once,
+// as in the model. Results are the same either way: a copy that fits the
+// scratch buffer reads its whole source at setup ("as if the whole source
+// were read before anything was written"); a larger one copies away from
+// the overlap, the same unless source and destination overlap with
+// different strides.
+
+enum { B_FILL, B_SCRATCH, B_DIRECT };
 
 static void blit(vdp_t *v, uint8_t op) {
     const uint8_t *g = v->regs;
+    if (op > 2) return;                                 // 3-255: nothing
+    vdp_blit_t *b = &v->blt;
+    b->op = op;
+    b->src = get24(g, R_BLT_SRC);
+    b->dst = get24(g, R_BLT_DST);
+    b->w = get16(g, R_BLT_W);
+    b->h = get16(g, R_BLT_H);
+    b->ss = get16(g, R_BLT_SSTRIDE);
+    b->ds = get16(g, R_BLT_DSTRIDE);
+    b->value = g[R_BLT_VALUE];
+    b->i = b->j = 0;
+    b->back = false;
+    if (op == 0) b->mode = B_FILL;
+    else if ((uint64_t)b->w * b->h <= v->scratch_size) {
+        b->mode = B_SCRATCH;
+        for (uint32_t y = 0; y < b->h; y++)
+            for (uint32_t x = 0; x < b->w; x++)
+                v->scratch[y * b->w + x] = v->vram[(b->src + y * b->ss + x) & v->mask];
+    } else {
+        b->mode = B_DIRECT;
+        b->back = ((b->dst - b->src) & v->mask) < ((b->src - b->dst) & v->mask);
+    }
+    v->busy = true;
+    if (!v->blit_async) vdp_blit_step(v, 0xFFFFFFFF);
+}
+
+bool vdp_blit_step(vdp_t *v, uint32_t budget) {
+    vdp_blit_t *b = &v->blt;
     uint8_t *vr = v->vram;
-    uint32_t m = v->mask;
-    uint32_t src = get24(g, R_BLT_SRC), dst = get24(g, R_BLT_DST);
-    uint32_t w = get16(g, R_BLT_W), h = get16(g, R_BLT_H);
-    uint32_t ss = get16(g, R_BLT_SSTRIDE), ds = get16(g, R_BLT_DSTRIDE);
-    uint8_t value = g[R_BLT_VALUE];
-    if (op == 0) {
-        for (uint32_t y = 0; y < h; y++)
-            for (uint32_t x = 0; x < w; x++) vr[(dst + y * ds + x) & m] = value;
-    } else if (op == 1 || op == 2) {
-        if ((uint64_t)w * h <= v->scratch_size) {       // read all, then write: overlap-safe
-            uint8_t *buf = v->scratch;
-            for (uint32_t y = 0; y < h; y++)
-                for (uint32_t x = 0; x < w; x++) buf[y * w + x] = vr[(src + y * ss + x) & m];
-            for (uint32_t y = 0; y < h; y++)
-                for (uint32_t x = 0; x < w; x++) {
-                    uint8_t b = buf[y * w + x];
-                    if (op == 1 || b != value) vr[(dst + y * ds + x) & m] = b;
-                }
-        } else {                                        // too big: copy away from the overlap
-            bool back = ((dst - src) & m) < ((src - dst) & m);
-            for (uint32_t i = 0; i < h; i++) {
-                uint32_t y = back ? h - 1 - i : i;
-                for (uint32_t j = 0; j < w; j++) {
-                    uint32_t x = back ? w - 1 - j : j;
-                    uint8_t b = vr[(src + y * ss + x) & m];
-                    if (op == 1 || b != value) vr[(dst + y * ds + x) & m] = b;
-                }
-            }
+    const uint32_t m = v->mask;
+    while (v->busy && budget) {
+        if (b->i >= b->h || b->w == 0) {
+            v->busy = false;
+            v->regs[R_IRQ_STATUS] |= IRQ_BLIT;
+            break;
         }
-    } else
-        return;                                         // 3-255: nothing
-    v->regs[R_IRQ_STATUS] |= IRQ_BLIT;
+        // a run of the current row
+        uint32_t r = b->w - b->j;
+        if (r > budget) r = budget;
+        uint32_t y = b->back ? b->h - 1 - b->i : b->i;
+        uint32_t x0 = b->back ? b->w - b->j - r : b->j;    // the run is x0 .. x0 + r - 1
+        uint32_t d = (b->dst + y * b->ds + x0) & m;
+        bool d_flat = d + r <= v->vram_size;
+        if (b->mode == B_FILL) {
+            if (d_flat) memset(vr + d, b->value, r);
+            else for (uint32_t k = 0; k < r; k++) vr[(d + k) & m] = b->value;
+        } else if (b->mode == B_SCRATCH) {
+            const uint8_t *sp = v->scratch + y * b->w + x0;
+            if (b->op == 1 && d_flat) memcpy(vr + d, sp, r);
+            else for (uint32_t k = 0; k < r; k++)
+                if (b->op == 1 || sp[k] != b->value) vr[(d + k) & m] = sp[k];
+        } else {
+            uint32_t sa = (b->src + y * b->ss + x0) & m;
+            // byte by byte in the chosen direction, so steps can't change the
+            // result; memcpy only where the run's source and destination are apart
+            if (b->op == 1 && d_flat && sa + r <= v->vram_size && (sa + r <= d || d + r <= sa))
+                memcpy(vr + d, vr + sa, r);
+            else if (b->back)
+                for (uint32_t k = r; k-- > 0;) {
+                    uint8_t c = vr[(sa + k) & m];
+                    if (b->op == 1 || c != b->value) vr[(d + k) & m] = c;
+                }
+            else
+                for (uint32_t k = 0; k < r; k++) {
+                    uint8_t c = vr[(sa + k) & m];
+                    if (b->op == 1 || c != b->value) vr[(d + k) & m] = c;
+                }
+        }
+        budget -= r;
+        b->j += r;
+        if (b->j == b->w) { b->j = 0; b->i++; }
+    }
+    return v->busy;
 }
 
 // A register's value as a read would return it, without the read's side
@@ -250,7 +300,7 @@ uint8_t vdp_peek_data(const vdp_t *v) { return peek_reg(v, v->sel); }
 static void write_reg(vdp_t *v, uint8_t a, uint8_t b) {
     uint8_t *g = v->regs;
     if (!writable(a)) return;
-    // §4.6: blitter registers are ignored while busy; the core is never busy
+    if (v->busy && a >= R_BLT_SRC && a <= R_BLT_OP) return;   // §4.6: ignored while busy
     switch (a) {
     case R_CTRL:
         if (b & CTRL_RESET) {
@@ -278,6 +328,9 @@ static void write_reg(vdp_t *v, uint8_t a, uint8_t b) {
 
 void vdp_write_data(vdp_t *v, uint8_t value) {
     uint8_t a = v->sel;
+    // §4.6: blitter registers are ignored while busy (write_reg); any other
+    // write is queued behind the operation (§4.3), so finish it first
+    if (v->busy && !(a >= R_BLT_SRC && a <= R_BLT_OP)) vdp_blit_step(v, 0xFFFFFFFF);
     if (a == R_CTRL && (value & CTRL_RESET)) {          // §5: selection back to 0x00
         vdp_reset(v);
         return;
@@ -287,6 +340,7 @@ void vdp_write_data(vdp_t *v, uint8_t value) {
 }
 
 uint8_t vdp_read_data(vdp_t *v) {
+    if (v->busy) vdp_blit_step(v, 0xFFFFFFFF);
     uint8_t a = v->sel;
     uint8_t b = read_reg(v, a);
     if (!stream(a)) v->sel = (uint8_t)(a + 1);

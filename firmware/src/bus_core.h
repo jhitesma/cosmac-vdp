@@ -22,6 +22,16 @@ static inline uint32_t bus_word(uint8_t n, uint8_t d, bool inp) {
 // Cycles on other ports are ignored. Returns true if it was the card's.
 bool bus_event(vdp_t *v, uint32_t w);
 
+// While a blit runs in steps (v->busy), whether this cycle can be applied
+// now without finishing it: selects, STATUS reads, writes to the blitter
+// registers (ignored while busy, §4.6) and other ports' cycles. Anything
+// else waits behind the blit.
+static inline bool bus_event_now(const vdp_t *v, uint32_t w) {
+    uint8_t n = BUS_N(w);
+    if (n != v->port) return true;
+    return !BUS_MRD(w) && v->sel >= 0x60 && v->sel <= 0x6F;
+}
+
 // What bus_inp should answer next: bits 0-7 INP P, bits 8-15 INP P+1.
 static inline uint32_t bus_stage(const vdp_t *v) {
     return vdp_peek_data(v) | (uint32_t)vdp_read_status(v) << 8;

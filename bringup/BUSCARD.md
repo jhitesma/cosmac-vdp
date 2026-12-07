@@ -223,7 +223,10 @@ INP answers on/off, `r` reset the card's registers.
    with a scope if you have one, look at the end of an `OUT 2` cycle: /MRD
    may rise before N clears (Q-15); the card re-checks N and /MRD 80 ns
    after it first sees an input cycle (`CONFIRM_NS`, `bus.c`), so the
-   overlap must be shorter than that. Then `d` turns INP answers on: an
+   overlap must be shorter than that. GPIO 45 (module pad) is high while
+   the card applies cycles and stages the next INP answer: on a scope
+   against TPB, its falling edge must come before the next INP's N (about
+   5 µs after an `OUT` at 1.79 MHz). Then `d` turns INP answers on: an
    `INP 3` loop must read `STATUS` (0x80 in vertical blank, else 0x00 with
    the defaults), and `INP 2` after selecting register 0 must read `C`.
 5. **The card:** the conformance programs, then the OUT 2 demo, from

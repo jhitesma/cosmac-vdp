@@ -4,7 +4,9 @@
 ; program's setup gives (bus.c).
 
 ; ---------------------------------------------------------------------------
-; bus_inp (PIO0): answer the card's INP cycles. Loaded at offset 0: the first
+; bus_inp (PIO0): answer the card's INP cycles. Only with /MRD high does it
+; look at N; it drives after N and /MRD hold for the confirm delay, and
+; stops when either drops. Loaded at offset 0: the first
 ; eight instructions are a jump table on N0-N2, rewritten by bus.c for the
 ; port P (table[P] -> port_data, table[P+1] -> port_status, the rest -> idle).
 ; in base 28 (N0-N2 = bits 0-2), out base 31 (DOUT0-7), set base 43 (DOE),
@@ -26,6 +28,9 @@
 public idle:
     pull noblock                ; the newest staged word, or X again if none
     mov x, osr
+    jmp pin, look               ; /MRD high: perhaps an input cycle
+    jmp idle
+look:
     mov osr, pins
     out pc, 3                   ; to table[N]
 public port_data:
@@ -36,9 +41,9 @@ public port_status:
     mov osr, x
 public port_status_delay:
     out null, 8 [20]            ; STATUS in bits 0-7
-confirm:                        ; still an I/O cycle (end-of-OUT skew: /MRD
-    mov isr, null               ; can rise before N clears, Q-15) and /MRD high?
-    in pins, 3
+confirm:                        ; after the delay, still N != 0 and /MRD high?
+    mov isr, null               ; (at the end of an OUT, /MRD can rise before
+    in pins, 3                  ; N clears, Q-15: that is not an input cycle)
     mov y, isr
     jmp !y, idle
     jmp pin, drive
@@ -46,15 +51,14 @@ confirm:                        ; still an I/O cycle (end-of-OUT skew: /MRD
 drive:
     out pins, 8                 ; DOUT
     set pins, 1                 ; DOE: U4 drives D0-D7
-hold:
-    mov osr, pins               ; until N returns to 0
+hold:                           ; until N returns to 0 or /MRD falls
+    mov osr, pins
     out y, 3
     jmp !y, done
-    jmp hold
+    jmp pin, hold
 done:
     set pins, 0                 ; DOE off
-    mov osr, null
-    out pins, 8                 ; DOUT back to 0 (Q-15: low except in our INP)
+    mov pins, null              ; DOUT back to 0 (Q-15: low except in our INP)
 .wrap
 
 ; ---------------------------------------------------------------------------
@@ -95,7 +99,8 @@ skip:
 early:                          ; a TPB within 1.5 cycles of RUN belongs to the
     jmp pin, init_tpb           ; 9-clock initialization cycle, which takes no
     jmp x--, early              ; DMA; the first DMA cycle's TPB comes ~16
-    jmp cycle                   ; clocks after RUN
+    mov x, null                 ; clocks after RUN (X = 0: none in the window)
+    jmp cycle
 init_tpb:
     wait 0 pin 21
 cycle:                          ; one S2 cycle per byte; the store is done

@@ -13,6 +13,7 @@
 
 #include "bus.pio.h"
 #include "bus_core.h"
+#include "dmaload.h"
 #include "pins.h"
 
 #define PIO_INP pio0
@@ -22,6 +23,12 @@
 #define RING_N (1u << (RING_BITS - 2))
 #define MON_N 256
 #define CONFIRM_NS 80                           // bus_inp's re-check of N and /MRD (Q-15)
+#define BLIT_SLICE 2048                         // blit bytes per service() while BUSY
+// GPIO 45 (free until card memory, Q-21) is high while service() runs: scope
+// it against TPB to see the INP staging time (Q-15). -DVDP_SERVICE_PIN=-1: off.
+#ifndef VDP_SERVICE_PIN
+#define VDP_SERVICE_PIN 45
+#endif
 
 static uint32_t ring[RING_N] __attribute__((aligned(1u << RING_BITS)));
 static uint32_t rd;
@@ -123,8 +130,33 @@ static void mon_init(void) {
 
 // ---- the service: core 0, highest priority, from either interrupt ----
 
+static inline uint32_t ring_wr(void) {
+    return (uint32_t)((dma_hw->ch[dma_ch].write_addr - (uintptr_t)ring) / 4) % RING_N;
+}
+
+// Apply the waiting cycles in order; true if one has to wait behind a blit.
+static bool __not_in_flash_func(drain)(vdp_t *v) {
+    uint32_t wr = ring_wr();
+    uint32_t waiting = (wr - rd) % RING_N;
+    if (waiting > st.ring_max) st.ring_max = waiting;
+    while (rd != wr) {
+        uint32_t w = ring[rd];
+        if (v->busy && !bus_event_now(v, w)) return true;
+        rd = (rd + 1) % RING_N;
+        st.cycles++;
+        if (bus_event(v, w)) st.ours++;
+        mon[mon_head % MON_N] = w;
+        mon_head++;
+        if (v->busy) vdp_blit_step(v, BLIT_SLICE);      // BLT_OP: the first slice at once
+    }
+    return false;
+}
+
 static void __not_in_flash_func(service)(void) {
     vdp_t *v = card;
+#if VDP_SERVICE_PIN >= 0
+    gpio_put(VDP_SERVICE_PIN, 1);
+#endif
     // the raster first: line events (IRQ latches, the commit at 480)
     uint32_t target = tick_line;
     while (vdp_line(v) != target) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
@@ -146,25 +178,18 @@ static void __not_in_flash_func(service)(void) {
         clear_was_low = low;
     }
 
-    uint32_t wr = (uint32_t)((dma_hw->ch[dma_ch].write_addr - (uintptr_t)ring) / 4) % RING_N;
-    uint32_t waiting = (wr - rd) % RING_N;
-    if (waiting > st.ring_max) st.ring_max = waiting;
-    while (rd != wr) {
-        uint32_t w = ring[rd];
-        rd = (rd + 1) % RING_N;
-        st.cycles++;
-        // a blit runs to completion inside bus_event, with later cycles
-        // waiting in the ring: answer STATUS with BUSY meanwhile (§4.6)
-        if (inp_on && !BUS_MRD(w) && BUS_N(w) == port && v->sel == 0x6F && BUS_D(w) <= 2) {
-            uint32_t s = bus_stage(v) | 0x40u << 8;
-            if (!pio_sm_is_tx_fifo_empty(PIO_INP, SM)) pio_sm_clear_fifos(PIO_INP, SM);
-            pio_sm_put(PIO_INP, SM, s);
-            staged = s;
-            if (v->regs[0x0D] == 2) gpio_put(PIN_FLAG, 1);     // FLAG_SRC = BUSY
+    if (lent && !gpio_get(PIN_HOSTPWR)) dmaload_halt();    // never drive an unpowered host
+
+    // a blit in steps: a slice now; cycles behind it wait in the ring
+    if (v->busy) vdp_blit_step(v, BLIT_SLICE);
+    // drain the ring; a word can be on its way from the PIO's FIFO, so look
+    // again for a moment before leaving (or it would wait a whole line)
+    for (int tries = 0; tries < 4;) {
+        if (drain(v)) break;                            // held behind a blit
+        if (pio_sm_is_rx_fifo_empty(PIO_MON, SM) && ring_wr() == rd) {
+            busy_wait_at_least_cycles(16);
+            tries++;
         }
-        if (bus_event(v, w)) st.ours++;
-        mon[mon_head % MON_N] = w;
-        mon_head++;
     }
 
     if (inp_on) {
@@ -177,6 +202,9 @@ static void __not_in_flash_func(service)(void) {
     }
     gpio_put(PIN_INT, on && vdp_irq(v));
     gpio_put(PIN_FLAG, on && vdp_flag(v));
+#if VDP_SERVICE_PIN >= 0
+    gpio_put(VDP_SERVICE_PIN, 0);
+#endif
 }
 
 static void __not_in_flash_func(on_pio)(void) {
@@ -212,6 +240,11 @@ void bus_init(vdp_t *v) {
     static const uint8_t in[] = {PIN_N0, PIN_N1, PIN_N2, PIN_MRD, PIN_TPB, PIN_CLEAR};
     for (int i = 0; i < 8; i++) { gpio_init(PIN_DIN_BASE + i); gpio_disable_pulls(PIN_DIN_BASE + i); }
     for (unsigned i = 0; i < sizeof in; i++) { gpio_init(in[i]); gpio_disable_pulls(in[i]); }
+#if VDP_SERVICE_PIN >= 0
+    gpio_init(VDP_SERVICE_PIN);
+    gpio_set_dir(VDP_SERVICE_PIN, GPIO_OUT);
+#endif
+    card->blit_async = true;                    // blits in slices (drain, service)
     gpio_init(PIN_HOSTPWR);
     gpio_pull_down(PIN_HOSTPWR);                // no bus card (the breakout build): host off
     inp_init();
@@ -275,6 +308,7 @@ void bus_lend_data_pins(bool lend) {
         for (int i = 0; i < 8; i++) pio_gpio_init(PIO_INP, PIN_DOUT_BASE + i);
         pio_gpio_init(PIO_INP, PIN_DOE);
         inp_run(host_on && drive);
+        service();                              // stage the answers now, not a line later
     }
     restore_interrupts(save);
 }

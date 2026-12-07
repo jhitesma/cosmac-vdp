@@ -21,6 +21,13 @@
 #define VDP_FRAME_DOTS  (VDP_LINE_DOTS * VDP_FRAME_LINES)
 
 typedef struct vdp vdp_t;
+
+// A blitter operation in progress (vdp_core.c).
+typedef struct {
+    uint8_t op, mode, value;
+    bool back;
+    uint32_t src, dst, w, h, ss, ds, i, j;
+} vdp_blit_t;
 // sy: screen line; idx: 640 palette indices; pal: 256 x RGB.
 typedef void (*vdp_line_fn)(void *ctx, int sy, const uint8_t *idx, const uint8_t *pal);
 
@@ -37,6 +44,8 @@ struct vdp {
     bool commit, line_seen;
     uint32_t dot;           // position in the frame, 0 .. VDP_FRAME_DOTS - 1
     uint32_t frames;
+    bool busy, blit_async;  // a blit in progress; whether it runs in steps
+    vdp_blit_t blt;
     uint8_t *scratch;       // the blitter's copy buffer (see vdp_init)
     uint32_t scratch_size;
     vdp_line_fn line_fn;
@@ -69,6 +78,11 @@ bool vdp_flag(const vdp_t *v);                  // /FLAG low
 // slow reference renderer only if a line callback was given (fn != NULL);
 // firmware passes NULL and renders with vdp_render.h instead.
 void vdp_advance(vdp_t *v, uint32_t dots);
+// With v->blit_async set, BLT_OP only starts the operation (STATUS.BUSY);
+// this does up to budget more bytes of it. True while it isn't done. While
+// busy, blitter register writes are ignored (§4.6) and any other data-port
+// access finishes it first (§4.3).
+bool vdp_blit_step(vdp_t *v, uint32_t budget);
 // The raster's line, 0-524 (0-479 visible).
 static inline uint32_t vdp_line(const vdp_t *v) { return v->dot / VDP_LINE_DOTS; }
 

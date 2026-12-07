@@ -14,7 +14,8 @@ module); the spec is the contract and hardware conforms to it.
   replaying the conformance programs' and demos' port traffic through the
   firmware's bus path (`bus_core.c`) to the model's frames and INP values,
   the fast renderer (`vdp_render.c`) against the reference renderer on
-  every line of those runs and on random layer setups, bring-up wiring
+  every line of those runs and on random layer setups, the blitter in
+  steps against running it at once, bring-up wiring
   and bus-card netlist checks, that their SVGs are current, the reference model's
   unit tests, and the conformance suite). Run it before every commit; CI runs the same thing and
   also builds the firmware.

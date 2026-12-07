@@ -91,13 +91,11 @@ static void run(uint32_t now_ms) {
         state = WAIT;
         break;
     case 'F':
-        hw->dma->fill(args[0]);
-        reply("K", 1);
+        reply(hw->dma->fill(args[0]) ? "K" : "E", 1);
         state = IDLE;
         break;
     case 'M':
-        hw->dma->write((uint16_t)(args[0] | args[1] << 8), args + 3, args[2]);
-        reply("K", 1);
+        reply(hw->dma->write((uint16_t)(args[0] | args[1] << 8), args + 3, args[2]) ? "K" : "E", 1);
         state = IDLE;
         break;
     case 'A':

@@ -65,6 +65,9 @@ test:
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/vdp_render_test \
 	  firmware/test/vdp_render_test.c firmware/src/vdp_core.c firmware/src/vdp_render.c
 	$(BUILD)/vdp_render_test
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/vdp_blit_test \
+	  firmware/test/vdp_blit_test.c firmware/src/vdp_core.c
+	$(BUILD)/vdp_blit_test
 	$(PY) firmware/test/vdp_frames.py $(BUILD)/vdp
 	$(PY) bringup/wiring.py $(BUILD)/wiring.svg
 	@cmp -s $(BUILD)/wiring.svg bringup/wiring.svg \

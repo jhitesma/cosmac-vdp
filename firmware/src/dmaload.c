@@ -37,11 +37,22 @@ void dmaload_init(void) {
     memset(image, 0, sizeof image);
 }
 
-void dmaload_fill(uint8_t b) { if (state != ARMED && state != LOADING) memset(image, b, sizeof image); }
+bool dmaload_fill(uint8_t b) {
+    if (state == ARMED || state == LOADING) return false;
+    memset(image, b, sizeof image);
+    return true;
+}
 
-void dmaload_write(uint16_t addr, const uint8_t *data, unsigned n) {
-    if (state == ARMED || state == LOADING) return;
+bool dmaload_write(uint16_t addr, const uint8_t *data, unsigned n) {
+    if (state == ARMED || state == LOADING) return false;
     for (unsigned i = 0; i < n; i++) image[(uint16_t)(addr + i)] = data[i];
+    return true;
+}
+
+void dmaload_halt(void) {
+    pio_sm_set_enabled(PIO_DL, SM, false);
+    pio_sm_exec(PIO_DL, SM, pio_encode_set(pio_pins, 0));     // DOE off, /DMA_IN released
+    pio_sm_exec(PIO_DL, SM, pio_encode_mov(pio_pins, pio_null));  // D low
 }
 
 static void stop(void) {
@@ -108,7 +119,8 @@ void dmaload_task(void) {
         } else if (now - armed_at_us > timeout_us) abort_load("timeout, no RESET/RUN");
         break;
     case LOADING:
-        if (!pio_sm_is_rx_fifo_empty(PIO_DL, SM)) {
+        if (!gpio_get(PIN_HOSTPWR)) abort_load("host power off during the load");
+        else if (!pio_sm_is_rx_fifo_empty(PIO_DL, SM)) {
             init_left = pio_sm_get(PIO_DL, SM);
             stop();
             state = DONE;
