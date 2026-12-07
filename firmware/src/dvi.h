@@ -5,13 +5,19 @@
 #define DVI_WIDTH  640
 #define DVI_HEIGHT 480
 
-// Start scanning out `framebuf`: DVI_WIDTH * DVI_HEIGHT bytes of RGB332
-// (bits 7-5 red, 4-2 green, 1-0 blue). The system clock must already be
-// 126 MHz: clk_hstx follows clk_sys, and 126 MHz gives the exact 25.2 MHz
-// pixel clock of 640 x 480 at 60 Hz.
-void dvi_start(const uint8_t *framebuf);
+// Called from the DMA interrupt for each visible line y (0-479), just before
+// it is sent: return its 640 RGB565 pixels (4-byte aligned), which must stay
+// unchanged for the next line's time.
+typedef const void *(*dvi_line_fn)(uint32_t y);
+// Called from the same interrupt as each line starts: the line in the
+// card's numbering (SPEC §2.3: 0-479 visible, 480 the start of vertical
+// blank, ... 524).
+typedef void (*dvi_tick_fn)(uint32_t line);
 
-// Frames started since dvi_start(). It increments when vertical blank begins,
-// so after it changes there are 45 blank lines (about 1.4 ms) to draw in
-// without tearing.
+// Start the output, with its DMA interrupt on the calling core. clk_hstx
+// must already be 126 MHz: 5 x 25.2 MHz, the pixel clock of 640 x 480 at 60
+// Hz (VESA; the spec's CEA 25.175 MHz is 0.1 % slower, Q-04).
+void dvi_start(dvi_line_fn src, dvi_tick_fn tick);
+
+// Frames started since dvi_start().
 uint32_t dvi_frame_count(void);

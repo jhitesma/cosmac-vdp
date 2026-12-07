@@ -58,7 +58,7 @@ uint32_t loader_wire_step(void) {
 // ---------------------------------------------------------------- commands
 static enum { IDLE, ARGS, WIRE, WAIT } state = IDLE;
 static uint8_t cmd;                  // the command collecting arguments
-static uint8_t args[2 + LOADER_CHUNK];
+static uint8_t args[3 + LOADER_CHUNK];
 static unsigned nargs, want;
 static uint32_t last_ms;             // when the last byte came (timeouts)
 static uint32_t until_ms;            // end of a W, or of the last byte's gap
@@ -90,6 +90,20 @@ static void run(uint32_t now_ms) {
         until_ms = now_ms + (uint32_t)(args[0] | args[1] << 8);
         state = WAIT;
         break;
+    case 'F':
+        hw->dma->fill(args[0]);
+        reply("K", 1);
+        state = IDLE;
+        break;
+    case 'M':
+        hw->dma->write((uint16_t)(args[0] | args[1] << 8), args + 3, args[2]);
+        reply("K", 1);
+        state = IDLE;
+        break;
+    case 'A':
+        reply(hw->dma->arm((uint16_t)(args[0] | args[1] << 8), args[2]) ? "K" : "E", 1);
+        state = IDLE;
+        break;
     case 'D':
         for (unsigned i = 0; i < want - 1; i++)
             wire_buf[i] = args[1 + i];
@@ -116,6 +130,14 @@ void loader_rx(uint8_t b, uint32_t now_ms) {
             }
             want = 1u + b;
         }
+        if (cmd == 'M' && nargs == 3) {
+            if (b < 1 || b > LOADER_CHUNK) {
+                reply("E", 1);
+                state = IDLE;
+                return;
+            }
+            want = 3u + b;
+        }
         if (nargs == want)
             run(now_ms);
         return;
@@ -137,7 +159,23 @@ void loader_rx(uint8_t b, uint32_t now_ms) {
     case 'T': want = 4; state = ARGS; break;
     case 'W': want = 2; state = ARGS; break;
     case 'D': want = 1; state = ARGS; break;   // the count, then want grows
-    default:                                    // 'G' too: no built-in payload
+    default:
+        if (!hw->dma) break;                    // unknown: ignored, as the sketch does
+        switch (b) {
+        case 'F': want = 1; state = ARGS; break;
+        case 'M': want = 3; state = ARGS; break; // address and count, then want grows
+        case 'A': want = 3; state = ARGS; break;
+        case 'X': hw->dma->cancel(); reply("K", 1); break;
+        case 'S': {
+            char line[80];
+            unsigned n = hw->dma->status(line, sizeof line - 2);
+            line[n++] = '\r';
+            line[n++] = '\n';
+            reply(line, n);
+            break;
+        }
+        }
+        break;                                    // 'G' too: no built-in payload
         break;
     }
 }

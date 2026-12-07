@@ -18,8 +18,7 @@ static volatile uint32_t ring_t[RING];
 static volatile uint8_t ring_l[RING];
 static volatile uint32_t head, tail;
 static qterm_t q;
-static uint8_t *fb;
-static int fbw, fbh;
+static vdp_t *card;
 static bool active;
 
 static void on_edge(uint gpio, uint32_t events) {
@@ -34,19 +33,17 @@ static void on_edge(uint gpio, uint32_t events) {
     head = h + 1;
 }
 
-void qterm_rp_init(uint8_t *buf, int width, int height) {
-    fb = buf;
-    fbw = width;
-    fbh = height;
+void qterm_rp_init(vdp_t *v) {
+    card = v;
     qterm_init(&q, QTERM_BAUD_DEFAULT);
     gpio_set_irq_enabled_with_callback(PIN_LDR_Q, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, true, on_edge);
 }
 
 static void emit(const uint8_t *b, int n) {
     for (int i = 0; i < n; i++) {
-        if (!active) {                  // the first character: the screen becomes the terminal
+        if (!active) {                  // the first character: the text map becomes the terminal
             active = true;
-            term_init(fb, fbw, fbh);
+            term_init(card);
         }
         putchar(b[i]);
         term_putc((char)b[i]);

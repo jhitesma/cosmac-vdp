@@ -197,6 +197,12 @@ capacitors), so the RP2350's reset pull-down on GPIO 11 keeps it disabled
 until the firmware enables it. The Elf's 22 kΩ EF
 pull-ups load the TXB0108 (TI wants above about 50 kΩ): about 0.8 V low,
 inside the 1802's 1.5 V limit.
+**2026-12-07: firmware (F4).** SW3 = 0 or 7 takes the card off the bus,
+as proposed above (SPEC §3.2 now says so; user to confirm). The firmware
+starts with INP answers off (console `d` turns them on) so D0-D7 are
+never driven before the bus monitor has been checked (BUSCARD.md step 4);
+`bus_inp` re-checks N and /MRD 80 ns after it first sees an input cycle
+(`CONFIRM_NS`), so the end-of-OUT overlap must be shorter than that.
 
 ### Q-16 · cosmac-loader on the card, and the chip-down PCB
 **Decided 2026-12-04 (user):** the card carries
@@ -401,6 +407,10 @@ bandwidth against the 8 bpp full-screen mode.
 **2026-12-07 (design review):** SPEC §2 says 25.175 MHz / 59.94 Hz (CEA-861);
 `dvi.c` makes 25.2 MHz / 60.00 Hz (VESA). Frame-exact comparisons with the
 model drift by 0.1 %: settle which one the spec means.
+**2026-12-07 (F3):** clk_sys 252 MHz at 1.20 V with clk_hstx = clk_sys /
+2 (build `-DVDP_SYS_MHZ=126` for the stock voltage and half the render
+time); still 25.2 MHz / 60 Hz. PSRAM is unused: VRAM is 256 KB of SRAM
+(about 80 KB of SRAM left).
 
 ### Q-20 · The stripboard as an Elf II slot card (edge fingers)
 Raised 2026-12-06 (user): the 41 × 34 stripboard fits an AVI Elf II slot:
@@ -522,6 +532,14 @@ needed because memory is not just 32 K or 64 K:
   high addresses would be written, so the map can mark it.
 SPEC §3.4 rewritten to match. /DMA_IN (GPIO 44) and /CLEAR (GPIO 42) are
 now in the bus PIO's window, so the one-cycle release can be timed in PIO.
+**2026-12-07: firmware written (F4), untested.** `dmaload.c` + PIO2
+`bus_dmaload`; the serial commands (F, M, A, X, S) and the memory map
+(applied by `tools/vdp-dmaload.py`: RAM size S repeats every S) are now
+in SPEC §3.4. The data sheets (RCA/Intersil CDP1802) say the
+initialization cycle is 9 clocks with DMA suppressed, but not whether it
+shows a TPB, so the PIO decides by time: a TPB within 12 host clocks of
+RUN is the initialization cycle's. `S` reports which; **record it here
+after the first load** and then fix the behaviour.
 
 ## 🟡 Open decisions
 
@@ -737,6 +755,31 @@ on the RP2350 only after F3 (the fast renderers, which are firmware) and
 reaches the 1802 bus only after F4. F2 was kept on the host on purpose:
 correctness first, proven against the model, then speed measured on the
 chip with the slow renderer as the reference.
+**2026-12-07: F3 and F4 written (user: "the full firmware built all the
+way through so it's ready when the hardware is built"; tags `fw-f1`,
+`fw-f2`, `fw-f4`).** F3: `vdp_render.c`, a span renderer (RGB565 through
+a palette LUT, or indices), equal to the reference renderer on all 469,440
+lines of the 13 replayed runs and on 4,000 random layer setups (`make
+test`; planted bugs caught); `video.c`, an 8-line ring that both cores
+render into from tickets, at most six lines ahead of the beam, a new
+frame's lines only after its commit; `dvi.c` now RGB565 line by line;
+clk_sys 252 MHz at 1.20 V, clk_hstx 126 MHz; `copy_to_ram`; the power-on
+screen from USB power alone; the Q terminal writes the card's text map.
+F4: `bus.pio` (PIO0 answers INP from a jump table on N patched for P,
+PIO1 reports every I/O cycle at TPB into a DMA ring, PIO2 DMA loading),
+`bus.c` (core 0 applies cycles and line events at top interrupt
+priority, stages the next INP answers, /INT, /FLAG, /CLEAR, host power,
+the port switch), `bus_core.c` (decode and staging, replayed in `make
+test`: every INP staged before it came equals the model's), `dmaload.c`,
+a console (status, bus monitor, INP answers on/off). F3 and F4 share
+`main.c`, so they landed in one commit (`fw-f4`); F3 alone is not a
+separate build. **Untested on hardware**; what only hardware can show:
+render time per line (the console's `s`), the INP confirm window (80 ns),
+staging latency for an OUT select followed by INP at 6.4 MHz, 252 MHz
+stability at 1.20 V. A long blit runs inside the bus interrupt; STATUS
+shows BUSY meanwhile and a data-port read then returns an undefined byte
+(SPEC §4.3, new). Ticket counters wrap after 41 hours: one frame drawn a
+line out, then resync.
 
 ### Q-12 · Palette writes during the frame ("racing the beam")
 The OUT 2 demo (`web/examples/out2.asm`) rewrites the floor's 128 palette
@@ -751,6 +794,9 @@ double-buffered palette halves, and need nothing beyond the spec.
 **Action:** when the firmware's rendering pipeline is designed (Q-04), decide
 how far ahead of the beam it renders, and whether SPEC §2.3 should promise
 palette writes show from the next line (SPEC §7 already lists line effects).
+**2026-12-07 (F3):** the firmware renders at most six lines (0.2 ms)
+ahead of the beam, so the floor's palette writes land as in the model to
+within a few lines; SPEC §6 says so for the v1 hardware.
 
 ### Q-13 · A CLKOUT register (GitHub #1)
 LIFE-4 (cosmac-color-life, `life-4-vdp` branch) is a host with no clock of

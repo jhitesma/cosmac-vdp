@@ -9,7 +9,10 @@ can't carry the data bus (13 lines), so not the card itself.
 
 Firmware: **`build/fw/cosmac_vdp_txb.uf2`** (`make fw` builds both). It
 differs from `cosmac_vdp.uf2` only in the loader pins: inverted (the TXB0108
-doesn't invert, the 74LVC06A does) and the breakout's OE on GPIO 11.
+doesn't invert, the 74LVC06A does) and the breakout's OE on GPIO 11. It is
+the whole card's firmware: with no bus card, GPIO 10 (host power) reads 0,
+so the bus side stays off and the screen shows the card's power-on text
+screen.
 
 ## Wiring
 
@@ -57,8 +60,9 @@ those lines.
    `cosmac-load send --host avi-elf-ii --clock-ef 3 --data-ef 1 --port /dev/ttyACM1 build/qterm.hex`
    (`make demo` writes it).
 2. **Q terminal:** run the program. Lines of
-   `COSMAC ELF II ON Q, LINE nn` scroll on HDMI (the test pattern gives way
-   to a blue text screen at the first character), on the first USB serial
+   `COSMAC ELF II ON Q, LINE nn` scroll on HDMI (the first character
+   clears the power-on banner; the text goes into the card's own text
+   layer), on the first USB serial
    port (`/dev/ttyACM0`), and the line number counts on the hex display.
    1200 baud, 8N1, LSB first; Q on = start and 0 bits. One bit is 93
    instructions at 1.79 MHz (`qterm.asm`); the decoder tolerates about

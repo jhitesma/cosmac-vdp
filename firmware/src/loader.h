@@ -26,12 +26,29 @@
 #define LOADER_CHUNK        64      // most bytes in one D command
 #define LOADER_TIMEOUT_MS   2000    // longest wait for a command's next byte
 
+// DMA loading (SPEC §3.4), an extension of protocol 1 on the same port:
+//   F b                fill the 64 KB image with b          -> K
+//   M lo hi n b1..bn   image bytes at hi:lo (n 1-64)         -> K (E: bad n)
+//   A klo khi s        arm: host clock khi:klo kHz, timeout
+//                      s seconds (0 = 60)                    -> K, or E (busy)
+//   X                  cancel an armed or running load       -> K
+//   S                  status                                -> a line, CR LF
+// cosmac-load (protocol 1) never sends these letters.
+typedef struct {
+    void (*fill)(uint8_t b);
+    void (*write)(uint16_t addr, const uint8_t *data, unsigned n);
+    bool (*arm)(uint16_t host_khz, uint8_t timeout_s);
+    void (*cancel)(void);
+    unsigned (*status)(char *buf, unsigned size);
+} loader_dma_t;
+
 typedef struct {
     void (*clk)(bool asserted);     // asserted = pull the clock /EF line low
     void (*dat)(bool asserted);     // asserted = pull the data /EF line low = a 1 bit
     bool (*q)(void);                // the host's Q output (true = high)
     void (*reply)(const char *s, unsigned n);
     void (*kick_wire)(void);        // start calling loader_wire_step()
+    const loader_dma_t *dma;        // NULL: no DMA loading
 } loader_hw_t;
 
 void loader_init(const loader_hw_t *hw);

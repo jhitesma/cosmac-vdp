@@ -9,12 +9,21 @@
 #include <string.h>
 
 #include "../src/vdp_core.h"
+#include "../src/vdp_render.h"
+#include "../src/bus_core.h"
 
 static uint8_t vram[256 * 1024], scratch[64 * 1024];
 static uint8_t frame[VDP_W * VDP_H * 4];
 
+static long fast_lines, fast_bad;
+
 static void on_line(void *ctx, int sy, const uint8_t *idx, const uint8_t *pal) {
-    (void)ctx;
+    // the fast renderer (vdp_render.c) must draw the same line from the same state
+    uint8_t fast[VDP_W];
+    vdp_render_idx((const vdp_t *)ctx, (uint32_t)sy, fast);
+    fast_lines++;
+    if (memcmp(fast, idx, VDP_W) && fast_bad++ < 3)
+        printf("FAIL vdp render: line %d differs from the reference renderer\n", sy);
     uint8_t *o = frame + (size_t)sy * VDP_W * 4;
     for (int x = 0; x < VDP_W; x++, o += 4) {
         o[0] = pal[idx[x] * 3];
@@ -36,7 +45,7 @@ int main(int argc, char **argv) {
         FILE *f = fopen(path, "r");
         if (!f) { printf("FAIL vdp core %s: no trace\n", name); failures++; continue; }
         vdp_t v;
-        vdp_init(&v, vram, sizeof vram, 2, 0x03, scratch, sizeof scratch, on_line, NULL);
+        vdp_init(&v, vram, sizeof vram, 2, 0x03, scratch, sizeof scratch, on_line, &v);
         unsigned long dots, now = 0;
         char kind;
         unsigned n, val;
@@ -47,13 +56,13 @@ int main(int argc, char **argv) {
             if (kind == 'e') break;
             if (fscanf(f, "%u %u", &n, &val) != 2) { bad++; break; }
             accesses++;
-            if (kind == 'o') vdp_out(&v, (uint8_t)n, (uint8_t)val);
-            else {
-                uint8_t got = 0xFF;
-                vdp_inp(&v, (uint8_t)n, &got);
-                if (got != val && bad++ < 3)
-                    printf("FAIL vdp core %s: INP %u at dot %lu read %02X, the model %02X\n", name, n, dots, got, val);
-            }
+            // through the firmware's path: bus_mon's word into bus_event, and
+            // each INP answered from what bus_stage had ready beforehand
+            uint32_t staged = bus_stage(&v);
+            uint8_t got = (uint8_t)(n == 2 ? staged : n == 3 ? staged >> 8 : 0xFF);
+            bus_event(&v, bus_word((uint8_t)n, (uint8_t)val, kind == 'i'));
+            if (kind == 'i' && got != val && bad++ < 3)
+                printf("FAIL vdp core %s: INP %u at dot %lu staged %02X, the model read %02X\n", name, n, dots, got, val);
         }
         fclose(f);
         if (bad) failures++;
@@ -65,7 +74,9 @@ int main(int argc, char **argv) {
         (void)accesses;
     }
     fclose(list);
+    if (fast_bad) { printf("FAIL vdp render: %ld of %ld lines differ\n", fast_bad, fast_lines); return 1; }
+    printf("ok   vdp render: fast renderer = reference on all %ld lines of every frame\n", fast_lines);
     if (failures) { printf("FAIL vdp core: %d of %d programs read differently\n", failures, programs); return 1; }
-    printf("ok   vdp core: %d programs (conformance suite, demos) replayed, every INP as the model\n", programs);
+    printf("ok   vdp core: %d programs (conformance suite, demos) replayed, bus_event/bus_stage, every INP staged as the model read it\n", programs);
     return 0;
 }

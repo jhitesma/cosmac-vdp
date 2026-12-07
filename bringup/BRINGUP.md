@@ -68,6 +68,11 @@ to it. The board restarts and runs the firmware.
 
 ## What you should see
 
+The test pattern below is the stage 1 firmware, tag `fw-f1` (`git
+checkout fw-f1 && make fw`). The current firmware is the whole card and
+shows its power-on screen instead (SPEC §5): an 80 × 30 text screen,
+light grey on blue, with `COSMAC VDP v0.2  256K` at the top left.
+
 ![Test pattern](testpattern.png)
 
 - **On the monitor:** 640 × 480 at 60 Hz, showing:

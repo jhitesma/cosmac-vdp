@@ -57,6 +57,11 @@ static void default_palette(uint8_t *p) {
 #undef PUT
 }
 
+static void pal565(vdp_t *v, int i) {
+    const uint8_t *c = v->pal + i * 3;
+    v->pal565[i] = (uint16_t)((c[0] >> 3) << 11 | (c[1] >> 2) << 5 | c[2] >> 3);
+}
+
 static void line_start(vdp_t *v, uint32_t line);
 
 void vdp_init(vdp_t *v, uint8_t *vram, uint32_t vram_size, uint8_t port, uint8_t caps,
@@ -122,6 +127,7 @@ void vdp_reset(vdp_t *v) {
     put16(g, R_L1 + L_PATTERN, (v->vram_size - 4 * 1024) >> 8);
     memcpy(v->active, g, 256);
     default_palette(v->pal);
+    for (int i = 0; i < 256; i++) pal565(v, i);
     v->commit = false;
     v->line_seen = false;
     v->sel = 0;
@@ -161,11 +167,6 @@ static void ptr_step(vdp_t *v, int n) {
     int32_t s = step & 0x8000 ? (int32_t)step - 0x10000 : (int32_t)step;
     put24(v->regs, ra, (uint32_t)((int32_t)get24(v->regs, ra) + s) & 0xFFFFFF);
     fetch(v, n);
-}
-static uint8_t stream_read(vdp_t *v, int n) {
-    uint8_t b = v->prefetch[n];
-    ptr_step(v, n);
-    return b;
 }
 static void stream_write(vdp_t *v, int n, uint8_t b) {
     v->vram[get24(v->regs, n ? R_ADDR1 : R_ADDR0) & v->mask] = b;
@@ -218,7 +219,9 @@ static void blit(vdp_t *v, uint8_t op) {
     v->regs[R_IRQ_STATUS] |= IRQ_BLIT;
 }
 
-static uint8_t read_reg(vdp_t *v, uint8_t a) {
+// A register's value as a read would return it, without the read's side
+// effects (the stream registers step after a read: read_reg).
+static uint8_t peek_reg(const vdp_t *v, uint8_t a) {
     const uint8_t *g = v->regs;
     if (a <= 3) return (uint8_t)"CVDP"[a];
     switch (a) {
@@ -227,16 +230,22 @@ static uint8_t read_reg(vdp_t *v, uint8_t a) {
     case R_CAPS: return v->caps;
     case R_PORT: return v->port;
     case R_CTRL: return (uint8_t)((v->commit ? CTRL_COMMIT : 0) | (g[R_CTRL] & (CTRL_AUTO | CTRL_DISPLAY)));
-    case R_VDATA0: return stream_read(v, 0);
-    case R_VDATA1: return stream_read(v, 1);
-    case R_PAL_DATA: {
-        uint8_t b = v->pal[g[R_PAL_INDEX] * 3 + v->pal_sub];
-        pal_step(v);
-        return b;
-    }
+    case R_VDATA0: return v->prefetch[0];
+    case R_VDATA1: return v->prefetch[1];
+    case R_PAL_DATA: return v->pal[g[R_PAL_INDEX] * 3 + v->pal_sub];
     }
     return writable(a) ? g[a] : 0;
 }
+
+static uint8_t read_reg(vdp_t *v, uint8_t a) {
+    uint8_t b = peek_reg(v, a);
+    if (a == R_VDATA0) ptr_step(v, 0);
+    else if (a == R_VDATA1) ptr_step(v, 1);
+    else if (a == R_PAL_DATA) pal_step(v);
+    return b;
+}
+
+uint8_t vdp_peek_data(const vdp_t *v) { return peek_reg(v, v->sel); }
 
 static void write_reg(vdp_t *v, uint8_t a, uint8_t b) {
     uint8_t *g = v->regs;
@@ -255,7 +264,11 @@ static void write_reg(vdp_t *v, uint8_t a, uint8_t b) {
     case R_VDATA0: stream_write(v, 0, b); return;
     case R_VDATA1: stream_write(v, 1, b); return;
     case R_PAL_INDEX: g[a] = b; v->pal_sub = 0; return;
-    case R_PAL_DATA: v->pal[g[R_PAL_INDEX] * 3 + v->pal_sub] = b; pal_step(v); return;
+    case R_PAL_DATA:
+        v->pal[g[R_PAL_INDEX] * 3 + v->pal_sub] = b;
+        pal565(v, g[R_PAL_INDEX]);
+        pal_step(v);
+        return;
     }
     g[a] = b;
     if (a >= R_ADDR0 && a <= R_ADDR0 + 2) fetch(v, 0);   // §4.3: restart and prefetch
@@ -296,16 +309,9 @@ bool vdp_inp(vdp_t *v, uint8_t n, uint8_t *value) {
 
 // ---- display (§2) ----
 
-typedef struct {
-    int kind, bpp, cell_h, sh, sv;
-    uint32_t stride, width_px, height_px, base, pattern, sx, sy;
-    bool trans;
-    uint8_t off;
-} layer_t;
-
 static uint32_t ceil_div(uint32_t a, uint32_t b) { return (a + b - 1) / b; }
 
-static bool layer(const vdp_t *v, int base, uint32_t ww, uint32_t wh, layer_t *ly) {
+bool vdp_layer(const vdp_t *v, int base, uint32_t ww, uint32_t wh, vdp_layer_t *ly) {
     const uint8_t *a = v->active;
     uint8_t type = a[base + L_TYPE];
     ly->kind = type & 3;
@@ -338,7 +344,7 @@ static bool layer(const vdp_t *v, int base, uint32_t ww, uint32_t wh, layer_t *l
 }
 
 // Palette index of the layer's pixel at window position (wx, wy), or -1 if transparent.
-static int pixel(const vdp_t *v, const layer_t *ly, uint32_t wx, uint32_t wy) {
+static int pixel(const vdp_t *v, const vdp_layer_t *ly, uint32_t wx, uint32_t wy) {
     const uint8_t *vr = v->vram;
     uint32_t m = v->mask;
     uint32_t x = (wx / (uint32_t)ly->sh + ly->sx) % ly->width_px;
@@ -380,9 +386,9 @@ static void render_line(vdp_t *v, uint32_t sy) {
     bool show = (v->regs[R_CTRL] & CTRL_DISPLAY) != 0;
     int32_t wy = (int32_t)sy - (int32_t)wyo;
     bool in_rows = show && wy >= 0 && (uint32_t)wy < wh;
-    layer_t l0, l1;
-    bool h0 = in_rows && layer(v, R_L0, ww, wh, &l0);
-    bool h1 = in_rows && layer(v, R_L1, ww, wh, &l1);
+    vdp_layer_t l0, l1;
+    bool h0 = in_rows && vdp_layer(v, R_L0, ww, wh, &l0);
+    bool h1 = in_rows && vdp_layer(v, R_L1, ww, wh, &l1);
     for (int32_t sx = 0; sx < VDP_W; sx++) {
         int c = back;
         int32_t wx = sx - (int32_t)wxo;
@@ -393,7 +399,7 @@ static void render_line(vdp_t *v, uint32_t sy) {
         }
         v->line[sx] = (uint8_t)c;
     }
-    if (v->line_fn) v->line_fn(v->line_ctx, (int)sy, v->line, v->pal);
+    v->line_fn(v->line_ctx, (int)sy, v->line, v->pal);
 }
 
 // ---- time (§2.3, §4.4, §4.5) ----
@@ -405,7 +411,7 @@ static void line_start(vdp_t *v, uint32_t line) {
         v->line_seen = true;
         g[R_IRQ_STATUS] |= IRQ_LINE;
     }
-    if (line < VDP_VBLANK_LINE) render_line(v, line);
+    if (line < VDP_VBLANK_LINE && v->line_fn) render_line(v, line);
     if (line == VDP_VBLANK_LINE) {
         g[R_IRQ_STATUS] |= IRQ_VBLANK;
         if ((g[R_CTRL] & CTRL_AUTO) || v->commit) {

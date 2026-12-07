@@ -17,7 +17,12 @@ function(vdp_firmware name txb)
 add_executable(${name}
     src/main.c
     src/dvi.c
-    src/pattern.c
+    src/video.c
+    src/vdp_core.c
+    src/vdp_render.c
+    src/bus_core.c
+    src/bus.c
+    src/dmaload.c
     src/loader.c
     src/loader_rp.c
     src/qterm.c
@@ -26,10 +31,13 @@ add_executable(${name}
     src/usb_descriptors.c
 )
 target_include_directories(${name} PRIVATE src)   # tusb_config.h
+pico_generate_pio_header(${name} ${CMAKE_CURRENT_LIST_DIR}/src/bus.pio)
 target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(${name}
     pico_stdlib
+    pico_multicore
     hardware_dma
+    hardware_pio
     tinyusb_device          # our own descriptors: two CDC ports (usb_descriptors.c)
     pico_unique_id
     pico_usb_reset
@@ -45,7 +53,14 @@ target_compile_definitions(${name} PRIVATE
 )
 pico_enable_stdio_usb(${name} 1)
 pico_enable_stdio_uart(${name} 1)
-pico_set_program_name(${name} "COSMAC VDP bring-up")
+pico_set_program_name(${name} "COSMAC VDP")
+# Everything runs from RAM: flash stays at its boot-time clock while clk_sys
+# runs at 252 MHz, and no XIP miss can stall the bus or the renderer.
+pico_set_binary_type(${name} copy_to_ram)
+target_compile_definitions(${name} PRIVATE
+    PICO_STACK_SIZE=0x1000          # all of SCRATCH_Y: line rendering puts 1.3 KB on the stack
+    PICO_CORE1_STACK_SIZE=0x400     # unused: core 1 gets its own 4 KB (main.c)
+)
 target_compile_definitions(${name} PRIVATE VDP_TXB_BREAKOUT=${txb})
 pico_add_extra_outputs(${name})
 endfunction()

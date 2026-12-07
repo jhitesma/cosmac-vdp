@@ -15,7 +15,8 @@ Membership Card, or anything else with an 1802 and a few spare I/O ports.
 
 Status: **work in progress.** Spec v0.2, the reference model and emulator
 are done; stage 1 (the RP2350 module and HDMI) shows its test pattern on a
-real monitor; stage 2, the Elf II bus card, is next. Project page, emulator
+real monitor; the card's firmware is written and host-tested against the
+model; stage 2, the Elf II bus card, is next. Project page, emulator
 and build guides: **https://jhitesma.github.io/cosmac-vdp/**
 
 | | |
@@ -25,7 +26,7 @@ and build guides: **https://jhitesma.github.io/cosmac-vdp/**
 | [Emulator](https://jhitesma.github.io/cosmac-vdp/emulator/) | The reference model in the browser, with demos |
 | [HDMI wiring guide](https://jhitesma.github.io/cosmac-vdp/bringup/hdmi.html) | Stage 1: Core2350B to HDMI breakout, wire by wire, to tick off |
 | [Bus card guide](https://jhitesma.github.io/cosmac-vdp/bringup/bus.html) | Stage 2 on a stripboard that is also the Elf II slot card |
-| [`firmware/`](firmware/) | RP2350 firmware (Pico SDK) |
+| [`firmware/`](firmware/) | RP2350 firmware (Pico SDK): the whole card |
 | [`plans/outstanding-questions.md`](plans/outstanding-questions.md) | What's open |
 
 ## Building

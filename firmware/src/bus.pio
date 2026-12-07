@@ -1,0 +1,116 @@
+; COSMAC VDP: the 1802 bus (SPEC §3.2, §3.4). Every bus line is in GPIO
+; 20-46 (pins.h), so each PIO block here uses GPIO base 16. Pin numbers in
+; `wait pin` and `jmp pin` are relative to the in base / jmp pin each
+; program's setup gives (bus.c).
+
+; ---------------------------------------------------------------------------
+; bus_inp (PIO0): answer the card's INP cycles. Loaded at offset 0: the first
+; eight instructions are a jump table on N0-N2, rewritten by bus.c for the
+; port P (table[P] -> port_data, table[P+1] -> port_status, the rest -> idle).
+; in base 28 (N0-N2 = bits 0-2), out base 31 (DOUT0-7), set base 43 (DOE),
+; jmp pin 40 (/MRD: high in an input cycle). The CPU stages the answers in
+; the TX FIFO: bits 0-7 the data port's next byte, bits 8-15 STATUS. The
+; side effects of the INP (the stream step) happen on the CPU when bus_mon
+; reports the cycle at TPB.
+.program bus_inp
+.origin 0
+    jmp idle                    ; 0-7: the table, patched at run time
+    jmp idle
+    jmp idle
+    jmp idle
+    jmp idle
+    jmp idle
+    jmp idle
+    jmp idle
+.wrap_target
+public idle:
+    pull noblock                ; the newest staged word, or X again if none
+    mov x, osr
+    mov osr, pins
+    out pc, 3                   ; to table[N]
+public port_data:
+    mov osr, x                  ; the data byte in bits 0-7
+public port_data_delay:
+    jmp confirm [20]            ; (delay patched by bus.c: about 80 ns)
+public port_status:
+    mov osr, x
+public port_status_delay:
+    out null, 8 [20]            ; STATUS in bits 0-7
+confirm:                        ; still an I/O cycle (end-of-OUT skew: /MRD
+    mov isr, null               ; can rise before N clears, Q-15) and /MRD high?
+    in pins, 3
+    mov y, isr
+    jmp !y, idle
+    jmp pin, drive
+    jmp idle
+drive:
+    out pins, 8                 ; DOUT
+    set pins, 1                 ; DOE: U4 drives D0-D7
+hold:
+    mov osr, pins               ; until N returns to 0
+    out y, 3
+    jmp !y, done
+    jmp hold
+done:
+    set pins, 0                 ; DOE off
+    mov osr, null
+    out pins, 8                 ; DOUT back to 0 (Q-15: low except in our INP)
+.wrap
+
+; ---------------------------------------------------------------------------
+; bus_mon (PIO1): report every I/O cycle at TPB, when the OUT data is
+; valid and the INP has been answered: the pins from GPIO 20 (D0-D7 bits
+; 0-7, N bits 8-10, /MRD bit 20, /CLEAR bit 22) into the RX FIFO, which a
+; DMA channel empties into a ring; IRQ 0 wakes the CPU. Cycles with N = 0
+; (memory, DMA) are skipped.
+.program bus_mon
+.wrap_target
+    wait 1 pin 21               ; TPB (GPIO 41)
+    mov osr, pins
+    out null, 8
+    out y, 3
+    jmp !y, skip
+    in pins, 32                 ; autopush
+    irq set 0
+skip:
+    wait 0 pin 21
+.wrap
+
+; ---------------------------------------------------------------------------
+; bus_dmaload (PIO2): one DMA load (SPEC §3.4). in base 20 (TPB pin 21,
+; /CLEAR pin 22), jmp pin 41 (TPB), out base 31 (DOUT0-7), set base 43
+; (bit 0 DOE, bit 1 /DMA_IN asserted). The CPU sends: the init-cycle
+; window (loop counts), the byte count - 2, then the 65,536 bytes for
+; 0000-FFFF (a DMA channel). It drives nothing until the host leaves RESET.
+.program bus_dmaload
+    pull block
+    mov x, osr                  ; X: about 1.5 machine cycles of 2-instruction loops
+    pull block
+    mov y, osr                  ; Y: 65,534
+    pull block
+    out pins, 8                 ; byte 0 waits on DOUT (U4 still off)
+    wait 0 pin 22               ; the host in RESET
+    wait 1 pin 22               ; RUN
+    set pins, 3                 ; /DMA_IN low, U4 drives byte 0
+early:                          ; a TPB within 1.5 cycles of RUN belongs to the
+    jmp pin, init_tpb           ; 9-clock initialization cycle, which takes no
+    jmp x--, early              ; DMA; the first DMA cycle's TPB comes ~16
+    jmp cycle                   ; clocks after RUN
+init_tpb:
+    wait 0 pin 21
+cycle:                          ; one S2 cycle per byte; the store is done
+    wait 1 pin 21               ; when its TPB ends
+    wait 0 pin 21
+    pull block
+    out pins, 8
+    jmp y--, cycle
+    set pins, 1                 ; byte FFFF on the bus: release /DMA_IN in its cycle
+    wait 1 pin 21
+    wait 0 pin 21
+    set pins, 0                 ; DOE off
+    mov osr, null
+    out pins, 8
+    mov isr, x                  ; report what was left of the window (0: no
+    push                        ; TPB in the initialization cycle)
+end:
+    jmp end

@@ -31,6 +31,7 @@ struct vdp {
     uint8_t regs[256];      // written values; shadowed ones pending
     uint8_t active[256];    // shadowed registers as displayed
     uint8_t pal[768];
+    uint16_t pal565[256];   // pal as RGB565, for the fast renderer (vdp_render.h)
     uint8_t prefetch[2];
     uint8_t sel, pal_sub;
     bool commit, line_seen;
@@ -59,6 +60,24 @@ void vdp_write_data(vdp_t *v, uint8_t value);
 uint8_t vdp_read_data(vdp_t *v);
 bool vdp_out(vdp_t *v, uint8_t n, uint8_t value);       // false: not our port
 bool vdp_inp(vdp_t *v, uint8_t n, uint8_t *value);
+// The byte the next data-port INP will return, without its side effects
+// (the bus firmware stages it for the PIO before the INP arrives).
+uint8_t vdp_peek_data(const vdp_t *v);
 bool vdp_irq(const vdp_t *v);                   // /INT low
 bool vdp_flag(const vdp_t *v);                  // /FLAG low
+// Advance the raster. Each visible line is rendered at its start by the
+// slow reference renderer only if a line callback was given (fn != NULL);
+// firmware passes NULL and renders with vdp_render.h instead.
 void vdp_advance(vdp_t *v, uint32_t dots);
+// The raster's line, 0-524 (0-479 visible).
+static inline uint32_t vdp_line(const vdp_t *v) { return v->dot / VDP_LINE_DOTS; }
+
+// A layer as displayed (§2.1, §2.2), from the active registers: false if
+// it is off or shows nothing. Shared by both renderers.
+typedef struct {
+    int kind, bpp, cell_h, sh, sv;
+    uint32_t stride, width_px, height_px, base, pattern, sx, sy;
+    bool trans;
+    uint8_t off;
+} vdp_layer_t;
+bool vdp_layer(const vdp_t *v, int base, uint32_t ww, uint32_t wh, vdp_layer_t *ly);

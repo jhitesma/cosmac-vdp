@@ -1,6 +1,9 @@
 // COSMAC VDP: 640 x 480 60 Hz DVI on the RP2350 HSTX, using its command
-// expander and TMDS encoder. Two DMA channels ping-pong scanlines into the
-// HSTX FIFO; an interrupt reloads whichever channel just finished.
+// expander and TMDS encoder, RGB565 pixels. Two DMA channels ping-pong
+// scanlines into the HSTX FIFO; an interrupt reloads whichever channel just
+// finished, asking the line source for each visible line's pixels and
+// telling the tick function every line. Everything runs on the core that
+// calls dvi_start (core 1 in the firmware).
 //
 // Derived from Raspberry Pi's pico-examples hstx/dvi_out_hstx_encoder
 // (BSD-3-Clause, (c) 2024 Raspberry Pi (Trading) Ltd.).
@@ -84,7 +87,8 @@ static bool dma_pong = false;
 static uint v_scanline = 2;
 // In the active area each line takes two interrupts: command list, then pixels.
 static bool vactive_cmdlist_posted = false;
-static const uint8_t *fb;
+static dvi_line_fn line_src;
+static dvi_tick_fn tick;
 static volatile uint32_t frames;
 
 static void __scratch_x("") dma_irq_handler(void) {
@@ -104,8 +108,8 @@ static void __scratch_x("") dma_irq_handler(void) {
         ch->transfer_count = count_of(vactive_line);
         vactive_cmdlist_posted = true;
     } else {
-        ch->read_addr = (uintptr_t)&fb[(v_scanline - V_BLANK) * H_ACTIVE];
-        ch->transfer_count = H_ACTIVE / sizeof(uint32_t);
+        ch->read_addr = (uintptr_t)line_src(v_scanline - V_BLANK);
+        ch->transfer_count = H_ACTIVE * 2 / sizeof(uint32_t);
         vactive_cmdlist_posted = false;
     }
 
@@ -113,6 +117,8 @@ static void __scratch_x("") dma_irq_handler(void) {
         v_scanline = (v_scanline + 1) % V_TOTAL;
         if (v_scanline == 0)
             frames++;
+        // in the card's numbering: 0-479 visible, 480-524 blank (SPEC §2.3)
+        tick((v_scanline + V_TOTAL - V_BLANK) % V_TOTAL);
     }
 }
 
@@ -122,31 +128,33 @@ uint32_t dvi_frame_count(void) {
 
 // ---------------------------------------------------------------------------
 
-void dvi_start(const uint8_t *framebuf) {
-    fb = framebuf;
+void dvi_start(dvi_line_fn src, dvi_tick_fn tick_fn) {
+    line_src = src;
+    tick = tick_fn;
 
-    // TMDS encoder, RGB332 in each byte: red bits 7-5 (lane 2, no rotate),
-    // green 4-2 (lane 1, rotate right 29 = left 3), blue 1-0 (lane 0,
-    // rotate right 26 = left 6). NBITS fields hold bits - 1.
+    // TMDS encoder, RGB565 in each halfword: red bits 15-11 (lane 2,
+    // rotate right 8 to bits 7-3), green 10-5 (lane 1, right 3 to 7-2),
+    // blue 4-0 (lane 0, right 29 = left 3 to 7-3). NBITS fields hold
+    // bits - 1.
     hstx_ctrl_hw->expand_tmds =
-        2  << HSTX_CTRL_EXPAND_TMDS_L2_NBITS_LSB |
-        0  << HSTX_CTRL_EXPAND_TMDS_L2_ROT_LSB   |
-        2  << HSTX_CTRL_EXPAND_TMDS_L1_NBITS_LSB |
-        29 << HSTX_CTRL_EXPAND_TMDS_L1_ROT_LSB   |
-        1  << HSTX_CTRL_EXPAND_TMDS_L0_NBITS_LSB |
-        26 << HSTX_CTRL_EXPAND_TMDS_L0_ROT_LSB;
+        4  << HSTX_CTRL_EXPAND_TMDS_L2_NBITS_LSB |
+        8  << HSTX_CTRL_EXPAND_TMDS_L2_ROT_LSB   |
+        5  << HSTX_CTRL_EXPAND_TMDS_L1_NBITS_LSB |
+        3  << HSTX_CTRL_EXPAND_TMDS_L1_ROT_LSB   |
+        4  << HSTX_CTRL_EXPAND_TMDS_L0_NBITS_LSB |
+        29 << HSTX_CTRL_EXPAND_TMDS_L0_ROT_LSB;
 
-    // Pixels arrive as four 8-bit chunks per word; control symbols (RAW)
-    // are a whole word.
+    // Pixels arrive as two 16-bit halves per word, low half first; control
+    // symbols (RAW) are a whole word.
     hstx_ctrl_hw->expand_shift =
-        4 << HSTX_CTRL_EXPAND_SHIFT_ENC_N_SHIFTS_LSB |
-        8 << HSTX_CTRL_EXPAND_SHIFT_ENC_SHIFT_LSB |
+        2 << HSTX_CTRL_EXPAND_SHIFT_ENC_N_SHIFTS_LSB |
+        16 << HSTX_CTRL_EXPAND_SHIFT_ENC_SHIFT_LSB |
         1 << HSTX_CTRL_EXPAND_SHIFT_RAW_N_SHIFTS_LSB |
         0 << HSTX_CTRL_EXPAND_SHIFT_RAW_SHIFT_LSB;
 
     // Serialiser: clock period 5 HSTX cycles, pop the expander every 5,
-    // shift 2 bits per cycle (DDR). At 126 MHz that is 252 Mbit/s per lane,
-    // a 25.2 MHz pixel clock.
+    // shift 2 bits per cycle (DDR). clk_hstx must be 126 MHz (main.c): 252
+    // Mbit/s per lane, a 25.2 MHz pixel clock.
     hstx_ctrl_hw->csr = 0;
     hstx_ctrl_hw->csr =
         HSTX_CTRL_CSR_EXPAND_EN_BITS |

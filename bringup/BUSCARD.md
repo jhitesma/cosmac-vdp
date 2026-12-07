@@ -199,25 +199,40 @@ Main board: remove the 1861 (it answers every odd port).
 
 ## Bring-up steps
 
-1. **Stage 1 first.** The test pattern works from USB power alone.
+The firmware is complete (`build/fw/cosmac_vdp.uf2`, F1-F4 in Q-11): the
+card, the bus, both loaders. Its console is the module's first USB serial
+port (115200 on UART0 too): `h` help, `s` status, `m` bus monitor, `d`
+INP answers on/off, `r` reset the card's registers.
+
+1. **Stage 1 first.** From USB power alone the monitor shows the card's
+   power-on screen (SPEC §5): an 80 × 30 blue text screen with
+   `COSMAC VDP v0.2  256K` at the top. `s` shows 60 frames a second's
+   worth of lines sent and none late.
 2. **Plug in with the Elf II off,** fit the 1861 change and the jumpers
-   above, then power the Elf on, with the module running the stage-1
-   firmware (it leaves the bus pins alone). Check: U4 pin 19 is about 5 V; EF2
-   (slot pin 70) is high; GPIO 10 reads 1 (0 with the Elf off); the card
-   doesn't load the Elf. Toggle
-   in a short program that copies the switches to the display with
-   `INP 4`/`OUT 4`, and run it: it must behave exactly as without the card.
-   With the J5 flying wire to slot pin 23, JP6 fitted and J4 on X23, it
-   must still work: that tests U6.
+   above, then power the Elf on. The firmware starts with INP answers off,
+   so it never drives D0-D7 until step 4. Check: U4 pin 19 is about 5 V;
+   EF2 (slot pin 70) is high; `s` says host on (off with the Elf off); the
+   card doesn't load the Elf. Toggle in a short program that copies the
+   switches to the display with `INP 4`/`OUT 4`, and run it: it must
+   behave exactly as without the card. With the J5 flying wire to slot pin
+   23, JP6 fitted and J4 on X23, it must still work: that tests U6.
 3. **The loader:** `cosmac-load keyin` and `send` (above), then a program
    from the PC.
-4. **Bus-monitor firmware** (not written yet): a PIO program that logs each
-   `OUT`/`INP` cycle (N, MRD, data) over USB serial. Run `OUT 2`/`OUT 3`
-   loops on the Elf, check the log, including how long /MRD and N overlap
-   at the end of a cycle (Q-15), then answer `INP 3` with a fixed byte.
-5. **The card firmware**, then the conformance programs and the OUT 2 demo
-   from cosmac-loader (Q-11).
-6. **DMA loading** (SPEC §3.4, Q-19), once its firmware exists.
+4. **The bus monitor:** `m` prints every I/O cycle the card sees (`OUT 3
+   15`, `INP 2 ..`). Run `OUT 2`/`OUT 3` loops and check the bytes. Then,
+   with a scope if you have one, look at the end of an `OUT 2` cycle: /MRD
+   may rise before N clears (Q-15); the card re-checks N and /MRD 80 ns
+   after it first sees an input cycle (`CONFIRM_NS`, `bus.c`), so the
+   overlap must be shorter than that. Then `d` turns INP answers on: an
+   `INP 3` loop must read `STATUS` (0x80 in vertical blank, else 0x00 with
+   the defaults), and `INP 2` after selecting register 0 must read `C`.
+5. **The card:** the conformance programs, then the OUT 2 demo, from
+   cosmac-loader (Q-11). `s` reports the slowest line's render time;
+   "late" lines mean the renderer fell behind (a stale line showed).
+6. **DMA loading** (SPEC §3.4, Q-19): `tools/vdp-dmaload.py PROGRAM.hex
+   --port /dev/ttyACM1 --ram-size 32`, then RUN down, LOAD down, RUN up.
+   `S` (the tool polls it) reports whether the 1802's initialization cycle
+   showed a TPB; record it in Q-19.
 
 ## What this build can test
 
@@ -225,15 +240,15 @@ Every option discussed so far, against the stripboard v2 build:
 
 | Option | What it needs | On this build | How to test it |
 |---|---|---|---|
-| DVI video | Stage 1 | Yes, working | Test pattern (done) |
-| The card on ports 2/3 | D0–D7, N0–N2, /MRD, TPB in; U4 out | Yes (fingers) | Bus monitor, then `INP 3`, then the card firmware and conformance programs |
+| DVI video | Stage 1 | Yes, working | Test pattern (done; tag `fw-f1`), then the power-on screen |
+| The card on ports 2/3 | D0–D7, N0–N2, /MRD, TPB in; U4 out | Yes (fingers) | Bus monitor (`m`), then `d` and `INP 3`, then the conformance programs |
 | Ports 1–6 by switch | SW3 | Yes | Change SW3; programs' port equates |
 | Ports 6/7 on the Elf II (X23) | U6, D3, JP6, slot pin 23 | Yes, with a flying wire from J5 | Keypad and display still work with J4 on X23 |
 | /FLAG | EF2, slot pin 70, JP2 | Yes | Programs testing `B2` |
 | Interrupts | /INT, slot pin 20, JP1 | Yes | The `irq` and `lineirq` conformance programs |
 | Host reset | RUN (pin 14), JP5 | Yes | Card registers after RESET, JP5 on and off |
 | EF-line loader | /EF1, /EF3, Q; JP7, JP8 | Yes | `cosmac-load keyin`, `send` |
-| DMA loading | /DMA_IN (pin 12), JP9; /CLEAR and TPB in the same PIO | Yes; firmware not written | Load with a memory map (SPEC §3.4) |
+| DMA loading | /DMA_IN (pin 12), JP9; /CLEAR and TPB in the same PIO | Yes | `tools/vdp-dmaload.py` with a memory map (SPEC §3.4) |
 | Host power and card-out safety | U3 B8 → GPIO 10; R23–R32 | Yes | GPIO 10 follows the Elf's power; bus reads 0 out of the slot |
 | Hosts other than the Elf II (J1 cable) | J1 header | No (not on the stripboard) | Later, or on the PCB |
 | Bus speed above 1.79 MHz | A faster host clock | No (the Elf II runs at 1.79 MHz) | Later |

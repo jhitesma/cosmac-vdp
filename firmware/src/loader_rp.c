@@ -1,11 +1,13 @@
-// The program loader (loader.c, SPEC 3.4) on the RP2350: GPIO 40 and 41
-// through the 74LVC06A to the host's /EF lines, Q in on GPIO 42, commands on
+// The program loader (loader.c, SPEC 3.4) on the RP2350: GPIO 4 and 5
+// through the 74LVC06A to the host's /EF lines, Q in on GPIO 6, commands on
 // the second USB serial port, and the wire's timing from a timer alarm, so
-// the main loop's work (video, USB) only ever lengthens a phase.
+// the main loop's work (video, USB) only ever lengthens a phase. The DMA
+// loader's commands go to dmaload.c.
 #include "hardware/gpio.h"
 #include "pico/time.h"
 #include "tusb.h"
 
+#include "dmaload.h"
 #include "loader.h"
 #include "loader_rp.h"
 #include "pins.h"
@@ -29,7 +31,8 @@ static int64_t wire_alarm(alarm_id_t id, void *user) {
 
 static void kick_wire(void) { add_alarm_in_us(1, wire_alarm, NULL, true); }
 
-static const loader_hw_t hw = {clk, dat, q, reply, kick_wire};
+static const loader_dma_t dma = {dmaload_fill, dmaload_write, dmaload_arm, dmaload_cancel, dmaload_status};
+static const loader_hw_t hw = {clk, dat, q, reply, kick_wire, &dma};
 
 void loader_rp_init(void) {
     // GPIO reset state is input with pull-down, which already leaves the

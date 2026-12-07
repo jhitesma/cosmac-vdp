@@ -159,7 +159,9 @@ frame. Lines 0–479 are visible; lines 480–524 are vertical blanking
 
 The card uses two consecutive I/O ports: **data port P** and **control port
 P + 1**. P is set by switches on the card, 1 to 6; the default is **2**
-(ports 2 and 3). The card itself decodes all three N lines, but many hosts
+(ports 2 and 3). The other two settings, 0 and 7, take the card off the
+bus: it decodes no port and never drives D0-D7 (the picture and the
+loader still work). The card itself decodes all three N lines, but many hosts
 do not, so the default keeps N2 low:
 
 - The original Popular Electronics Elf decodes its port 4 switches and
@@ -287,8 +289,26 @@ then behaves exactly like that project's Arduino bridge:
   there. The card never asserts /DMA-IN while the host runs, and never
   drives the bus while /CLEAR is low: in LOAD the Elf II's keypad drives
   the bus on every DMA-in cycle, so a load needs RUN. An armed load that
-  isn't used within a timeout disarms. The serial command set and the
-  memory-map format are not defined yet.
+  isn't used within a timeout disarms. While a load is armed or running
+  the card answers no `INP`.
+  **Commands** (an extension of protocol 1 on the loader's serial port;
+  cosmac-load never sends these letters; multi-byte values little-endian):
+  `F b` fills the card's 64 KB image with b; `M lo hi n b1 … bn` stores n
+  bytes (1–64) at hi:lo, wrapping at FFFF; `A klo khi s` arms the load for
+  a host clock of khi:klo kHz with a timeout of s seconds (0 = 60); `X`
+  cancels. Each answers `K`, or `E` for a bad count or for `A` while a
+  load is armed or running. `S` answers a status line (`idle`, `armed`,
+  `loading`, `done …`, `aborted: …`) ending CR LF.
+  **The memory map** is applied by the PC (`tools/vdp-dmaload.py`), which
+  sends the whole 64 KB stream: RAM of size S repeats every S bytes, so
+  each image byte is stored at its address in every copy, and the rest of
+  RAM gets a fill byte. The card only streams the image.
+  **Initialization cycle:** the 1802's 9-clock initialization cycle after
+  RUN takes no DMA. Whether it shows a TPB pulse is not in the data sheets,
+  so the card decides from the first TPB's time: one within 1.5 machine
+  cycles (12 host clocks, from the clock given to `A`) of RUN belongs to
+  the initialization cycle and does not advance the stream; `S` reports
+  which was seen.
 - **Independence:** loading works whatever the video registers hold, and
   neither function waits on the other. A load does not change the card's
   registers or VRAM.
@@ -407,7 +427,9 @@ reserved: reads return 0, writes are ignored.
   counts); each `VDATA0` read returns the prefetched byte, steps, and
   prefetches again. Pointer 1 works the same way, independently.
 - `VDATA` accesses are allowed while the blitter runs; the card serialises
-  them in order.
+  them in order. Writes are queued behind the operation; a data-port read
+  while `BUSY` is set returns an undefined byte (its side effects, the
+  pointer step, still happen in order), so poll `BUSY` before reading.
 - Writes reach the screen no later than the next frame.
 
 ### 4.4 Double buffering and mode switches
@@ -492,8 +514,12 @@ alone, so a host reset keeps the picture and any font it loaded.
 - **v1 hardware:** RP2350B on a Waveshare Core2350B module (48 GPIO on
   0.1 in headers, 2 or 8 MB PSRAM): HSTX for DVI, PIO state machines to catch
   the 1802's bus cycles, 74LVC245 on inputs and 74AHCT245 for the data bus
-  back to the host. Breadboard bring-up and the first firmware (a DVI test
-  pattern) are in `bringup/` and `firmware/`.
+  back to the host. Breadboard bring-up is in `bringup/`; the firmware
+  (`firmware/`) keeps 256 KiB of VRAM in the RP2350's SRAM, quantises the
+  palette to RGB565, and draws each line at most six lines (about 0.2 ms)
+  ahead of the beam, so VRAM and palette writes show within a few lines.
+  Its blitter runs to completion when `BLT_OP` is written, with
+  `STATUS.BUSY` set meanwhile.
 - **v1 AVI Elf II card:** the same circuit with the RP2350B, 16 MB flash and
   8 MB PSRAM on a 4-layer card for the 86-pin bus, HDMI and USB-C, and the
   program loader of §3.4 (`pcb/elf2/` on the `elf2-card` branch: routed,

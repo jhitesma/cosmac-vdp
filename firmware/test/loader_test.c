@@ -34,7 +34,24 @@ static void hw_reply(const char *s, unsigned n) {
     replies[nreplies] = 0;
 }
 static void hw_kick(void) { kicked = 1; }
-static const loader_hw_t HW = {hw_clk, hw_dat, hw_q, hw_reply, hw_kick};
+// the DMA loader's image and state, as dmaload.c keeps them
+static uint8_t image[65536];
+static int armed;
+static uint16_t armed_khz;
+static uint8_t armed_s;
+static void d_fill(uint8_t b) { memset(image, b, sizeof image); }
+static void d_write(uint16_t a, const uint8_t *d, unsigned n) {
+    for (unsigned i = 0; i < n; i++) image[(uint16_t)(a + i)] = d[i];
+}
+static bool d_arm(uint16_t khz, uint8_t s) {
+    if (armed) return false;
+    armed = 1; armed_khz = khz; armed_s = s;
+    return true;
+}
+static void d_cancel(void) { armed = 0; }
+static unsigned d_status(char *b, unsigned n) { return (unsigned)snprintf(b, n, armed ? "armed" : "idle"); }
+static const loader_dma_t DMA = {d_fill, d_write, d_arm, d_cancel, d_status};
+static const loader_hw_t HW = {hw_clk, hw_dat, hw_q, hw_reply, hw_kick, &DMA};
 
 static uint32_t ms(void) { return (uint32_t)(now_us / 1000); }
 
@@ -199,10 +216,30 @@ int main(void) {
     expect("I after timeout", "cosmac-loader 1\r\n");
     CHECK(!clk && !dat, "lines asserted at the end");
 
+    // DMA loading: F, M (wrapping at FFFF), A, S, X
+    const uint8_t f[] = {'F', 0xC4};
+    send(f, sizeof f); expect("F", "K");
+    CHECK(image[0] == 0xC4 && image[0xFFFF] == 0xC4, "F: image not filled");
+    uint8_t m[4 + LOADER_CHUNK] = {'M', 0xFE, 0xFF, LOADER_CHUNK};
+    for (unsigned i = 0; i < LOADER_CHUNK; i++) m[4 + i] = (uint8_t)(i + 1);
+    send(m, sizeof m); expect("M 64 at FFFE", "K");
+    CHECK(image[0xFFFE] == 1 && image[0xFFFF] == 2 && image[0] == 3 && image[61] == 64 && image[62] == 0xC4,
+          "M: bytes not where they belong %d %d %d %d %d", image[0xFFFE], image[0xFFFF], image[0], image[61], image[62]);
+    const uint8_t m0[] = {'M', 0, 0, 0};
+    send(m0, sizeof m0); expect("M 0", "E");
+    send((const uint8_t *)"S", 1); expect("S idle", "idle\r\n");
+    const uint8_t a[] = {'A', 0xEA, 0x06, 30};         // 1770 kHz, 30 s
+    send(a, sizeof a); expect("A", "K");
+    CHECK(armed && armed_khz == 1770 && armed_s == 30, "A: not armed as asked");
+    send(a, sizeof a); expect("A while armed", "E");
+    send((const uint8_t *)"S", 1); expect("S armed", "armed\r\n");
+    send((const uint8_t *)"X", 1); expect("X", "K");
+    CHECK(!armed, "X: still armed");
+
     if (failures) {
         printf("FAIL loader: %d failures\n", failures);
         return 1;
     }
-    printf("ok   loader: cosmac-loader protocol 1, wire edge for edge as the Arduino sketch\n");
+    printf("ok   loader: cosmac-loader protocol 1, wire edge for edge as the Arduino sketch; DMA-load commands\n");
     return 0;
 }

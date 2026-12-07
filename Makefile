@@ -55,11 +55,16 @@ test:
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/qterm_test \
 	  firmware/test/qterm_test.c firmware/src/qterm.c
 	$(BUILD)/qterm_test $(BUILD)/qterm_edges.txt
+	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex >/dev/null
+	$(PY) firmware/test/dmaload_test.py $(BUILD)/qterm.hex
 	$(PY) tools/mkfontc.py --check
 	node firmware/test/vdp_trace.mjs $(BUILD)/vdp
-	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/vdp_test \
-	  firmware/test/vdp_test.c firmware/src/vdp_core.c
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/vdp_test \
+	  firmware/test/vdp_test.c firmware/src/vdp_core.c firmware/src/vdp_render.c firmware/src/bus_core.c
 	$(BUILD)/vdp_test $(BUILD)/vdp
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/vdp_render_test \
+	  firmware/test/vdp_render_test.c firmware/src/vdp_core.c firmware/src/vdp_render.c
+	$(BUILD)/vdp_render_test
 	$(PY) firmware/test/vdp_frames.py $(BUILD)/vdp
 	$(PY) bringup/wiring.py $(BUILD)/wiring.svg
 	@cmp -s $(BUILD)/wiring.svg bringup/wiring.svg \

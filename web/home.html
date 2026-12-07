@@ -146,7 +146,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 48px;color:var(--soft);fo
       <li class="done"><b>Done</b><span><strong>Stage 1 hardware: video out.</strong> A Waveshare Core2350B (RP2350B) wired to an HDMI breakout on perfboard, showing the test pattern on a real monitor.</span></li>
       <li class="done"><b>Done</b><span><strong>Program loader firmware.</strong> cosmac-loader's Arduino bridge ported to the RP2350's second USB serial port, tested on the host.</span></li>
       <li class="now"><b>Next</b><span><strong>Stage 2: the Elf&nbsp;II bus card.</strong> Level shifters and port decode on a stripboard that plugs straight into the Elf&nbsp;II's slot. Parts on order.</span></li>
-      <li class="now"><b>Next</b><span><strong>Card firmware.</strong> The ports and registers on the RP2350, starting with text mode, held to the conformance suite.</span></li>
+      <li class="done"><b>Written</b><span><strong>Card firmware.</strong> The whole card on the RP2350: every mode drawn line by line on both cores, the bus in PIO, DMA loading. Checked on the host against the reference model, line for line; waiting for the stage 2 hardware.</span></li>
       <li class="later"><b>Later</b><span><strong>An assembled Elf&nbsp;II card.</strong> Rev&nbsp;A is designed and routed, and parked until the stripboard proves the circuit.</span></li>
     </ul>
 
