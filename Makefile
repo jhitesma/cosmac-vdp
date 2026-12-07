@@ -56,6 +56,11 @@ test:
 	  firmware/test/qterm_test.c firmware/src/qterm.c
 	$(BUILD)/qterm_test $(BUILD)/qterm_edges.txt
 	$(PY) tools/mkfontc.py --check
+	node firmware/test/vdp_trace.mjs $(BUILD)/vdp
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/vdp_test \
+	  firmware/test/vdp_test.c firmware/src/vdp_core.c
+	$(BUILD)/vdp_test $(BUILD)/vdp
+	$(PY) firmware/test/vdp_frames.py $(BUILD)/vdp
 	$(PY) bringup/wiring.py $(BUILD)/wiring.svg
 	@cmp -s $(BUILD)/wiring.svg bringup/wiring.svg \
 	  && echo "ok   bringup/wiring.svg is up to date" \

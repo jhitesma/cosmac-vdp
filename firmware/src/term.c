@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-#include "font16.h"
+#include "fonts.h"
 #include "pattern.h"
 
 #define FG RGB332(7, 7, 3)

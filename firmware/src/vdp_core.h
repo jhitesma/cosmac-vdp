@@ -1,0 +1,64 @@
+// COSMAC VDP core: the card of SPEC.md v0.2 in portable C (no SDK calls), a
+// line-for-line port of the reference model model/vdp.js. Where the two
+// disagree, the model (and above it the spec) is right. Host-tested against
+// the conformance suite (firmware/test/vdp_test.c): the same port reads and
+// writes at the same times must give the same frames, bit for bit.
+//
+// Host side: vdp_out / vdp_inp (the 1802's OUT/INP on ports P and P + 1).
+// Time: vdp_advance(dots), in 25.175 MHz pixel clocks (§2.3). Each visible
+// line is rendered at its start into palette indices and handed to the
+// line callback, with the palette as it is at that moment.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#define VDP_VERSION     0x02
+#define VDP_W           640
+#define VDP_H           480
+#define VDP_LINE_DOTS   800
+#define VDP_FRAME_LINES 525
+#define VDP_VBLANK_LINE 480
+#define VDP_FRAME_DOTS  (VDP_LINE_DOTS * VDP_FRAME_LINES)
+
+typedef struct vdp vdp_t;
+// sy: screen line; idx: 640 palette indices; pal: 256 x RGB.
+typedef void (*vdp_line_fn)(void *ctx, int sy, const uint8_t *idx, const uint8_t *pal);
+
+struct vdp {
+    uint8_t *vram;
+    uint32_t vram_size, mask;
+    uint8_t port, caps;
+    uint8_t regs[256];      // written values; shadowed ones pending
+    uint8_t active[256];    // shadowed registers as displayed
+    uint8_t pal[768];
+    uint8_t prefetch[2];
+    uint8_t sel, pal_sub;
+    bool commit, line_seen;
+    uint32_t dot;           // position in the frame, 0 .. VDP_FRAME_DOTS - 1
+    uint32_t frames;
+    uint8_t *scratch;       // the blitter's copy buffer (see vdp_init)
+    uint32_t scratch_size;
+    vdp_line_fn line_fn;
+    void *line_ctx;
+    uint8_t line[VDP_W];
+};
+
+// vram: vram_size bytes, a power of two, at least 256 KiB. scratch: a buffer
+// for overlap-safe blitter copies (SPEC §4.6: as if the whole source were
+// read first); a copy larger than it falls back to a direction-chosen copy,
+// which is the same unless source and destination overlap with different
+// strides. Powers on (§5).
+void vdp_init(vdp_t *v, uint8_t *vram, uint32_t vram_size, uint8_t port, uint8_t caps,
+              uint8_t *scratch, uint32_t scratch_size, vdp_line_fn fn, void *ctx);
+void vdp_power_on(vdp_t *v);
+void vdp_reset(vdp_t *v);                       // CTRL.RESET and /CLEAR
+
+void vdp_write_control(vdp_t *v, uint8_t value);
+uint8_t vdp_read_status(const vdp_t *v);
+void vdp_write_data(vdp_t *v, uint8_t value);
+uint8_t vdp_read_data(vdp_t *v);
+bool vdp_out(vdp_t *v, uint8_t n, uint8_t value);       // false: not our port
+bool vdp_inp(vdp_t *v, uint8_t n, uint8_t *value);
+bool vdp_irq(const vdp_t *v);                   // /INT low
+bool vdp_flag(const vdp_t *v);                  // /FLAG low
+void vdp_advance(vdp_t *v, uint32_t dots);

@@ -1,0 +1,431 @@
+// COSMAC VDP core: see vdp_core.h. Section numbers (§) are SPEC.md's; the
+// structure follows model/vdp.js so the two can be read side by side.
+#include "vdp_core.h"
+
+#include <string.h>
+
+#include "fonts.h"
+
+// Register addresses (§4.2).
+enum {
+    R_VERSION = 0x04, R_VRAM_SIZE = 0x05, R_CAPS = 0x06, R_PORT = 0x07, R_CTRL = 0x08,
+    R_IRQ_ENABLE = 0x09, R_IRQ_STATUS = 0x0A, R_IRQ_LINE = 0x0B, R_FLAG_SRC = 0x0D, R_BACKDROP = 0x0E,
+    R_ADDR0 = 0x10, R_STEP0 = 0x13, R_VDATA0 = 0x15, R_ADDR1 = 0x18, R_STEP1 = 0x1B, R_VDATA1 = 0x1D,
+    R_PAL_INDEX = 0x20, R_PAL_DATA = 0x21, R_WINDOW = 0x28, R_L0 = 0x30, R_L1 = 0x40,
+    R_BLT_SRC = 0x60, R_BLT_DST = 0x63, R_BLT_W = 0x66, R_BLT_H = 0x68, R_BLT_SSTRIDE = 0x6A,
+    R_BLT_DSTRIDE = 0x6C, R_BLT_VALUE = 0x6E, R_BLT_OP = 0x6F,
+};
+// Offsets within a layer's 16 registers.
+enum { L_TYPE = 0, L_SCALE = 1, L_BASE = 2, L_PATTERN = 5, L_STRIDE = 7, L_SCROLL_X = 9,
+       L_SCROLL_Y = 11, L_PAL_OFFSET = 13, L_ROWS = 14 };
+enum { CTRL_COMMIT = 0x01, CTRL_AUTO = 0x02, CTRL_DISPLAY = 0x04, CTRL_RESET = 0x80 };
+enum { ST_VBLANK = 0x80, ST_BUSY = 0x40, ST_IRQ = 0x20, ST_LINE = 0x10, ST_COMMIT = 0x08 };
+enum { IRQ_VBLANK = 1, IRQ_LINE = 2, IRQ_BLIT = 4 };
+
+// Writable registers; everything else is read-only or reserved.
+static bool writable(uint8_t a) {
+    return (a >= 0x08 && a <= 0x0E) || a == 0x20 || a == 0x21 || (a >= 0x10 && a <= 0x15) ||
+           (a >= 0x18 && a <= 0x1D) || (a >= 0x28 && a <= 0x4F) || (a >= 0x60 && a <= 0x6F);
+}
+// Shadowed registers (§4.2 "S"): BACKDROP, WINDOW, L0, L1.
+static bool shadowed(uint8_t a) { return a == 0x0E || (a >= 0x28 && a <= 0x4F); }
+static bool stream(uint8_t a) { return a == R_VDATA0 || a == R_VDATA1 || a == R_PAL_DATA; }
+
+static uint32_t get16(const uint8_t *r, int a) { return r[a] | (uint32_t)r[a + 1] << 8; }
+static uint32_t get24(const uint8_t *r, int a) { return get16(r, a) | (uint32_t)r[a + 2] << 16; }
+static void put16(uint8_t *r, int a, uint32_t v) { r[a] = (uint8_t)v; r[a + 1] = (uint8_t)(v >> 8); }
+static void put24(uint8_t *r, int a, uint32_t v) { put16(r, a, v); r[a + 2] = (uint8_t)(v >> 16); }
+
+// §5: xterm's 256-colour palette.
+static void default_palette(uint8_t *p) {
+    static const uint32_t base16[16] = {0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd,
+                                        0x00cdcd, 0xe5e5e5, 0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00,
+                                        0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff};
+#define PUT(i, rgb) do { p[(i) * 3] = (uint8_t)((rgb) >> 16); p[(i) * 3 + 1] = (uint8_t)((rgb) >> 8); \
+                         p[(i) * 3 + 2] = (uint8_t)(rgb); } while (0)
+    for (int i = 0; i < 16; i++) PUT(i, base16[i]);
+    for (int r = 0; r < 6; r++)
+        for (int g = 0; g < 6; g++)
+            for (int b = 0; b < 6; b++) {
+                uint32_t lr = r ? 55 + 40 * r : 0, lg = g ? 55 + 40 * g : 0, lb = b ? 55 + 40 * b : 0;
+                PUT(16 + 36 * r + 6 * g + b, lr << 16 | lg << 8 | lb);
+            }
+    for (int i = 0; i < 24; i++) {
+        uint32_t c = 8 + 10 * i;
+        PUT(232 + i, c << 16 | c << 8 | c);
+    }
+#undef PUT
+}
+
+static void line_start(vdp_t *v, uint32_t line);
+
+void vdp_init(vdp_t *v, uint8_t *vram, uint32_t vram_size, uint8_t port, uint8_t caps,
+              uint8_t *scratch, uint32_t scratch_size, vdp_line_fn fn, void *ctx) {
+    memset(v, 0, sizeof *v);
+    v->vram = vram;
+    v->vram_size = vram_size;
+    v->mask = vram_size - 1;
+    v->port = port;
+    v->caps = caps;
+    v->scratch = scratch;
+    v->scratch_size = scratch_size;
+    v->line_fn = fn;
+    v->line_ctx = ctx;
+    vdp_power_on(v);
+}
+
+// ---- power-on and reset (§5) ----
+
+void vdp_power_on(vdp_t *v) {
+    memset(v->vram, 0, v->vram_size);
+    memcpy(v->vram + v->vram_size - 6 * 1024, FONT8, sizeof FONT8);
+    memcpy(v->vram + v->vram_size - 4 * 1024, FONT16, sizeof FONT16);
+    for (int i = 0; i < 80 * 30; i++) {
+        v->vram[i * 2] = 0x20;
+        v->vram[i * 2 + 1] = 0x47;
+    }
+    char banner[32];
+    // "COSMAC VDP v0.2  256K"
+    unsigned k = v->vram_size >> 10, n = 0;
+    const char *head = "COSMAC VDP v";
+    while (*head) banner[n++] = *head++;
+    banner[n++] = (char)('0' + (VDP_VERSION >> 4));
+    banner[n++] = '.';
+    banner[n++] = (char)('0' + (VDP_VERSION & 15));
+    banner[n++] = ' ';
+    banner[n++] = ' ';
+    char digits[12];
+    int d = 0;
+    do digits[d++] = (char)('0' + k % 10); while ((k /= 10));
+    while (d) banner[n++] = digits[--d];
+    banner[n++] = 'K';
+    for (unsigned i = 0; i < n; i++) v->vram[i * 2] = (uint8_t)banner[i];
+    v->dot = 0;
+    vdp_reset(v);
+    line_start(v, 0);                   // the raster starts at the top of line 0
+}
+
+static void fetch(vdp_t *v, int n) {
+    v->prefetch[n] = v->vram[get24(v->regs, n ? R_ADDR1 : R_ADDR0) & v->mask];
+}
+
+void vdp_reset(vdp_t *v) {
+    uint8_t *g = v->regs;
+    memset(g, 0, 256);
+    g[R_CTRL] = CTRL_AUTO | CTRL_DISPLAY;
+    g[R_BACKDROP] = 4;
+    g[R_STEP0] = 1;
+    g[R_STEP1] = 1;
+    put16(g, R_WINDOW + 4, VDP_W);
+    put16(g, R_WINDOW + 6, VDP_H);
+    g[R_L1 + L_TYPE] = 0x12;
+    put16(g, R_L1 + L_PATTERN, (v->vram_size - 4 * 1024) >> 8);
+    memcpy(v->active, g, 256);
+    default_palette(v->pal);
+    v->commit = false;
+    v->line_seen = false;
+    v->sel = 0;
+    v->pal_sub = 0;
+    fetch(v, 0);
+    fetch(v, 1);
+}
+
+// ---- host side (§4) ----
+
+void vdp_write_control(vdp_t *v, uint8_t value) { v->sel = value; }
+
+bool vdp_irq(const vdp_t *v) { return (v->regs[R_IRQ_STATUS] & v->regs[R_IRQ_ENABLE] & 7) != 0; }
+
+uint8_t vdp_read_status(const vdp_t *v) {
+    uint32_t line = v->dot / VDP_LINE_DOTS;
+    return (uint8_t)((line >= VDP_VBLANK_LINE ? ST_VBLANK : 0) | (vdp_irq(v) ? ST_IRQ : 0) |
+                     (v->line_seen ? ST_LINE : 0) | (v->commit ? ST_COMMIT : 0));
+}
+
+bool vdp_flag(const vdp_t *v) {
+    uint8_t st = vdp_read_status(v);
+    switch (v->regs[R_FLAG_SRC]) {
+    case 0: return (st & ST_VBLANK) != 0;
+    case 1: return (st & ST_IRQ) != 0;
+    case 2: return (st & ST_BUSY) != 0;
+    case 3: return (st & ST_LINE) != 0;
+    default: return false;
+    }
+}
+
+// ---- VRAM pointers (§4.3) ----
+
+static void ptr_step(vdp_t *v, int n) {
+    int ra = n ? R_ADDR1 : R_ADDR0;
+    uint32_t step = get16(v->regs, n ? R_STEP1 : R_STEP0);
+    int32_t s = step & 0x8000 ? (int32_t)step - 0x10000 : (int32_t)step;
+    put24(v->regs, ra, (uint32_t)((int32_t)get24(v->regs, ra) + s) & 0xFFFFFF);
+    fetch(v, n);
+}
+static uint8_t stream_read(vdp_t *v, int n) {
+    uint8_t b = v->prefetch[n];
+    ptr_step(v, n);
+    return b;
+}
+static void stream_write(vdp_t *v, int n, uint8_t b) {
+    v->vram[get24(v->regs, n ? R_ADDR1 : R_ADDR0) & v->mask] = b;
+    ptr_step(v, n);
+}
+
+static void pal_step(vdp_t *v) {
+    if (++v->pal_sub == 3) {
+        v->pal_sub = 0;
+        v->regs[R_PAL_INDEX]++;
+    }
+}
+
+// ---- blitter (§4.6): finishes at once, as in the model ----
+
+static void blit(vdp_t *v, uint8_t op) {
+    const uint8_t *g = v->regs;
+    uint8_t *vr = v->vram;
+    uint32_t m = v->mask;
+    uint32_t src = get24(g, R_BLT_SRC), dst = get24(g, R_BLT_DST);
+    uint32_t w = get16(g, R_BLT_W), h = get16(g, R_BLT_H);
+    uint32_t ss = get16(g, R_BLT_SSTRIDE), ds = get16(g, R_BLT_DSTRIDE);
+    uint8_t value = g[R_BLT_VALUE];
+    if (op == 0) {
+        for (uint32_t y = 0; y < h; y++)
+            for (uint32_t x = 0; x < w; x++) vr[(dst + y * ds + x) & m] = value;
+    } else if (op == 1 || op == 2) {
+        if ((uint64_t)w * h <= v->scratch_size) {       // read all, then write: overlap-safe
+            uint8_t *buf = v->scratch;
+            for (uint32_t y = 0; y < h; y++)
+                for (uint32_t x = 0; x < w; x++) buf[y * w + x] = vr[(src + y * ss + x) & m];
+            for (uint32_t y = 0; y < h; y++)
+                for (uint32_t x = 0; x < w; x++) {
+                    uint8_t b = buf[y * w + x];
+                    if (op == 1 || b != value) vr[(dst + y * ds + x) & m] = b;
+                }
+        } else {                                        // too big: copy away from the overlap
+            bool back = ((dst - src) & m) < ((src - dst) & m);
+            for (uint32_t i = 0; i < h; i++) {
+                uint32_t y = back ? h - 1 - i : i;
+                for (uint32_t j = 0; j < w; j++) {
+                    uint32_t x = back ? w - 1 - j : j;
+                    uint8_t b = vr[(src + y * ss + x) & m];
+                    if (op == 1 || b != value) vr[(dst + y * ds + x) & m] = b;
+                }
+            }
+        }
+    } else
+        return;                                         // 3-255: nothing
+    v->regs[R_IRQ_STATUS] |= IRQ_BLIT;
+}
+
+static uint8_t read_reg(vdp_t *v, uint8_t a) {
+    const uint8_t *g = v->regs;
+    if (a <= 3) return (uint8_t)"CVDP"[a];
+    switch (a) {
+    case R_VERSION: return VDP_VERSION;
+    case R_VRAM_SIZE: return (uint8_t)(v->vram_size >> 16);
+    case R_CAPS: return v->caps;
+    case R_PORT: return v->port;
+    case R_CTRL: return (uint8_t)((v->commit ? CTRL_COMMIT : 0) | (g[R_CTRL] & (CTRL_AUTO | CTRL_DISPLAY)));
+    case R_VDATA0: return stream_read(v, 0);
+    case R_VDATA1: return stream_read(v, 1);
+    case R_PAL_DATA: {
+        uint8_t b = v->pal[g[R_PAL_INDEX] * 3 + v->pal_sub];
+        pal_step(v);
+        return b;
+    }
+    }
+    return writable(a) ? g[a] : 0;
+}
+
+static void write_reg(vdp_t *v, uint8_t a, uint8_t b) {
+    uint8_t *g = v->regs;
+    if (!writable(a)) return;
+    // §4.6: blitter registers are ignored while busy; the core is never busy
+    switch (a) {
+    case R_CTRL:
+        if (b & CTRL_RESET) {
+            vdp_reset(v);
+            return;
+        }
+        g[a] = b & (CTRL_AUTO | CTRL_DISPLAY);
+        if (b & CTRL_COMMIT) v->commit = true;
+        return;
+    case R_IRQ_STATUS: g[a] &= (uint8_t)~b; return;     // write 1 to clear
+    case R_VDATA0: stream_write(v, 0, b); return;
+    case R_VDATA1: stream_write(v, 1, b); return;
+    case R_PAL_INDEX: g[a] = b; v->pal_sub = 0; return;
+    case R_PAL_DATA: v->pal[g[R_PAL_INDEX] * 3 + v->pal_sub] = b; pal_step(v); return;
+    }
+    g[a] = b;
+    if (a >= R_ADDR0 && a <= R_ADDR0 + 2) fetch(v, 0);   // §4.3: restart and prefetch
+    else if (a >= R_ADDR1 && a <= R_ADDR1 + 2) fetch(v, 1);
+    else if (a == R_BLT_OP) blit(v, b);
+}
+
+void vdp_write_data(vdp_t *v, uint8_t value) {
+    uint8_t a = v->sel;
+    if (a == R_CTRL && (value & CTRL_RESET)) {          // §5: selection back to 0x00
+        vdp_reset(v);
+        return;
+    }
+    write_reg(v, a, value);
+    if (!stream(a)) v->sel = (uint8_t)(a + 1);
+}
+
+uint8_t vdp_read_data(vdp_t *v) {
+    uint8_t a = v->sel;
+    uint8_t b = read_reg(v, a);
+    if (!stream(a)) v->sel = (uint8_t)(a + 1);
+    return b;
+}
+
+bool vdp_out(vdp_t *v, uint8_t n, uint8_t value) {
+    if (n == v->port) vdp_write_data(v, value);
+    else if (n == v->port + 1) vdp_write_control(v, value);
+    else return false;
+    return true;
+}
+
+bool vdp_inp(vdp_t *v, uint8_t n, uint8_t *value) {
+    if (n == v->port) *value = vdp_read_data(v);
+    else if (n == v->port + 1) *value = vdp_read_status(v);
+    else return false;
+    return true;
+}
+
+// ---- display (§2) ----
+
+typedef struct {
+    int kind, bpp, cell_h, sh, sv;
+    uint32_t stride, width_px, height_px, base, pattern, sx, sy;
+    bool trans;
+    uint8_t off;
+} layer_t;
+
+static uint32_t ceil_div(uint32_t a, uint32_t b) { return (a + b - 1) / b; }
+
+static bool layer(const vdp_t *v, int base, uint32_t ww, uint32_t wh, layer_t *ly) {
+    const uint8_t *a = v->active;
+    uint8_t type = a[base + L_TYPE];
+    ly->kind = type & 3;
+    if (ly->kind == 0) return false;
+    uint8_t sc = a[base + L_SCALE];
+    ly->sh = 1 << ((sc & 7) < 4 ? (sc & 7) : 4);
+    ly->sv = 1 << (((sc >> 4) & 7) < 4 ? ((sc >> 4) & 7) : 4);
+    ly->bpp = 1 << ((type >> 2) & 3);
+    uint32_t nw = ceil_div(ww, (uint32_t)ly->sh), nh = ceil_div(wh, (uint32_t)ly->sv);
+    ly->cell_h = ly->kind == 2 ? ((type & 0x10) ? 16 : 8) : ly->kind == 3 ? 8 : 1;
+    uint32_t stride = get16(a, base + L_STRIDE), rows = get16(a, base + L_ROWS);
+    if (ly->kind == 1) {
+        if (!stride) stride = ceil_div(nw * (uint32_t)ly->bpp, 8);
+        ly->width_px = stride * 8 / (uint32_t)ly->bpp;
+    } else {
+        if (!stride) stride = 2 * ceil_div(nw, 8);
+        ly->width_px = stride / 2 * 8;
+    }
+    if (!rows) rows = ceil_div(nh, (uint32_t)ly->cell_h);
+    ly->height_px = rows * (uint32_t)ly->cell_h;
+    if (ly->width_px == 0 || ly->height_px == 0) return false;     // §2.2: shows nothing
+    ly->stride = stride;
+    ly->trans = (type & 0x20) != 0;
+    ly->base = get24(a, base + L_BASE);
+    ly->pattern = get16(a, base + L_PATTERN) << 8;
+    ly->sx = get16(a, base + L_SCROLL_X);
+    ly->sy = get16(a, base + L_SCROLL_Y);
+    ly->off = a[base + L_PAL_OFFSET];
+    return true;
+}
+
+// Palette index of the layer's pixel at window position (wx, wy), or -1 if transparent.
+static int pixel(const vdp_t *v, const layer_t *ly, uint32_t wx, uint32_t wy) {
+    const uint8_t *vr = v->vram;
+    uint32_t m = v->mask;
+    uint32_t x = (wx / (uint32_t)ly->sh + ly->sx) % ly->width_px;
+    uint32_t y = (wy / (uint32_t)ly->sv + ly->sy) % ly->height_px;
+    int bpp = ly->bpp;
+    if (ly->kind == 1) {                                            // bitmap
+        uint32_t bits = x * (uint32_t)bpp;
+        uint8_t byte = vr[(ly->base + y * ly->stride + (bits >> 3)) & m];
+        int val = (byte >> (8 - bpp - (int)(bits & 7))) & ((1 << bpp) - 1);
+        if (ly->trans && val == 0) return -1;
+        return bpp < 8 ? (val + ly->off) & 0xFF : val;
+    }
+    uint32_t e = ly->base + y / (uint32_t)ly->cell_h * ly->stride + (x >> 3) * 2;
+    if (ly->kind == 2) {                                            // text
+        uint8_t code = vr[e & m], attr = vr[(e + 1) & m];
+        uint8_t glyph = vr[(ly->pattern + code * (uint32_t)ly->cell_h + y % (uint32_t)ly->cell_h) & m];
+        int nib = (glyph >> (7 - (x & 7))) & 1 ? attr & 15 : attr >> 4;
+        if (ly->trans && nib == 0) return -1;
+        return (ly->off + nib) & 0xFF;
+    }
+    uint32_t w = vr[e & m] | (uint32_t)vr[(e + 1) & m] << 8;       // tile
+    uint32_t tx = x & 7, ty = y & 7;
+    if (w & 0x400) tx = 7 - tx;
+    if (w & 0x800) ty = 7 - ty;
+    uint32_t bits = tx * (uint32_t)bpp;
+    uint8_t byte = vr[(ly->pattern + (w & 0x3FF) * 8 * (uint32_t)bpp + ty * (uint32_t)bpp + (bits >> 3)) & m];
+    int val = (byte >> (8 - bpp - (int)(bits & 7))) & ((1 << bpp) - 1);
+    if (ly->trans && val == 0) return -1;
+    if (bpp == 8) return val;
+    int mult = bpp == 4 ? 16 : bpp == 2 ? 4 : 2;
+    return (int)((ly->off + (w >> 12) * (uint32_t)mult + (uint32_t)val) & 0xFF);
+}
+
+static void render_line(vdp_t *v, uint32_t sy) {
+    const uint8_t *a = v->active;
+    uint32_t wxo = get16(a, R_WINDOW), wyo = get16(a, R_WINDOW + 2);
+    uint32_t ww = get16(a, R_WINDOW + 4), wh = get16(a, R_WINDOW + 6);
+    uint8_t back = a[R_BACKDROP];
+    bool show = (v->regs[R_CTRL] & CTRL_DISPLAY) != 0;
+    int32_t wy = (int32_t)sy - (int32_t)wyo;
+    bool in_rows = show && wy >= 0 && (uint32_t)wy < wh;
+    layer_t l0, l1;
+    bool h0 = in_rows && layer(v, R_L0, ww, wh, &l0);
+    bool h1 = in_rows && layer(v, R_L1, ww, wh, &l1);
+    for (int32_t sx = 0; sx < VDP_W; sx++) {
+        int c = back;
+        int32_t wx = sx - (int32_t)wxo;
+        if (in_rows && wx >= 0 && (uint32_t)wx < ww) {
+            int p = h1 ? pixel(v, &l1, (uint32_t)wx, (uint32_t)wy) : -1;
+            if (p < 0 && h0) p = pixel(v, &l0, (uint32_t)wx, (uint32_t)wy);
+            if (p >= 0) c = p;
+        }
+        v->line[sx] = (uint8_t)c;
+    }
+    if (v->line_fn) v->line_fn(v->line_ctx, (int)sy, v->line, v->pal);
+}
+
+// ---- time (§2.3, §4.4, §4.5) ----
+
+static void line_start(vdp_t *v, uint32_t line) {
+    uint8_t *g = v->regs;
+    if (line == 0) v->line_seen = false;
+    if (line == get16(g, R_IRQ_LINE)) {
+        v->line_seen = true;
+        g[R_IRQ_STATUS] |= IRQ_LINE;
+    }
+    if (line < VDP_VBLANK_LINE) render_line(v, line);
+    if (line == VDP_VBLANK_LINE) {
+        g[R_IRQ_STATUS] |= IRQ_VBLANK;
+        if ((g[R_CTRL] & CTRL_AUTO) || v->commit) {
+            for (int a = 0; a < 256; a++)
+                if (shadowed((uint8_t)a)) v->active[a] = g[a];
+            v->commit = false;
+        }
+        v->frames++;
+    }
+}
+
+void vdp_advance(vdp_t *v, uint32_t dots) {
+    while (dots > 0) {
+        uint32_t to_line = VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS;
+        if (dots < to_line) {
+            v->dot += dots;
+            return;
+        }
+        dots -= to_line;
+        v->dot = (v->dot + to_line) % VDP_FRAME_DOTS;
+        line_start(v, v->dot / VDP_LINE_DOTS);
+    }
+}
