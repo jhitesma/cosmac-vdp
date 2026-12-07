@@ -1,3 +1,4 @@
+; Demo: LIFE-5, colour Life in ReGIS on Q at 4800 baud, for a 32K Elf II
 ; =====================================================================
 ;  LIFE-5  colour Life in ReGIS on Q  --  for a 32K Elf II at 1.79 MHz
 ;  The card's Q terminal (SPEC §3.5) draws it: no card on the bus, only
