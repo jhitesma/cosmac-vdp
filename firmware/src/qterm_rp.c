@@ -10,6 +10,7 @@
 
 #include "pins.h"
 #include "qterm.h"
+#include "tek.h"
 #include "term.h"
 
 #define RING 256                        // edges; 1200 baud makes at most 1200 a second
@@ -18,8 +19,9 @@ static volatile uint32_t ring_t[RING];
 static volatile uint8_t ring_l[RING];
 static volatile uint32_t head, tail;
 static qterm_t q;
+static tek_t tek;
 static vdp_t *card;
-static bool active;
+static bool active, was_tek;
 
 static void on_edge(uint gpio, uint32_t events) {
     if (gpio != PIN_LDR_Q) return;
@@ -35,12 +37,25 @@ static void on_edge(uint gpio, uint32_t events) {
 
 void qterm_rp_init(vdp_t *v) {
     card = v;
+    tek_init(&tek, v);
     qterm_init(&q, QTERM_BAUD_DEFAULT);
     gpio_set_irq_enabled_with_callback(PIN_LDR_Q, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, true, on_edge);
 }
 
 static void emit(const uint8_t *b, int n) {
     for (int i = 0; i < n; i++) {
+        // Tektronix 4014 graphics first (tek.c): it takes GS, ESC sequences
+        // and everything while in Tek mode; the registers it sets are the
+        // bus side's too, so the interrupts wait meanwhile
+        uint32_t save = save_and_disable_interrupts();
+        bool graphics = tek_byte(&tek, b[i]);
+        restore_interrupts(save);
+        if (tek.on != was_tek) {
+            was_tek = tek.on;
+            printf(tek.on ? "\n[Tektronix 4014 graphics]\n" : "\n[text]\n");
+            if (!tek.on) active = false;        // the next text clears the map again
+        }
+        if (graphics) continue;
         if (!active) {                  // the first character: the text map becomes the terminal
             active = true;
             term_init(card);

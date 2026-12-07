@@ -8,3 +8,6 @@ __pycache__/
 # Project memory stash (persists via the workspace bind mount; restored by post-create)
 .claude-memory/
 *.kicad_prl
+
+# discussion material for review only, never committed
+graphics system discussion/

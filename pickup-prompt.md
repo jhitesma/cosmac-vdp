@@ -36,8 +36,12 @@ Then summarize:
   3. Wire the WCMCU-0108 breakout per BREAKOUT.md (Elf powered before or
      with the module), cosmac-load keyin + send build/qterm.hex, run it:
      text on HDMI and the console.
-- Logged as an idea (Q-24): ReGIS serial graphics on the card, via the
-  Q terminal, after the bring-up.
+  4. Send build/tekdemo.hex and run it: Tektronix 4014 graphics over Q
+     (SPEC §3.5, experimental, Q-24): a green curve-stitched star drawn
+     line by line, as build/tek.ppm from make test shows.
+- Q-24: graphics over Q. Tektronix 4014 chosen from the cosmacelf
+  thread and implemented (tek.c, tekdemo.asm); not in the model yet.
+  ReGIS and Bob Kuczewski's port protocol are later candidates.
 - First thing to discuss: the user's results from those steps (the `s`
   output, anything odd on screen: flicker, stray lines, colours), and
   where any step failed.

@@ -622,6 +622,26 @@ macrographs, R reports). Feasible on this hardware, and without the bus:
 **Action:** after the hardware bring-up; first decide the subset and the
 serial speed, then SPEC, then the model (so the browser emulator can
 show it), then firmware.
+**2026-12-07: the list's discussion read** (user's saved copy of the
+cosmacelf thread "Graphics Systems Proposed or Built for the 1802",
+July 2024 to Nov 2025; not committed): Bob Kuczewski drove Tektronix 4014
+vectors from 1802 BASIC on a Membership Card at 4800 baud into xterm
+(`-tn tek4014`), and gnuplot writes the same bytes; ReGIS was suggested
+but found awkward (decimal ASCII coordinates, rarely compiled into
+xterm; VT340 macrographs liked); Bob's own 4-command byte protocol
+(1 move, 2 draw, 3 colour, 4 clear; 256 × 256) goes to an OUT port (6
+proposed) and so needs the bus; HPGL, Sixel, RasterTech, PostScript,
+uPD7220, TMS9918 (pico9918) and CHIP-8 were mentioned too.
+**Decided 2026-12-07 (user: a mode that runs on tonight's breakout):
+Tektronix 4014 first**, as an experiment: `firmware/src/tek.c` behind the
+Q terminal, SPEC §3.5 (marked experimental), demo
+`web/examples/tekdemo.asm` (a curve-stitched star, 84 vectors, 841 bytes
+at 1200 baud). `make test` runs the demo on the reference CPU through
+the Q decoder into tek.c, checks all 84 vectors and renders the frame.
+The rule "spec, then model, then firmware" is bent: the model doesn't
+have it yet (add it to `model/` so the emulator can show it). Later
+candidates: ReGIS, Bob's port protocol once the bus works (a port
+register feeding the same drawing code), colour.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →

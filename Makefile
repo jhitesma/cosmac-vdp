@@ -55,7 +55,12 @@ test:
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/qterm_test \
 	  firmware/test/qterm_test.c firmware/src/qterm.c
 	$(BUILD)/qterm_test $(BUILD)/qterm_edges.txt
+	node firmware/test/qterm_edges.mjs $(BUILD)/tek_edges.txt web/examples/tekdemo.asm 8
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/tek_test firmware/test/tek_test.c \
+	  firmware/src/tek.c firmware/src/qterm.c firmware/src/vdp_core.c firmware/src/vdp_render.c
+	$(BUILD)/tek_test $(BUILD)/tek_edges.txt $(BUILD)/tek.ppm
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex >/dev/null
+	$(PY) tools/asm1802.py web/examples/tekdemo.asm $(BUILD)/tekdemo.hex >/dev/null
 	$(PY) firmware/test/dmaload_test.py $(BUILD)/qterm.hex
 	$(PY) tools/mkfontc.py --check
 	node firmware/test/vdp_trace.mjs $(BUILD)/vdp
@@ -117,6 +122,7 @@ demo:
 	$(PY) tools/asm1802.py web/examples/out2-pe.asm $(BUILD)/out2-pe.hex
 	$(PY) tools/asm1802.py web/examples/out2-pe-copper.asm $(BUILD)/out2-pe-copper.hex
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex
+	$(PY) tools/asm1802.py web/examples/tekdemo.asm $(BUILD)/tekdemo.hex
 
 site:
 	$(PY) tools/mksite.py dist

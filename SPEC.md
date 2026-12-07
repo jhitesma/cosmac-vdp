@@ -313,6 +313,32 @@ then behaves exactly like that project's Arduino bridge:
   neither function waits on the other. A load does not change the card's
   registers or VRAM.
 
+### 3.5 Q terminal and Tektronix 4014 graphics (optional, experimental)
+
+A card with the loader's Q input (§3.4) may also be a serial terminal for
+the host's Q output: 8N1, LSB first, 1200 baud, inverted as an RS-232
+driver on Q would make it (Q on = space), so any 1802 can print or draw
+with a bit-banged routine and nothing on the bus (`web/examples/qterm.asm`,
+`tekdemo.asm`).
+
+- **Text** goes to the power-on text map (§5: 80 × 30 at 0x00000,
+  attribute 0x47); the first character clears it. CR, LF, BS and TAB work;
+  the bottom line scrolls.
+- **Graphics** follow the Tektronix 4014 (the protocol the cosmacelf list
+  has driven from 1802 BASIC, and that `xterm -tn tek4014` and gnuplot
+  speak). GS, ESC FF or xterm's ESC [ ? 38 h enter Tek mode: L0 becomes a
+  640 × 480 1 bpp bitmap at VRAM 0x10000 (value 1 is palette index 46,
+  0 transparent over a black backdrop) and L1 is turned off. GS starts a
+  vector (its first address moves, the rest draw), FS plots points, US
+  returns to text at the beam (the card's 8 × 16 font), ESC FF clears and
+  homes, ESC ETX leaves Tek mode and restores the registers' power-on
+  values (§5; VRAM is kept). Addresses are the 4014's HiY LoY HiX LoX
+  bytes, with bytes left out as the 4014 allows; the 12-bit extra byte is
+  accepted and its low bits ignored. Tek's 1024 × 780 maps to 640 × 480
+  (x × 5/8, y × 8/13, y upwards). Other escape sequences are consumed.
+- Experimental: not in the reference model yet (Q-24), and a host program
+  using the ports at the same time would see its registers changed.
+
 ## 4. Programming model
 
 - **Write the control port:** select a register (0–255).

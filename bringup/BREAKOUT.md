@@ -67,3 +67,11 @@ those lines.
    1200 baud, 8N1, LSB first; Q on = start and 0 bits. One bit is 93
    instructions at 1.79 MHz (`qterm.asm`); the decoder tolerates about
    ±3 %.
+3. **Tektronix 4014 graphics** (SPEC §3.5): send `build/tekdemo.hex`
+   the same way and run it. The screen turns black and the Elf draws a
+   green curve-stitched star, line by line (about 6 s at 1200 baud), with
+   a title and a caption; then it clears and draws it again. The console
+   prints `[Tektronix 4014 graphics]`. `firmware/test/tek_test.c` runs the
+   same program on the reference CPU and renders the frame the card should
+   show (`build/tek.ppm` after `make test`). The bytes are xterm's too: a
+   serial adapter on Q into `xterm -tn tek4014` draws the same star.
