@@ -46,6 +46,12 @@ module); the spec is the contract and hardware conforms to it.
   hidden-line surface computed on the 1802) are generated below their
   marker lines by `tools/regisscene.py` and `tools/tekscene.py`; a test
   fails if stale. `make demo` assembles them too.
+- `web/examples/life5.asm` is LIFE-5, colour Life in ReGIS over Q for a
+  32K Elf II (LIFE-4's bit-sliced engine, only births and deaths sent, ages
+  by rotating the colour map; a unit for jhitesma/cosmac-color-life). Its
+  tables (setup, macrographs) come from `tools/life5.py`; a test fails if
+  stale. `model/test/life5.test.js` checks every generation and every
+  cell's colour, and make test replays it through the firmware.
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU

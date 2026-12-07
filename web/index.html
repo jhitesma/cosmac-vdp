@@ -141,7 +141,7 @@ code{font-family:"IBM Plex Mono",monospace;font-size:.92em;overflow-wrap:anywher
     </div>
   </div>
   <div class="notes">
-    <p>The card also listens to Q as a serial terminal (1200 to 9600 baud, found by itself; SPEC §3.5): text appears in its text screen, Tektronix 4014 graphics in green (try <code>tekdemo</code>, and <code>tekscene</code>: spirographs, a moir&eacute; and a hidden-line surface computed on the 1802), ReGIS graphics as on a DEC VT340 (try <code>regisdemo</code>, and <code>regisscene</code>: a demoscene show animated by macrographs and the colour map, at two bytes a frame).</p>
+    <p>The card also listens to Q as a serial terminal (1200 to 9600 baud, found by itself; SPEC §3.5): text appears in its text screen, Tektronix 4014 graphics in green (try <code>tekdemo</code>, and <code>tekscene</code>: spirographs, a moir&eacute; and a hidden-line surface computed on the 1802), ReGIS graphics as on a DEC VT340 (try <code>regisdemo</code>, and <code>regisscene</code>: a demoscene show animated by macrographs and the colour map, at two bytes a frame; <code>life5</code>: colour Life sending only births and deaths, keys on the switches + IN: 0 counter, 1 new soup, 2 background, 3 colour).</p>
     <p>Ports: <code>OUT 3</code> selects a card register, <code>OUT 2</code> / <code>INP 2</code> write or read it, <code>INP 3</code> reads STATUS. The card's /FLAG is on EF2 and its /INT on INTERRUPT; the Elf's switches, hex display and IN button are port 4 and EF4. Programs load at 0000 with 64 KiB of RAM; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> assembles and runs.</p>
     <p>The conformance examples are the suite every implementation must pass (each with its expected RAM bytes in the header); the demos are interactive.</p>
   </div>

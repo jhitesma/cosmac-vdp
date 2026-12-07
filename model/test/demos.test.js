@@ -44,6 +44,10 @@ for (const g of ['regisscene', 'tekscene']) {
   });
 }
 
+test('life5.asm tables are what tools/life5.py writes', () => {
+  execFileSync('python3', [join(root, 'tools', 'life5.py'), '--check'], { stdio: 'pipe' });
+});
+
 for (const f of ['out2-pe.asm', 'out2-pe-copper.asm']) {
   test(`${f} fits below cosmac-loader stage 2 on a 256-byte PE Elf (0000-008E)`, () => {
     assert.ok(Math.max(...load(f).out.keys()) <= 0x8E);

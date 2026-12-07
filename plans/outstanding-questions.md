@@ -733,6 +733,23 @@ and 16; ~34 bytes a generation of colour, rotation and counter) that is
 ~2.7 KB a generation at first, ~1 KB by gen 21-100, ~450 bytes after 300:
 at 4800 (230 instructions a byte, the CPU busy while sending) 5.5 s down to
 0.9 s of sending a generation. Sending dominates, not computing.
+**Decided 2026-12-07 (user): LIFE-4's engine; a slow start is fine.**
+**Built:** `web/examples/life5.asm` (tables from `tools/life5.py`): LIFE-4's
+bit-sliced engine at 64 x 32 whose RENDER queues changed bytes; a send pass
+then repaints cells turning 9 (aqua, index 9) and 16 (white, 10) from a
+birth slot per cell (RAM, slots 1-254, 255 = old), rotates the colour map
+(@E..@L, one 2-byte call), and sends each birth/death as the shortest move
+(pixel-vector digits, [+dx] or [x,y], in S(A[0,0][63,31]) cell units) plus
+@A/@B; every macrograph ends by opening P. Counter on the text layer (ESC \
+CR dddd ESC P p), last two digits on the hex display; keys 0-3 as LIFE-0
+(switches + IN). Emulated at 1.79 MHz: the soup 9.4 s, dense generations
+~5 s, sending 78 % of the time. `model/test/life5.test.js`: 40 generations
+against Life with every cell's index, the slots wrapping, keys 0-3 (1 while
+the engine runs); make test replays its Q edges through the firmware (at
+most 1 of 1024 edges waiting). Found on the way: the engine uses RB and RC,
+the putc entry points, so SENDGEN and SOUP reload them. **Next:** run it on
+the Elf II through the breakout (`make demo` -> build/life5.hex,
+cosmac-loader), then the PR to jhitesma/cosmac-color-life.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
