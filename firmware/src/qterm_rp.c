@@ -10,7 +10,7 @@
 
 #include "pins.h"
 #include "qterm.h"
-#include "tek.h"
+#include "screen.h"
 #include "term.h"
 
 #define RING 256                        // edges; 1200 baud makes at most 1200 a second
@@ -19,9 +19,8 @@ static volatile uint32_t ring_t[RING];
 static volatile uint8_t ring_l[RING];
 static volatile uint32_t head, tail;
 static qterm_t q;
-static tek_t tek;
-static vdp_t *card;
-static bool active, was_tek;
+static screen_t screen;
+static bool active, was_tek, was_regis;
 
 static void on_edge(uint gpio, uint32_t events) {
     if (gpio != PIN_LDR_Q) return;
@@ -35,33 +34,34 @@ static void on_edge(uint gpio, uint32_t events) {
     head = h + 1;
 }
 
+static void console(void *ctx, uint8_t b) {
+    (void)ctx;
+    active = true;
+    putchar(b);
+}
+
 void qterm_rp_init(vdp_t *v) {
-    card = v;
-    tek_init(&tek, v);
+    screen_init(&screen, v);
+    screen.on_text = console;
     qterm_init(&q, QTERM_BAUD_DEFAULT);
     gpio_set_irq_enabled_with_callback(PIN_LDR_Q, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, true, on_edge);
 }
 
 static void emit(const uint8_t *b, int n) {
     for (int i = 0; i < n; i++) {
-        // Tektronix 4014 graphics first (tek.c): it takes GS, ESC sequences
-        // and everything while in Tek mode; the registers it sets are the
-        // bus side's too, so the interrupts wait meanwhile
+        // ReGIS, Tektronix 4014 or text (screen.c); the registers they set
+        // are the bus side's too, so its interrupts wait meanwhile
         uint32_t save = save_and_disable_interrupts();
-        bool graphics = tek_byte(&tek, b[i]);
+        screen_byte(&screen, b[i]);
         restore_interrupts(save);
-        if (tek.on != was_tek) {
-            was_tek = tek.on;
-            printf(tek.on ? "\n[Tektronix 4014 graphics]\n" : "\n[text]\n");
-            if (!tek.on) active = false;        // the next text clears the map again
+        if (screen.tek.on != was_tek) {
+            was_tek = screen.tek.on;
+            printf(was_tek ? "\n[Tektronix 4014 graphics]\n" : "\n[text]\n");
         }
-        if (graphics) continue;
-        if (!active) {                  // the first character: the text map becomes the terminal
-            active = true;
-            term_init(card);
+        if (screen.in_regis != was_regis) {
+            was_regis = screen.in_regis;
+            printf(was_regis ? "\n[ReGIS graphics, %lu baud]\n" : "\n[text]\n", (unsigned long)qterm_baud(&q));
         }
-        putchar(b[i]);
-        term_putc((char)b[i]);
     }
 }
 

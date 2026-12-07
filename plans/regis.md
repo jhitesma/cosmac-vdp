@@ -1,6 +1,12 @@
 # ReGIS on the COSMAC VDP — a proposal (Q-24)
 
-Status: **proposal, 2026-12-07**, for the user to decide on. Nothing built.
+Status: **built 2026-12-07** (user: "go with your proposal", text over the
+picture as on a VT340, 2400/4800 if reliable). SPEC §3.5 lists the subset;
+`plans/regis-reference.md` has what the manual fixes and where the card
+chooses. `model/regis.js` (the emulator) and `firmware/src/regis.c` draw
+identical frames: `make test` compares three hand-written scripts, 100
+random ones and `web/examples/regisdemo.asm` (an 1802 at 4800 baud through
+the Q decoder). Not yet seen on hardware.
 
 ## Why
 
@@ -84,7 +90,7 @@ in brackets, with `;` as a separator.
    (e.g. the moving sticks from the thread, Bob's benchmark), to show the
    cost of decimal coordinates honestly.
 
-## Questions for the user
+## Questions for the user (answered 2026-12-07: the subset as proposed; text over the picture; 4800 baud, found by the card)
 
 1. The first subset above: right size, or start smaller (P, V, S(E), W(I)
    only) and see it on hardware sooner?

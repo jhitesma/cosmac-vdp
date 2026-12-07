@@ -1,0 +1,8 @@
+; ReGIS test: curve interpolation, addressing, text sizes and spacing
+S(E)
+W(I3)P[100,240]C(S)[][200,100][300,380][400,100][500,380][600,240][]
+W(I2)P[100,400]C(B)[+100,-60][+200,+60](E)
+S(A[0,0][399,239])W(I6)P[200,120]C[+30]
+S(A[0,0][799,479])
+W(I7)P[400,20]T(S0)'small'P[400,60]T(S3)'big'
+P[400,200]T[20,10]'step'

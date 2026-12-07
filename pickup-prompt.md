@@ -39,9 +39,17 @@ Then summarize:
   4. Send build/tekdemo.hex and run it: Tektronix 4014 graphics over Q
      (SPEC §3.5, experimental, Q-24): a green curve-stitched star drawn
      line by line, as build/tek.ppm from make test shows.
-- Q-24: graphics over Q. Tektronix 4014 chosen from the cosmacelf
-  thread and implemented (tek.c, tekdemo.asm); not in the model yet.
-  ReGIS and Bob Kuczewski's port protocol are later candidates.
+  5. Send build/regisdemo.hex and run it: ReGIS (DEC VT340 graphics) at
+     4800 baud, which the card finds by itself; a colour picture, then
+     text over it (BREAKOUT.md test 4; build/regis_m/regisdemo.ppm is the
+     expected frame). Nobody on the cosmacelf list has shown ReGIS from an
+     Elf on real hardware.
+- Q-24: graphics over Q, in the model (the emulator shows tekdemo and
+  regisdemo) and the firmware, byte-identical in make test: Tektronix
+  4014 (tek.c) and a VT340 ReGIS subset (regis.c; plans/regis.md,
+  plans/regis-reference.md). The Q decoder finds 1200/2400/4800 baud.
+  Later: ReGIS shading/italics/reports, an xterm cross-check, Bob
+  Kuczewski's port protocol once the bus works.
 - First thing to discuss: the user's results from those steps (the `s`
   output, anything odd on screen: flicker, stray lines, colours), and
   where any step failed.

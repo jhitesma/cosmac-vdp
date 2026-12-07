@@ -8,47 +8,86 @@
 // (level 1 = Q on) with the time in microseconds, and poll(us) now and then.
 
 import { FONT16 } from './fonts.js';
+import { Regis } from './regis.js';
 
 export const BAUD = 1200;
 export const TEK_BASE = 0x10000;
 
-// ---- the serial decoder (qterm.c): 8N1, LSB first, Q on = start and 0 bits ----
+// ---- the serial decoder (qterm.c): 8N1, LSB first, Q on = start and 0 bits;
+// 1200, 2400 or 4800 baud, found by itself ----
+const RATES = [1200, 2400, 4800];
+const bitUs16 = baud => Math.floor((16_000_000 + Math.floor(baud / 2)) / baud);
+const u32 = v => v >>> 0;
+const s32 = v => v | 0;
+
 export class SerialDecoder {
   constructor(baud = BAUD) {
-    this.bitUs16 = Math.floor((16_000_000 + Math.floor(baud / 2)) / baud);
     this.level = 0; this.state = 0; this.tStart = 0; this.k = 0; this.byte = 0; this.errors = 0;
+    this.tEdge = 0; this.badRun = 0; this.edges = [];
+    this.setRate(Math.max(0, RATES.indexOf(baud)));
   }
-  sampleAt(k) { return this.tStart + Math.floor((2 * k + 3) * this.bitUs16 / 32); }
+  setRate(r) { this.rate = r; this.bitUs16 = bitUs16(RATES[r]); }
+  get baud() { return RATES[this.rate]; }
+  sampleAt(k) { return u32(this.tStart + Math.trunc((2 * k + 3) * this.bitUs16 / 32)); }
+  framingError() {
+    this.errors++;
+    if (++this.badRun >= 2 && this.rate > 0) { this.setRate(0); this.badRun = 0; }
+  }
   advance(t, out) {
-    while (this.state === 1 && t - this.sampleAt(this.k) > 0) {
+    while (this.state === 1 && s32(t - this.sampleAt(this.k)) > 0) {
       const bit = this.level ? 0 : 1;           // Q off = 1
       if (this.k < 0) {
         if (bit) { this.errors++; this.state = 0; }     // a glitch, not a start bit
       } else if (this.k < 8) {
         this.byte |= bit << this.k;
       } else if (bit) {
-        out.push(this.byte); this.state = 0;
+        out.push(this.byte); this.badRun = 0; this.state = 0;
       } else {
-        this.errors++; this.state = 2;          // framing error: wait for Q off
+        this.framingError(); this.state = 2;    // framing error: wait for Q off
       }
       this.k++;
     }
   }
-  edge(level, t, out) {
+  edgeCore(level, t, out) {
     this.advance(t, out);
     this.level = level;
     if (this.state === 2 && !level) this.state = 0;
-    else if (this.state === 0 && level) { this.state = 1; this.tStart = t; this.k = -1; this.byte = 0; }
+    else if (this.state === 0 && level) { this.state = 1; this.tStart = t; this.k = -1; this.byte = 0; this.edges = []; }
+    if (this.state === 1 && this.edges.length < 12) this.edges.push([level, t]);
   }
-  poll(t, out) { this.advance(t, out); }
+  edge(level, t, out) {
+    t = u32(t);
+    const w = u32(t - this.tEdge);
+    this.tEdge = t;
+    if (this.state === 0 && level && w > 1_000_000) this.setRate(0);   // idle: start from 1200 again
+    if (this.state === 1 && w * 16 * 4 < this.bitUs16 * 3) {
+      for (let r = RATES.length - 1; r > this.rate; r--) {
+        const b = bitUs16(RATES[r]);
+        if (w * 16 * 10 > b * 7 && w * 16 * 10 < b * 13) {
+          const edges = this.edges;
+          this.setRate(r); this.state = 0; this.level = 0;
+          for (const [l, et] of edges) this.edgeCore(l, et, out);
+          this.edgeCore(level, t, out);
+          return;
+        }
+      }
+    }
+    this.edgeCore(level, t, out);
+  }
+  poll(t, out) { this.advance(u32(t), out); }
 }
 
 // ---- text into the power-on text map (term.c): 80 x 30 at 0, attribute 0x47 ----
-const COLS = 80, ROWS = 30, ATTR = 0x47;
+const COLS = 80, ROWS = 30;
 export class TextTerminal {
-  constructor(vdp) { this.v = vdp; this.cx = 0; this.cy = 0; }
+  constructor(vdp) { this.v = vdp; this.cx = 0; this.cy = 0; this.attr = 0x47; }
   cell(x, y) { return (y * COLS + x) * 2; }
-  clearRow(y) { const r = this.v.vram; for (let x = 0; x < COLS; x++) { r[this.cell(x, y)] = 0x20; r[this.cell(x, y) + 1] = ATTR; } }
+  clearRow(y) { const r = this.v.vram; for (let x = 0; x < COLS; x++) { r[this.cell(x, y)] = 0x20; r[this.cell(x, y) + 1] = this.attr; } }
+  // Over a picture: backgrounds transparent (attribute 0x07), the map's too.
+  overPicture() {
+    this.attr = 0x07;
+    for (let i = 0; i < COLS * ROWS; i++) this.v.vram[i * 2 + 1] &= 0x0F;
+  }
   init() { this.cx = 0; this.cy = 0; for (let y = 0; y < ROWS; y++) this.clearRow(y); }
   newline() {
     this.cx = 0;
@@ -66,7 +105,7 @@ export class TextTerminal {
       default:
         if (this.cx >= COLS) this.newline();
         this.v.vram[this.cell(this.cx, this.cy)] = c;
-        this.v.vram[this.cell(this.cx, this.cy) + 1] = ATTR;
+        this.v.vram[this.cell(this.cx, this.cy) + 1] = this.attr;
         this.cx++;
     }
   }
@@ -171,28 +210,66 @@ export class Tek {
   }
 }
 
-// ---- the routing (qterm_rp.c): Tek first, the rest to the text map ----
+// ---- the routing (screen.c): ReGIS (ESC P p ... ESC \), then Tek, then text ----
 export class QTerminal {
   constructor(vdp, { baud = BAUD, onText = null } = {}) {
+    this.v = vdp;
     this.serial = new SerialDecoder(baud);
     this.text = new TextTerminal(vdp);
     this.tek = new Tek(vdp);
+    this.regis = new Regis(vdp);
+    this.regis.onShow = () => this.text.overPicture();
     this.active = false;
     this.onText = onText;               // optional: each text byte (a console, say)
     this.bytes = 0;
+    this.esc = false;                   // an ESC waiting for the next byte
+    this.dcs = 0;                       // 1 collecting a DCS's parameters, 2 skipping a DCS that isn't ReGIS
+    this.dcsParam = 0;
+    this.inRegis = false;
   }
-  emit(out) {
-    for (const b of out) {
-      this.bytes++;
-      const wasTek = this.tek.on;
-      const graphics = this.tek.byte(b);
-      if (wasTek && !this.tek.on) this.active = false;
-      if (graphics) continue;
-      if (!this.active) { this.active = true; this.text.init(); }
-      this.text.putc(b);
-      if (this.onText) this.onText(b);
+  reset() {                             // ESC c (RIS): the card's power-on registers, all modes off
+    this.v.reset();
+    this.regis.reset(); this.regis.shown = false;
+    this.tek.on = false;
+    this.text.attr = 0x47;
+    this.active = false; this.inRegis = false; this.dcs = 0;
+  }
+  route(b) {
+    if (this.dcs === 1) {               // ESC P params ... final
+      if (b >= 48 && b <= 57) { this.dcsParam = this.dcsParam * 10 + b - 48; return; }
+      if (b === 59) return;
+      if (b >= 0x40 && b <= 0x7E) {
+        this.dcs = 0;
+        if (b === 0x70) { this.inRegis = true; this.regis.enter(this.dcsParam); }
+        else this.dcs = 2;
+      }
+      return;
     }
+    if (this.esc) {
+      this.esc = false;
+      if (b === 0x50) { this.dcs = 1; this.dcsParam = 0; return; }
+      if (b === 0x5C) { if (this.inRegis) { this.regis.leave(); this.inRegis = false; } this.dcs = 0; return; }
+      if (b === 0x63) { this.reset(); return; }
+      if (this.dcs === 2 || this.inRegis) return;
+      this.tek.byte(0x1B);              // Tek's own escapes (ESC FF, ESC ETX, CSI)
+      this.other(b);
+      return;
+    }
+    if (b === 0x1B) { this.esc = true; return; }
+    if (this.dcs === 2) return;         // inside another DCS: until ST
+    if (this.inRegis) { this.regis.byte(b); return; }
+    this.other(b);
   }
+  other(b) {
+    const wasTek = this.tek.on;
+    const graphics = this.tek.byte(b);
+    if (wasTek && !this.tek.on) this.active = false;
+    if (graphics) return;
+    if (!this.active) { this.active = true; this.text.init(); }
+    this.text.putc(b);
+    if (this.onText) this.onText(b);
+  }
+  emit(out) { for (const b of out) { this.bytes++; this.route(b); } }
   edge(level, us) { const out = []; this.serial.edge(level, us, out); this.emit(out); }
   poll(us) { const out = []; this.serial.poll(us, out); this.emit(out); }
 }

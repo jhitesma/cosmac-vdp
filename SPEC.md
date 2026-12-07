@@ -313,31 +313,62 @@ then behaves exactly like that project's Arduino bridge:
   neither function waits on the other. A load does not change the card's
   registers or VRAM.
 
-### 3.5 Q terminal and Tektronix 4014 graphics (optional, experimental)
+### 3.5 Q terminal: text, Tektronix 4014 and ReGIS (optional, experimental)
 
 A card with the loader's Q input (§3.4) may also be a serial terminal for
-the host's Q output: 8N1, LSB first, 1200 baud, inverted as an RS-232
-driver on Q would make it (Q on = space), so any 1802 can print or draw
-with a bit-banged routine and nothing on the bus (`web/examples/qterm.asm`,
-`tekdemo.asm`).
+the host's Q output: 8N1, LSB first, inverted as an RS-232 driver on Q
+would make it (Q on = space), so any 1802 can print or draw with a
+bit-banged routine and nothing on the bus (`web/examples/qterm.asm`,
+`tekdemo.asm`, `regisdemo.asm`).
 
+- **Speed:** 1200, 2400 or 4800 baud, found by the card: an interval
+  between Q edges well under a bit (below 3/4) that fits a faster rate
+  (within 30 %) switches to it, and the character in progress is decoded
+  again from its start, so nothing is lost; after a second with Q idle, or
+  two framing errors in a row, it starts again from 1200.
 - **Text** goes to the power-on text map (§5: 80 × 30 at 0x00000,
-  attribute 0x47); the first character clears it. CR, LF, BS and TAB work;
-  the bottom line scrolls.
-- **Graphics** follow the Tektronix 4014 (the protocol the cosmacelf list
-  has driven from 1802 BASIC, and that `xterm -tn tek4014` and gnuplot
-  speak). GS, ESC FF or xterm's ESC [ ? 38 h enter Tek mode: L0 becomes a
-  640 × 480 1 bpp bitmap at VRAM 0x10000 (value 1 is palette index 46,
-  0 transparent over a black backdrop) and L1 is turned off. GS starts a
-  vector (its first address moves, the rest draw), FS plots points, US
-  returns to text at the beam (the card's 8 × 16 font), ESC FF clears and
-  homes, ESC ETX leaves Tek mode and restores the registers' power-on
-  values (§5; VRAM is kept). Addresses are the 4014's HiY LoY HiX LoX
-  bytes, with bytes left out as the 4014 allows; the 12-bit extra byte is
-  accepted and its low bits ignored. Tek's 1024 × 780 maps to 640 × 480
-  (x × 5/8, y × 8/13, y upwards). Other escape sequences are consumed.
-- Experimental: not in the reference model yet (Q-24), and a host program
-  using the ports at the same time would see its registers changed.
+  attribute 0x47; 0x07, transparent background, once ReGIS has drawn); the
+  first character clears it. CR, LF, BS and TAB work; the bottom line
+  scrolls.
+- **Tektronix 4014** (the protocol the cosmacelf list has driven from 1802
+  BASIC; `xterm -tn tek4014` and gnuplot speak it): GS, ESC FF or xterm's
+  ESC [ ? 38 h enter Tek mode: L0 becomes a 640 × 480 1 bpp bitmap at VRAM
+  0x10000 (value 1 is palette index 46, 0 transparent over a black
+  backdrop) and L1 is turned off. GS starts a vector (its first address
+  moves, the rest draw), FS plots points, US returns to text at the beam
+  (the card's 8 × 16 font), ESC FF clears and homes, ESC ETX leaves Tek
+  mode and restores the registers' power-on values (§5; VRAM is kept).
+  Addresses are the 4014's HiY LoY HiX LoX bytes, with bytes left out as
+  the 4014 allows; the 12-bit extra byte is accepted and its low bits
+  ignored. Tek's 1024 × 780 maps to 640 × 480 (x × 5/8, y × 8/13, y
+  upwards). Other escape sequences are consumed.
+- **ReGIS** (DEC's VT330/VT340 graphics language, `plans/regis.md`): `ESC P
+  p` (or `ESC P 0..3 p`) enters it and `ESC \` leaves it; the picture stays
+  and text prints over it, as on a VT340. The picture is L0 as a 640 ×
+  480 4 bpp bitmap at VRAM 0x10000 through palette entries 0xF0–0xFF (the
+  VT340's 16-entry colour map, its default values), L1 stays the text
+  layer with transparent backgrounds, the backdrop is map entry 0.
+  ReGIS's addresses (default 0–799 × 0–479, y down; `S(A…)` changes them)
+  map to the screen as x × 640/800, y × 1, and curves are drawn in screen
+  space, so a circle stays round. The commands are those of the VT340
+  manual, in this subset: S (E, I, M colour map, A addressing), P and V
+  (absolute, relative, omitted coordinates, pixel vectors 0–7, (B)/(S)/(E)
+  stacks), C (circles both ways, arcs `C(A±n)` and `C(A±n C)`, closed and
+  open curves through points `C(B)`/`C(S)…(E)`, drawn as Catmull-Rom
+  splines), F (filled polygons and circles, even-odd), W (overlay,
+  replace, erase, complement, colour by index, letter or HLS, standard and
+  bit patterns with multiplier, negative, plane mask, PV multiplier, and
+  temporary `X(W(…))` forms), T (strings with CR/LF/BS/HT, sizes S0–S16,
+  unit and display cells, height, spacing `T[dx,dy]`, (B)/(E)), and
+  macrographs (`@:X…@;`, `@X`, `@.`; 26, 10,000 bytes, 16 deep). Not yet:
+  shading, text direction and italics, loadable alphabets (L), reports (R:
+  the card has no way to answer over Q), scrolling, pages. Limits: a fill
+  uses up to 1,024 points, a curve 64. The exact pixels are those of the
+  reference model (`model/regis.js`), which the firmware matches.
+- `ESC c` (RIS) resets it all: the card's power-on registers, Tek and
+  ReGIS state, the text attribute.
+- Experimental, and a host program using the ports at the same time would
+  see its registers changed.
 
 ## 4. Programming model
 

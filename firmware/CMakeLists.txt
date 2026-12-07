@@ -29,6 +29,8 @@ add_executable(${name}
     src/qterm_rp.c
     src/term.c
     src/tek.c
+    src/regis.c
+    src/screen.c
     src/usb_descriptors.c
 )
 target_include_directories(${name} PRIVATE src)   # tusb_config.h

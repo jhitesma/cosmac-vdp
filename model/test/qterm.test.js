@@ -45,3 +45,14 @@ test('tekdemo.asm: 84 vectors at 1200 baud', () => {
   assert.equal(m.qterm.serial.errors, 0);
   assert.equal(m.qterm.tek.vectors, 84);
 });
+
+test('regisdemo.asm: 4800 baud found by itself, ReGIS drawn, text over it', () => {
+  const m = run('regisdemo.asm', 3.2);
+  assert.equal(m.qterm.serial.errors, 0);
+  assert.equal(m.qterm.serial.baud, 4800);
+  assert.equal(m.qterm.inRegis, false);
+  assert.equal(m.vdp.active[0x30], 0x09);         // L0: the 4 bpp picture
+  assert.equal(m.vdp.active[0x40], 0x32);         // L1: text, transparent
+  assert.match(row(m.vdp, 0), /^TEXT OVER THE PICTURE, AS ON A VT340 +$/);
+  assert.equal(m.vdp.vram[1], 0x07);
+});

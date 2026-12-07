@@ -62,6 +62,8 @@ void vdp_init(vdp_t *v, uint8_t *vram, uint32_t vram_size, uint8_t port, uint8_t
               uint8_t *scratch, uint32_t scratch_size, vdp_line_fn fn, void *ctx);
 void vdp_power_on(vdp_t *v);
 void vdp_reset(vdp_t *v);                       // CTRL.RESET and /CLEAR
+// Set palette entry i (as PAL_DATA would; the RGB565 copy too).
+void vdp_set_pal(vdp_t *v, int i, uint8_t r, uint8_t g, uint8_t b);
 
 void vdp_write_control(vdp_t *v, uint8_t value);
 uint8_t vdp_read_status(const vdp_t *v);

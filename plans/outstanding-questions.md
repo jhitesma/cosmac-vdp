@@ -648,6 +648,17 @@ firmware's frame byte for byte). **Next (user): ReGIS**, which nobody on
 the list has shown running from an Elf: proposal in `plans/regis.md`
 (VT340 subset, 4 bpp L0, macrographs, BASIC-friendly decimal syntax; the
 manual is vt100.net/docs/vt3xx-gp), three questions open there.
+**Decided 2026-12-07 (user): ReGIS as proposed**, text printing over the
+picture as on a VT340, and 2400/4800 baud if reliable. **Built:**
+`model/regis.js` first (the emulator), then `firmware/src/regis.c` line
+for line, routed by `screen.c` (ESC P p … ESC \ ReGIS, Tek, text; ESC c
+resets); the Q decoder now finds 1200/2400/4800 by itself (re-decoding the
+character in progress, back to 1200 after a second idle); the 1802 side's
+send loop is 14 + 3N instructions a bit (N = 3: 4863 baud at 1.79 MHz).
+`make test`: 3 scripts, 100 random scripts and `regisdemo.asm` drawn
+byte-identically by the model and the firmware; the decoder at 2400 and
+4800, +-3 %. The fonts table is now one copy (fonts.h with FONTS_DEFINE),
+8 KB of RAM back; about 19 KB of SRAM free. Not yet on hardware.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →

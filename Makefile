@@ -59,10 +59,23 @@ test:
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/tek_test firmware/test/tek_test.c \
 	  firmware/src/tek.c firmware/src/qterm.c firmware/src/vdp_core.c firmware/src/vdp_render.c
 	$(BUILD)/tek_test $(BUILD)/tek_edges.txt $(BUILD)/tek.ppm
-	node firmware/test/tek_model_frame.mjs $(BUILD)/tek_model.ppm >/dev/null
+	node firmware/test/q_model_frame.mjs web/examples/tekdemo.asm 8 $(BUILD)/tek_model.ppm >/dev/null
 	@cmp -s $(BUILD)/tek_model.ppm $(BUILD)/tek.ppm \
 	  && echo "ok   tek 4014: the model (model/qterm.js) draws the firmware's frame, byte for byte" \
 	  || { echo "FAIL tek 4014: model/qterm.js and tek.c draw different frames"; exit 1; }
+	node firmware/test/qterm_edges.mjs $(BUILD)/regisdemo_edges.txt web/examples/regisdemo.asm 3.2
+	mkdir -p $(BUILD)/regis_m $(BUILD)/regis_c
+	node firmware/test/regis_fuzz.mjs $(BUILD)/regis_in 100
+	cp firmware/test/regis/*.rgs $(BUILD)/regis_in/
+	node firmware/test/regis_frames.mjs $(BUILD)/regis_m $(BUILD)/regis_in
+	node firmware/test/q_model_frame.mjs web/examples/regisdemo.asm 3.2 $(BUILD)/regis_m/regisdemo.ppm >/dev/null
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/regis_test firmware/test/regis_test.c \
+	  firmware/src/regis.c firmware/src/screen.c firmware/src/tek.c firmware/src/term.c firmware/src/qterm.c \
+	  firmware/src/vdp_core.c firmware/src/vdp_render.c -lm
+	$(BUILD)/regis_test $(BUILD)/regis_c $(BUILD)/regisdemo_edges.txt $(BUILD)/regis_in/*.rgs
+	@n=0; for f in $(BUILD)/regis_m/*.ppm; do n=$$((n+1)); cmp -s $$f $(BUILD)/regis_c/$$(basename $$f) \
+	  || { echo "FAIL regis: model/regis.js and regis.c draw $$(basename $$f .ppm) differently"; exit 1; }; done; \
+	  echo "ok   regis: the model and regis.c draw all $$n frames identically (scripts, 100 random, regisdemo.asm)"
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex >/dev/null
 	$(PY) tools/asm1802.py web/examples/tekdemo.asm $(BUILD)/tekdemo.hex >/dev/null
 	$(PY) firmware/test/dmaload_test.py $(BUILD)/qterm.hex

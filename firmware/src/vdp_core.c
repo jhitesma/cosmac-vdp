@@ -4,6 +4,7 @@
 
 #include <string.h>
 
+#define FONTS_DEFINE                    // the font tables live here (fonts.h)
 #include "fonts.h"
 
 // Register addresses (§4.2).
@@ -63,6 +64,13 @@ static void pal565(vdp_t *v, int i) {
 }
 
 static void line_start(vdp_t *v, uint32_t line);
+
+void vdp_set_pal(vdp_t *v, int i, uint8_t r, uint8_t g, uint8_t b) {
+    v->pal[i * 3] = r;
+    v->pal[i * 3 + 1] = g;
+    v->pal[i * 3 + 2] = b;
+    pal565(v, i);
+}
 
 void vdp_init(vdp_t *v, uint8_t *vram, uint32_t vram_size, uint8_t port, uint8_t caps,
               uint8_t *scratch, uint32_t scratch_size, vdp_line_fn fn, void *ctx) {

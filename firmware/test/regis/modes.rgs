@@ -1,0 +1,12 @@
+; ReGIS test: writing modes, patterns, relative moves, PV, stacks, macrographs
+S(I(B))S(E)
+W(I(Y))P[50,50]V[+300]V[,+100]
+W(C)P[60,40]V[+100,+150]
+W(R,I2,P2)P[50,200]V[+700]
+W(V,P1)
+P[400,300]W(I3,M20)V0002224446660
+@:A V[+20][,+20][-20][,-20] @;
+W(I6)P[100,350]@AP[+40]@AP[+40]@AP[+40]@A
+P[600,300]V(B)[+80][,+80](E)
+S(M10(AH120L50S100))W(I10)P[600,100]C[+40]
+P[50,440]W(I7)T'Line one'

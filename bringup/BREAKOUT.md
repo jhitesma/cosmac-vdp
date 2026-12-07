@@ -75,3 +75,13 @@ those lines.
    same program on the reference CPU and renders the frame the card should
    show (`build/tek.ppm` after `make test`). The bytes are xterm's too: a
    serial adapter on Q into `xterm -tn tek4014` draws the same star.
+4. **ReGIS graphics at 4800 baud** (SPEC §3.5): send `build/regisdemo.hex`
+   and run it. The card finds the faster speed by itself. A VT340-style
+   picture draws in about a second: a title, concentric circles whose
+   radii the 1802 computes and sends in decimal, a filled triangle, a
+   curve, a row of flowers from one macrograph; then the Elf leaves ReGIS
+   and prints a line of text over the picture. The console prints
+   `[ReGIS graphics, 4800 baud]`. `make test` renders the same frame
+   (`build/regis_m/regisdemo.ppm`). If 4800 is unreliable on the real
+   wiring, set `N = 11` (2400) or `N = 26` (1200) in `regisdemo.asm`: the
+   card follows.

@@ -92,10 +92,36 @@ int main(int argc, char **argv) {
     send(&q, "ok", 2, 1e6 / 1200, 110000);
     CHECK(strcmp(text, "ok") == 0 && q.errors == 1, "break: \"%s\", %u errors", text, (unsigned)q.errors);
 
+    // 2400 and 4800 baud, +-3 %, found from the default 1200 with nothing
+    // lost: "ESC P" starts with a one-bit pulse, 'P' has its first narrow
+    // interval later in the character
+    const char *firsts[] = {"\x1bP1p", "P[100,200]V[300]"};
+    for (int r = 0; r < 2; r++)
+        for (int fi = 0; fi < 2; fi++)
+            for (int i = 0; i < 3; i++) {
+                double baud = r ? 4800 : 2400;
+                qterm_init(&q, 1200);
+                ntext = 0;
+                int len = (int)strlen(firsts[fi]);
+                send(&q, firsts[fi], len, 1e6 / baud * speeds[i], 5000);
+                CHECK(ntext == len && memcmp(text, firsts[fi], len) == 0 && q.errors == 0 &&
+                      qterm_baud(&q) == (uint32_t)baud,
+                      "%.0f baud x%.2f from %.4s: \"%s\", %u errors, at %u", baud, speeds[i], firsts[fi] + 1, text,
+                      (unsigned)q.errors, (unsigned)qterm_baud(&q));
+            }
+    // and back: 4800, a pause, then the host at 1200; then 4800 again
+    qterm_init(&q, 1200);
+    ntext = 0;
+    uint32_t t = send(&q, "fast", 4, 1e6 / 4800, 1000);
+    t = send(&q, "slow down now", 13, 1e6 / 1200, t + 1200000);
+    send(&q, "!", 1, 1e6 / 4800, t + 1500000);
+    CHECK(qterm_baud(&q) == 4800 && strcmp(text, "fastslow down now!") == 0 && q.errors == 0,
+          "4800 then 1200: \"%s\", at %u", text, (unsigned)qterm_baud(&q));
+
     if (failures) {
         printf("FAIL qterm: %d failures\n", failures);
         return 1;
     }
-    printf("ok   qterm: qterm.asm on the reference CPU decodes at 1200 baud; +-3 %%, glitch, break\n");
+    printf("ok   qterm: qterm.asm on the reference CPU decodes at 1200 baud; +-3 %% at 1200, 2400, 4800 found by itself, back to 1200, glitch, break\n");
     return 0;
 }
