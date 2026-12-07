@@ -51,6 +51,11 @@ test:
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/loader_test \
 	  firmware/test/loader_test.c firmware/src/loader.c
 	$(BUILD)/loader_test
+	node firmware/test/qterm_edges.mjs $(BUILD)/qterm_edges.txt
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -o $(BUILD)/qterm_test \
+	  firmware/test/qterm_test.c firmware/src/qterm.c
+	$(BUILD)/qterm_test $(BUILD)/qterm_edges.txt
+	$(PY) tools/mkfontc.py --check
 	$(PY) bringup/wiring.py $(BUILD)/wiring.svg
 	@cmp -s $(BUILD)/wiring.svg bringup/wiring.svg \
 	  && echo "ok   bringup/wiring.svg is up to date" \
@@ -98,6 +103,7 @@ demo:
 	$(PY) tools/asm1802.py web/examples/out2.asm $(BUILD)/out2.hex
 	$(PY) tools/asm1802.py web/examples/out2-pe.asm $(BUILD)/out2-pe.hex
 	$(PY) tools/asm1802.py web/examples/out2-pe-copper.asm $(BUILD)/out2-pe-copper.hex
+	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex
 
 site:
 	$(PY) tools/mksite.py dist
@@ -127,7 +133,7 @@ $(EMMA)/emma1802: model/emma/shim.cpp model/emma/extract.py $(EMMA)/cdp1802.cpp
 fw:
 	cmake -S firmware -B $(BUILD)/fw -G Ninja
 	ninja -C $(BUILD)/fw
-	@ls -l $(BUILD)/fw/cosmac_vdp.uf2
+	@ls -l $(BUILD)/fw/cosmac_vdp.uf2 $(BUILD)/fw/cosmac_vdp_txb.uf2
 
 docs: test
 	cp $(BUILD)/wiring.svg bringup/wiring.svg

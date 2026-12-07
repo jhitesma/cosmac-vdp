@@ -33,6 +33,8 @@
                             // a closed switch reads 0 and means bit = 1 (P = 1-6)
 #define PIN_HOSTPWR     10  // 1 = the host's +5 V is present (74LVC245 B8 on +5V_BUS)
                             // GPIO 11: kept for RAM_CE (memory on the card, Q-21)
+#define PIN_TXB_OE      11  // the interim TXB0108 breakout's OE (cosmac_vdp_txb only;
+                            // bringup/BREAKOUT.md)
 
 #define PIN_HSTX_BASE   12  // GPIO 12-19: DVI (see dvi.c)
 

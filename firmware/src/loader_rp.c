@@ -34,13 +34,27 @@ static const loader_hw_t hw = {clk, dat, q, reply, kick_wire};
 void loader_rp_init(void) {
     // GPIO reset state is input with pull-down, which already leaves the
     // 74LVC06A's outputs released; drive the same level from here on.
+#if VDP_TXB_BREAKOUT
+    // Interim wiring through a TXB0108 breakout (bringup/BREAKOUT.md): it
+    // doesn't invert, so the pins are inverted here (1 = asserted = low),
+    // and its OE (GPIO 11, held low until now) enables it once they idle.
+    gpio_init(PIN_TXB_OE);
+    gpio_put(PIN_TXB_OE, 0);
+    gpio_set_dir(PIN_TXB_OE, GPIO_OUT);
+#endif
     for (unsigned pin = PIN_LDR_CLK; pin <= PIN_LDR_DAT; pin++) {
         gpio_init(pin);
+#if VDP_TXB_BREAKOUT
+        gpio_set_outover(pin, GPIO_OVERRIDE_INVERT);
+#endif
         gpio_put(pin, 0);
         gpio_set_dir(pin, GPIO_OUT);
     }
-    gpio_init(PIN_LDR_Q);              // the 74LVC245 always drives it
+    gpio_init(PIN_LDR_Q);              // the 74LVC245 (or the TXB0108) always drives it
     gpio_disable_pulls(PIN_LDR_Q);
+#if VDP_TXB_BREAKOUT
+    gpio_put(PIN_TXB_OE, 1);
+#endif
     loader_init(&hw);
 }
 

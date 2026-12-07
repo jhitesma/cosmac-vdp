@@ -1,7 +1,9 @@
 // COSMAC VDP bring-up firmware: a 640 x 480 DVI test pattern with a moving
 // box, a blinking LED, and a status line once a second on the first USB
 // serial port (and UART0 on GPIO 0/1, 115200 baud). The second USB serial
-// port is the program loader (SPEC 3.4, loader.c). No 1802 bus yet.
+// port is the program loader (SPEC 3.4, loader.c). The Q terminal
+// (qterm_rp.c) decodes serial text the host sends on Q; its first character
+// turns the screen into a text terminal. No 1802 bus yet.
 
 #include <stdio.h>
 
@@ -13,6 +15,7 @@
 #include "pins.h"
 #include "loader_rp.h"
 #include "pattern.h"
+#include "qterm_rp.h"
 
 static uint8_t framebuf[DVI_WIDTH * DVI_HEIGHT];
 
@@ -44,6 +47,7 @@ int main(void) {
 
     pattern_draw(framebuf, DVI_WIDTH, DVI_HEIGHT);
     dvi_start(framebuf);
+    qterm_rp_init(framebuf, DVI_WIDTH, DVI_HEIGHT);
 
     uint32_t last_frame = 0, frames_at_second = 0;
     absolute_time_t next_report = make_timeout_time_ms(1000);
@@ -54,7 +58,8 @@ int main(void) {
         if (f != last_frame) {
             // Vertical blank has just begun: move the box.
             last_frame = f;
-            pattern_animate(framebuf, DVI_WIDTH, DVI_HEIGHT, f);
+            if (!qterm_rp_active())
+                pattern_animate(framebuf, DVI_WIDTH, DVI_HEIGHT, f);
         }
         if (time_reached(next_report)) {
             next_report = delayed_by_ms(next_report, 1000);
@@ -62,12 +67,14 @@ int main(void) {
 #ifdef PICO_DEFAULT_LED_PIN
             gpio_put(PICO_DEFAULT_LED_PIN, led);
 #endif
-            printf("COSMAC VDP bring-up: clk_sys %lu Hz, %lu frames/s (expect 60), frame %lu\n",
+            if (!qterm_rp_active())     // the console carries the Elf's text once it starts
+                printf("COSMAC VDP bring-up: clk_sys %lu Hz, %lu frames/s (expect 60), frame %lu\n",
                    (unsigned long)clock_get_hz(clk_sys),
                    (unsigned long)(f - frames_at_second), (unsigned long)f);
             frames_at_second = f;
         }
         tud_task();
         loader_rp_task();
+        qterm_rp_task();
     }
 }
