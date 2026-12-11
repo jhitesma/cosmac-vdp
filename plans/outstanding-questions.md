@@ -312,6 +312,24 @@ scrolling, and core 0 had drawn ~4.08 M of 23 M lines, against 16 us
 and ~1,000 lines on a still screen (2026-12-07): no late lines yet, but
 the margin is thin; find what costs that (scrolling? the console's USB
 printf of each character?).
+**Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
+(`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
+taking it for a short pulse; but fall-rise-fall (a bounce on the falling
+edge, Q on to Q off) latches both too, and then the net fall is lost.
+The level comes from the event bits, never from the pin, so the decoder
+(`qterm.c` `edge`/`advance`) keeps Q on: every 1 until the next real
+edge reads 0, exactly the errors seen; a lost fall before the stop bit
+is a framing error and state 2 then waits for a fall, swallowing the
+next start (merged lines). The window is the GPIO IRQ's latency
+(default priority; the bus/line `service()` runs above it every line),
+so a bounce of a few us, invisible at 100 us/div, is enough. Tests:
+scope pad 6, single shot, falling trigger, 100-500 ns/div, short ground
+lead, against 1802 pin 4; firmware: count "both" events in `s`, or read
+`gpio_get()` in the ISR and record an edge whenever the pin differs from
+the last recorded level (likely the fix whatever the analogue cause).
+The 10k/20k divider (no one-shots) is the hardware A/B. The review
+agent was pointed at the skip logic among other things, so its
+agreement is not fully independent.
 **2026-12-07: firmware (F4).** SW3 = 0 or 7 takes the card off the bus,
 as proposed above (SPEC §3.2 now says so; user to confirm). The firmware
 starts with INP answers off (console `d` turns them on) so D0-D7 are
