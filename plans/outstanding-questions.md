@@ -330,6 +330,28 @@ the last recorded level (likely the fix whatever the analogue cause).
 The 10k/20k divider (no one-shots) is the hardware A/B. The review
 agent was pointed at the skip logic among other things, so its
 agreement is not fully independent.
+**Resolved 2026-12-11 (user, lunchtime): Q was a loose wire.** Q looks
+clean on the scope now; regisdemo and regisscene both ran on the Elf
+(user videos, not committed). Console during a ReGIS demo: 35,262 bytes
+at 4800 baud, **2 framing errors**, edge ring peak 101 of 1024 (make
+test estimates 166 for regisscene). The both-edges skip above is still
+a latent weakness (a real bounce would lose an edge) but not the cause
+here. Also seen: the loader loaded only with the scope probe on B1
+(clock): probably the TXS0108E's one-shots ringing on the long clock
+wire, damped by the probe's ~10-15 pF (try 100 pF from B1 and B2 to
+GND; the stripboard's 74LVC06A removes it); the first regisdemo run
+showed regular vertical stripes over the whole picture, border
+included, gone after a reset of the RP2350 (DVI link or the capture
+device; if it recurs, look on the monitor and check `s`); in
+regisscene the ball is translucent by design (complemented plane 3,
+entries 9-14 amber) and tears because each move is drawn live over Q
+with no double buffering or vblank wait.
+**2026-12-11: slowest line 38 us of 31.7 during a ReGIS demo** (0 late;
+core 0 drew 1.30 M of 9.35 M lines), after 16 us on a still text screen
+and 26-28 us with qterm text scrolling. The figure is wall-clock per
+line, so a core 0 line interrupted by the bus/line service, Q edges or
+USB counts that time too. To do: record which core drew the slowest
+line and its time with interrupts excluded, before trusting the margin.
 **2026-12-07: firmware (F4).** SW3 = 0 or 7 takes the card off the bus,
 as proposed above (SPEC §3.2 now says so; user to confirm). The firmware
 starts with INP answers off (console `d` turns them on) so D0-D7 are
