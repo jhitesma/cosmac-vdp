@@ -1,7 +1,19 @@
 # Interim: the loader and Q terminal through a TXB0108 breakout
 
-Until the stripboard's parts arrive, a WCMCU-0108 breakout (TI TXB0108,
-marked YF08E: 8 channels, auto-direction, 1.2-3.6 V on A, 1.65-5.5 V on B)
+**Correction 2026-12-10:** the chip marked **YF08E** is a **TXS0108E**,
+not a TXB0108 (TI's package addenda: TXB0108 PW is marked YE08,
+TXS0108E PW YF08E; the seller's listing agrees). The TXS0108E is a pass
+transistor with smart pull-ups on both sides (4 kΩ while high, 40 kΩ
+while low; off when OE is low), meant for open-drain lines like the EF
+inputs. Where this page says TXB0108, read the breakout. **Screen every
+board before wiring it:** three of the user's first four were dead (no
+pull-ups, nothing passed, with VCCA, VCCB and OE right on the chip's
+legs). Test: VA to 3V, VB to the module's VB pad, GND, OE to VA, nothing
+else; A1-A3 must read 3.3 V and B1-B3 5 V on the scope, and grounding
+An must pull Bn low and grounding Bn pull An low.
+
+Until the stripboard's parts arrive, a WCMCU-0108 breakout (TI TXS0108E,
+marked YF08E: 8 channels, auto-direction, 1.4-3.6 V on A, 1.65-5.5 V on B)
 can carry the three loader lines between the stage 1 perfboard and the
 Elf II. That is enough to test the RP2350 loader on the real Elf and the
 Q terminal (`web/examples/qterm.asm`): the Elf printing text on HDMI. It
@@ -34,6 +46,11 @@ module pads used here are the ones header P will use later.
 
 Leave A4-A8/B4-B8 unconnected. Keep the wires short, under about 15 cm:
 the TXB0108's one-shot edge boosters dislike long, loaded lines.
+
+**Remove the CDP1861 first** (Elf II off). Its EFX output drives /EF1,
+the loader's data line, every frame whether or not the display is on, so
+with it fitted every load fails: the PC sends the whole file, the
+bootstrap stays at 0000 and Q never comes on ("Q stayed off").
 
 Before wiring OE:
 - **OE has no pull-up on the WCMCU-0108** (checked 2026-12-07: the board

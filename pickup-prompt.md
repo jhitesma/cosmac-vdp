@@ -3,62 +3,46 @@ card for CDP1802 systems, RP2350B on a Waveshare Core2350B module).
 Before we do anything else, read these files in order:
 
 1. CLAUDE.md — commands, layout and the rules that matter
-2. SPEC.md — the card's contract (v0.2; changed 2026-12-07: §3.2 SW3 0/7
-   = off the bus, §3.4 the DMA-load commands and memory map, §4.3
-   data-port reads while BUSY, §6 the firmware's RGB565 and render-ahead)
-3. plans/outstanding-questions.md — concerns ranked by severity (Q-11 the
-   firmware plan and its review, Q-15 the bus card and breakout, Q-19 DMA
-   loading, Q-04 clocks)
-4. bringup/BREAKOUT.md (tonight's wiring) and bringup/BUSCARD.md
-   ("Bring-up steps" 1-6, rewritten for the finished firmware)
+2. SPEC.md — the card's contract (§3.4 the loader, §3.5 the Q terminal)
+3. plans/outstanding-questions.md — concerns ranked by severity; Q-15's
+   entries from 2026-12-08 to 2026-12-11 are the breakout bring-up
+4. bringup/BREAKOUT.md — the level-shifter breakout (the chip is a
+   TXS0108E, not a TXB0108; screen each board first; 1861 out)
+5. firmware/src/qterm.c and qterm_rp.c — how Q edges become bytes
 
 Then summarize:
 
-- Where we left off (2026-12-07, last commit cba24d4; make test: pass;
-  make fw: builds cosmac_vdp.uf2 and cosmac_vdp_txb.uf2). The firmware is
-  complete and tagged: fw-f1 (test pattern, Q terminal), fw-f2 (C core,
-  host only), fw-f4 (the whole card: span renderer on both cores, bus in
-  PIO, DMA loading, console s/m/d/r; F3 and F4 share main.c). An
-  independent review found 7 bugs; all fixed in cba24d4 before the tag.
-  NOTHING since fw-f1 has run on hardware. Stripboard tags:
-  stage2-strip-v1 (as ordered), stage2-strip-v2 (current design); its
-  parts arrive in a few days to a week.
-- The user's plan for the evening, in this order:
-  1. Open the board's console COM port (115200 8N1; the speed is ignored,
-     but 1200 reboots it to BOOTSEL) on the stage 1 test-pattern build
-     still flashed: one status line a second, 60 frames/s expected.
-  2. Flash build/fw/cosmac_vdp_txb.uf2 (1200-baud touch, or picotool
-     load -f -x; no BOOTSEL button needed) with nothing else wired: the
-     blue power-on screen "COSMAC VDP v0.2  256K"; on the console `s`:
-     "late" lines should be 0, and the slowest line's render time (of
-     31.7 us) is the first real measurement of the renderer at 252 MHz
-     and 1.20 V. A second COM port (the loader) should appear.
-  3. Wire the WCMCU-0108 breakout per BREAKOUT.md (Elf powered before or
-     with the module), cosmac-load keyin + send build/qterm.hex, run it:
-     text on HDMI and the console.
-  4. Send build/tekdemo.hex and run it: Tektronix 4014 graphics over Q
-     (SPEC §3.5, experimental, Q-24): a green curve-stitched star drawn
-     line by line, as build/tek.ppm from make test shows.
-  5. Send build/regisdemo.hex and run it: ReGIS (DEC VT340 graphics) at
-     4800 baud, which the card finds by itself; a colour picture, then
-     text over it (BREAKOUT.md test 4; build/regis_m/regisdemo.ppm is the
-     expected frame). Nobody on the cosmacelf list has shown ReGIS from an
-     Elf on real hardware.
-- Q-24: graphics over Q, in the model (the emulator shows tekdemo and
-  regisdemo) and the firmware, byte-identical in make test: Tektronix
-  4014 (tek.c) and a VT340 ReGIS subset (regis.c; plans/regis.md,
-  plans/regis-reference.md). The Q decoder finds 1200/2400/4800 baud.
-  Later: ReGIS shading/italics/reports, an xterm cross-check, Bob
-  Kuczewski's port protocol once the bus works.
-- First thing to discuss: the user's hardware results from the evening's
-  steps above (the `s` output, the breakout loader, qterm, tekdemo,
-  regisdemo at 4800 baud), and where any step failed.
-- Then (user, next session): push the two Q-terminal graphics methods
-  further with bigger demos, as out2.asm does for the card's own modes:
-  what Tek 4014 and ReGIS can show at 1200-4800 baud from an 1802 (e.g.
-  ReGIS macrographs replayed for animation, colour-map cycling via
-  S(M...), filled scenes, Tek line art), what the subset would need for
-  them (shading, italics, more speed), and keeping the model and firmware
-  byte-identical in make test.
+- Where we left off (last commit: 24978e2 plus a session-wrap commit of notes; make test: pass; no
+  firmware change since fw-f4's renderer fix, `cosmac_vdp_txb.uf2` on the
+  board). **The EF-line loader works on the real Elf II** (2026-12-11):
+  qterm.hex loads with `--clock-ef 3 --data-ef 1` through WCMCU board 4
+  (boards 1-3 were dead TXS0108Es) and its text reaches HDMI and the
+  console. Two problems remain: cosmac-load still says it didn't see Q at
+  the end of the load, and **the Q terminal is noisy: 2438 framing
+  errors in 31,617 bytes**, nearly all a 1 bit read as 0 right after a 0
+  bit (the Q-on to Q-off change seen late), CR/LF lost. Edge ring peak
+  27-34 of 1024, baud found 1200.
+- The user scoped A3 and B3 and they look the same, so the TXS0108E
+  ringing theory isn't shown. Candidates (Q-15): the edge's shape at pad
+  6 against 1802 pin 4 at a fine time base; the decoder or the GPIO ISR
+  timestamping (core 0); the Elf's bit timing. A cheap hardware test is
+  ready: Q through a 10k/20k divider to pad 6, bypassing the breakout.
+- Also seen: slowest line 26-28 us of 31.7 with text scrolling (16 us on
+  a still screen), core 0 drawing ~18 % of lines. No late lines, thin
+  margin; worth finding later.
+- Setup: Windows, Git Bash, cosmac-loader at /d/gits/cosmac-loader with
+  a .venv (`python bin/cosmac-load ...`), console via
+  `python -m serial.tools.miniterm COMx 115200` (console MI_00, loader
+  MI_02; numbers change on replug). The slow wire test and the EF
+  display program are in Q-15. cosmac-loader stays on EF2/EF3 by default
+  (decided 2026-12-09); this setup overrides on the command line.
+- The stripboard parts (74LVC06A, 74LVC245A, ...) arrive Tuesday; a
+  minimal loader + Q test with them is planned in Q-15 (normal
+  `cosmac_vdp.uf2`).
+- After Q is clean: tekdemo, regisdemo/regisscene, life5 on hardware,
+  then the LIFE-5 PR to jhitesma/cosmac-color-life.
+
+First thing to discuss: how to find where the Q errors come from (what
+to scope, or what to read in qterm.c first).
 
 Don't propose code yet. After your summary, ask me how to proceed.

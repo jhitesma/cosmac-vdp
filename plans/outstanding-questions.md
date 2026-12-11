@@ -197,6 +197,121 @@ capacitors), so the RP2350's reset pull-down on GPIO 11 keeps it disabled
 until the firmware enables it. The Elf's 22 kΩ EF
 pull-ups load the TXB0108 (TI wants above about 50 kΩ): about 0.8 V low,
 inside the 1802's 1.5 V limit.
+**2026-12-08 (user): breakout on the Elf II, loader fails; the TXB0108
+doesn't pass A to B.** Wired from the "VDP breakout wiring" artifact
+(private, made this session; ticks in localStorage). Done and good: the
+loader bridge answers on USB ("bridge ready (protocol 1)"); the bootstrap
+`keyin` prints for `--clock-ef 3 --data-ef 1` decodes correctly (B3/BN3
+clock, BN1 data; the "Wiring: Arduino D2 /EF2" block the tool prints under
+it is generic and wrong for these flags); the user beeped slot pins 74/66/18/80
+to 1802 pins 21/24/4/20 as Claude told them, **but /EF3 is 1802 pin 22**
+(24 /EF1, 23 /EF2, 22 /EF3, 21 /EF4; caught 2026-12-09): if 74 beeped to
+21, the clock wire is on /EF4 (slot 78), to re-check (the even row is the right-hand row seen from the
+front; pin 2n is the n-th contact from the +5 V end). `send` sent
+everything (273 bytes, 1.0 s) but "Q stayed off", the Q LED stayed off
+and the bootstrap was still at 0000. **Found:** the CDP1861 was fitted;
+its EFX drives /EF1 (the data line) every frame, so it must come out
+(now in BREAKOUT.md). Pulled, still no load. The ground from the Elf to
+the breakout had been loose for part of the evening (re-soldered). An EF
+display program (Q-11-style bench test: EF1 → 01, EF3 → 10 on the hex
+display, `F8 00 B2 F8 30 A2 E2 F8 00 3C 0D F9 01 3E 11 F9 10 52 64 22 30 07`
+at 0000) read 00 throughout a slow send (loader `T` 60000/60000 then `D`
+FF 00, so 60 ms phases). Scope: OE 3.3 V, idle A1/A2 3.3 V and B1/B2 5 V
+(correct), A1 clocks and A2 shifts during the slow send, but **B1/B2 stay
+at 5 V**, even with B1 off the slot (47-100 kΩ to VB). VA/VB/OE/GND all
+right against the breakout's GND. Data sheet checked (TI SCES643L, rev.
+Feb 2026): pin-out matches the breakout's labels; OE active high
+referenced to VCCA; §9 "any power supply can be ramped up first", but OE
+"must not be enabled until VCCA and VCCB are fully ramped and stable";
+§8.2.2 VOL = VCC × 4.5 kΩ / (Rpu + 4.5 kΩ), 0.85 V with 22 kΩ. **Not yet
+known:** whether the chip is dead (the user doubts it) or something on
+the board between header and die; the Q path (B3 → A3 → GPIO 6) is
+untested. **Next, in order:** (1) restart the module (USB replug; no reset
+button on this build) with the Elf already on, so OE rises after both
+supplies, then the slow test; (2) scope on the chip's own legs (TSSOP-20:
+2 VCCA, 19 VCCB, 10 OE, 11 GND; pin 1 A1 → pin 20 B1, pin 3 A2 → pin 18
+B2); (3) B3 through 1 kΩ to VB, then GND, reading the loader's `Q`
+command (no Elf: GPIO 6 is input only); (4) bench test with VB from the
+module's VB pad, B side unwired. **If the chip is dead:** a spare WCMCU
+(test unloaded first), or no level shifter: an NPN per EF line (4.7 kΩ
+base from GPIO 4/5, collector to slot 74/66, emitter GND), a 10k/20k
+divider from Q (slot 18) to GPIO 6, and the normal `cosmac_vdp.uf2` (its
+polarity, 1 = pull low, suits the transistors; the `_txb` build would
+assert both at idle).
+**Plan 2026-12-08 (user):** the stripboard's DigiKey order has shipped
+(usually a day or two). Before building the whole stripboard, a minimal
+test with the specified parts brings up loading and Q: U5 74LVC06A (on
+its SOIC adapter) at 3.3 V with only the loader gates, as in buscard.py:
+gate 4 (pin 9 ← GPIO 4, pin 8 → slot 74 /EF3) and gate 5 (pin 11 ← GPIO
+5, pin 10 → slot 66 /EF1), 10 kΩ pull-downs on pins 9 and 11 (as
+R26 and R27 on the stripboard), unused inputs (1, 3, 5, 13) to GND; U3 74LVC245A at
+3.3 V, DIR (1) and /OE (19) to GND, only channel 7: B7 (pin 12) ← Q
+(slot 18), A7 (pin 8) → GPIO 6, unused B inputs to GND; 100 nF on each
+VCC; module G to Elf GND. Normal `cosmac_vdp.uf2` (not `_txb`). The
+parts then move to the stripboard's sockets. A guide page for it is
+still to make.
+**2026-12-09 (user):** the parts are due Tuesday. The WCMCU used was
+suspect from the start: a cat had dragged it (bagged, legs not yet
+fitted) into another room. The user ordered 12 and will look for
+another; test it unloaded first (B side unwired, VB from the module's VB
+pad, scope on B1 during the slow test). For that interim test it may
+also use cosmac-loader's default lines (clock /EF2 slot 70, data /EF3
+slot 74, no `--clock-ef`/`--data-ef`), leaving the 1861 in; /EF2 is only
+taken by the card's /FLAG. **Decided 2026-12-09 (user):** no
+change to cosmac-loader's `avi-elf-ii` (EF2/EF3; changing it would force
+the 1861 out for everyday loading) and no new profile: the EF-line loader
+on EF3/EF1 is only for the interim breakout and stripboard bring-up,
+since the full card loads by DMA (Q-19). Pass `--clock-ef 3 --data-ef 1`
+(web page: Advanced → Clock /EF 3, Data /EF 1, remembered by the
+browser). Upstream bug, not yet filed: the CLI prints the profile's
+fixed wiring text (Arduino D2 → /EF2 ...) under a bootstrap built for
+overridden EF lines.
+**2026-12-10 (user): this WCMCU is dead (A to B).** A solder blob had
+bridged several B pins; cleaned. Bench test with no Elf (VB from the
+module's VB pad): supplies and OE right on the chip's own legs (2, 19,
+10, 11), the legs beep to the header, A1 pulses on the chip leg during
+the slow test, B1 on the chip leg (pin 20) never moves. Next: a spare
+board, bench-tested the same way before it goes near the Elf; else the
+74LVC06A/74LVC245 minimal test when the parts arrive.
+**Correction 2026-12-10 (user):** the second board came from a separate,
+unopened package of 6 (two packages), so "a bad batch" was Claude's
+assumption, not a finding. **The chips are TXS0108E, not TXB0108**
+(marking YF08E = TXS0108E PW in TI's addendum; TXB0108 PW is YE08; the
+listing says TXS0108E): a pass transistor with smart pull-ups (4 kΩ
+high / 40 kΩ low, off with OE low; data sheet SCES642L §7.3.5), no
+power sequencing needed (§9). The dead boards showed no pull-ups at all
+(unloaded A and B at 0 V on the scope; B read 5 V only with the Elf's
+pull-ups), with VCCA, VCCB, OE right on the legs and OE steady on the
+scope. **Boards 1-3 failed, board 4 passed** a screening test (VA, VB
+from the module's VB pad, GND, OE; pull-ups present; grounding An pulls
+Bn low and back), now in BREAKOUT.md. Reviews of these boards report
+2-3 bad in 6.
+**2026-12-11 (user): the EF-line loader works; Q is noisy.** Board 4 on
+the Elf (VB on Elf +5 V, B1 slot 74, B2 slot 66, B3 slot 18, 1861 out,
+`--clock-ef 3 --data-ef 1`): qterm.hex loaded and runs; its lines scroll
+on HDMI and the console. But `cosmac-load` still reported Q not seen at
+the end of the load, and the text has errors: console `s` gave 1200
+baud found, **2438 framing errors in 31,617 bytes** (~1 in 13), edge ring
+peak 27-34 of 1024 (no overflow). The errors are nearly all a 1 bit read
+as 0 just after a 0 bit or the start bit (A→@ 41→40, M→L, I→H, Q→A
+51→41, E→A, space→NUL), and CR/LF are lost (lines merge): the card sees
+the Q-on to Q-off change late, or extra edges around it. Claude's
+hypothesis was the TXS0108E's one-shots ringing on the long A3/B3 wires,
+but **the user scoped A3 and B3 and they look about the same**, so that
+is not shown. Not yet checked: pad 6 against 1802 pin 4 at a fine time
+base around the falling edge (fall time, glitches); how qterm.c turns
+edge times into bits (`firmware/src/qterm.c`; edges are stamped in a
+GPIO ISR on core 0, `qterm_rp.c`, default priority, while core 0's main
+loop also renders lines, `main.c` up to 4 a pass, and the bus/line
+events run at the highest priority) and whether anything delays that
+ISR by a large fraction of a bit (833 us); the 1802's own bit timing
+(qterm.asm, 93 instructions a bit; is the Elf's crystal 1.79 MHz?).
+Ready to try: Q through a 10k/20k divider to pad 6 instead of the
+TXS0108E. **Also seen:** slowest line 26-28 us of 31.7 with qterm's text
+scrolling, and core 0 had drawn ~4.08 M of 23 M lines, against 16 us
+and ~1,000 lines on a still screen (2026-12-07): no late lines yet, but
+the margin is thin; find what costs that (scrolling? the console's USB
+printf of each character?).
 **2026-12-07: firmware (F4).** SW3 = 0 or 7 takes the card off the bus,
 as proposed above (SPEC §3.2 now says so; user to confirm). The firmware
 starts with INP answers off (console `d` turns them on) so D0-D7 are
