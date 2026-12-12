@@ -2,7 +2,7 @@ Quantity,Manufacturer Part Number,Manufacturer,DigiKey Part Number,Customer Refe
 3,SN74LVC245AN,Texas Instruments,296-8503-5-ND,U2 U3,"74LVC245A octal transceiver, DIP-20 (data and control in, 5 V tolerant, Ioff)",2,,
 2,SN74AHCT245N,Texas Instruments,296-1476-5-ND,U4,"74AHCT245 octal transceiver, DIP-20 (data out at 5 V)",1,,
 2,SN74LVC06AD,Texas Instruments,296-1696-5-ND,U5,"74LVC06A hex inverter, open drain, SOIC-14 (no DIP exists): solder to the adapter",1,,
-2,PA0003C,Chip Quik,315-PA0003C-ND,U5 adapter,SOIC-14 to DIP-14 adapter for U5 (pins from the 1x40 header),1,,
+2,PA0003C,Chip Quik,315-PA0003C-ND,U5 adapter,"SOIC-14 to DIP-14 adapter for U5 (pins from the 1x40 header). The layout is for a 0.6 in wide adapter, rows 6 holes apart (the user's); for this 0.3 in one set ADAPTER_GAP = 3 in busguide.py",1,,
 1,SN74HC27N,Texas Instruments,296-12896-5-ND,U6,"74HC27 triple 3-input NOR, DIP-14 (74HCT27 also works)",1,74HC27 or 74HCT27 DIP-14,yes
 3,1N5817G,onsemi,1N5817GOS-ND,D2,"1N5817 Schottky 1 A 20 V, DO-41 (bus 5 V to the module)",1,1N5817 Schottky DO-41,yes
 5,1N4148-TAP,Vishay,1N4148-TAPCT-ND,D3,"1N4148 signal diode, DO-35 (X23)",1,1N4148 DO-35,yes
@@ -13,7 +13,8 @@ Quantity,Manufacturer Part Number,Manufacturer,DigiKey Part Number,Customer Refe
 10,FG18X7R1H104KNT06,TDK,445-173265-1-ND,C1-C6,"100 nF 50 V X7R ceramic, radial, 2.5 mm",6,100nF 50V ceramic radial,yes
 2,ESK106M025AC3AA,KEMET,399-ESK106M025AC3AA-ND,C7,"10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch",1,10uF 25V electrolytic radial,yes
 3,110-43-320-41-001000,Mill-Max,ED90036-ND,sockets U2 U3 U4,DIP-20 socket 0.3 in (machined; a plain one is fine),3,20 pin IC socket,yes
-2,110-43-314-41-001000,Mill-Max,ED90033-ND,sockets U5 U6,DIP-14 socket 0.3 in (U5's adapter plugs in; machined or plain),2,14 pin IC socket,yes
+1,110-43-314-41-001000,Mill-Max,ED90033-ND,socket U6,DIP-14 socket 0.3 in (machined or plain),1,14 pin IC socket,yes
+2,,,,socket U5,"1x7 female header 2.54 mm, for square pins (Dupont-style): U5's adapter plugs in. A machined round-pin socket won't take the adapter's square header pins",2,1x7 female header 2.54mm,yes
 1,206-3ST,CTS,CT2063ST-ND,SW3,"3-position DIP switch, through-hole (on the perfboard, by header P)",1,3 position DIP switch,yes
 3,PRPC040SAAN-RC,Sullins,S1011EC-40-ND,J5 JP1-JP9 PWR,"1x40 break-away male header 2.54 mm: about 106 pins (stripboard headers S, T, PWR, J5, the jumpers; header P on the perfboard; U5's adapter pins)",3,1x40 male header 2.54mm,yes
 10,QPC02SXGN-RC,Sullins,S9337-ND,shunts JP1-JP9,Jumper shunt 2.54 mm,9,jumper cap 2.54mm,yes

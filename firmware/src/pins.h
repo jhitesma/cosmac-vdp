@@ -6,8 +6,8 @@
 // - A PIO block sees 32 consecutive GPIO (base 0 or 16). Every bus line,
 //   including /DMA_IN and /CLEAR, is in 20-46, so one PIO block with base
 //   16 sees them all: inputs by `in pins, 32` (or `mov isr, pins`) and
-//   DOUT0-7 as 8 consecutive out pins. GPIO 45, 46 and 39 are kept for
-//   memory on the card (TPA, /MWR, address/data select; Q-21, shelved).
+//   DOUT0-7 as 8 consecutive out pins. GPIO 45 and 46 are kept for
+//   memory on the card (TPA, /MWR; Q-21, shelved); GPIO 39 is the LED.
 // - GPIO 2-11 carry the slow lines, which the CPU drives: the port switch,
 //   /INT, /FLAG, the loader's EF lines and Q, and host-power sense.
 // - GPIO 47 is the module's PSRAM chip select; GPIO 39 drives the module's

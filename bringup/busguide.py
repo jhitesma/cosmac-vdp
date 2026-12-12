@@ -40,16 +40,17 @@ CHIP = {'U2': '74LVC245A', 'U3': '74LVC245A', 'U4': '74AHCT245', 'U5': '74LVC06A
         'SW3': 'DIP switch'}
 
 # ---------------------------------------------------------------- footprints
-def dip(n, x, y, orient):
+def dip(n, x, y, orient, gap=3):
     """Pin -> hole. 'up': notch left, pin 1 bottom-left (pins 1..n/2 along the
     lower row, the rest back along the upper row). 'right': notch right,
-    pin 1 top-right. Rows 3 holes apart."""
+    pin 1 top-right. Rows `gap` holes apart: 3 for a DIP (0.3 in), 6 for a
+    0.6 in wide adapter."""
     h, p = n // 2, {}
     for i in range(1, n + 1):
         if orient == 'up':
-            p[str(i)] = (x + i - 1, y + 3) if i <= h else (x + n - i, y)
+            p[str(i)] = (x + i - 1, y + gap) if i <= h else (x + n - i, y)
         else:
-            p[str(i)] = (x + h - i, y) if i <= h else (x + i - h - 1, y + 3)
+            p[str(i)] = (x + h - i, y) if i <= h else (x + i - h - 1, y + gap)
     return p
 
 
@@ -87,9 +88,15 @@ FINGER_ROW, SLOT_ROWS = SB_H - 1, 3          # the bottom 3 hole rows go into th
 FINGERS = {x: 8 + 2 * (x - 2) for x in range(2, 39)}      # strip -> bus pin
 ELF_NET = {p: n for p, (n, _) in B.ELF.items()}            # bus pin -> card net (buscard.ELF)
 
-SB = {   # ref -> pin -> hole
-    'U4': dip(20, 2, 4, 'right'), 'U2': dip(20, 13, 4, 'right'), 'U3': dip(20, 24, 4, 'right'),
-    'U5': dip(14, 34, 4, 'right'), 'U6': dip(14, 2, 16, 'up'),
+# U5 is a SOIC on an adapter. The user's adapters (2026-12-12) are 0.6 in wide:
+# from one pin row to the other is 6 hole steps, so the adapter spans 7 holes
+# with 5 between its rows (a DIP: 3 steps, 4 holes, 2 between). With a 0.3 in
+# adapter set 3.
+ADAPTER_GAP = 6
+CHIPS = {'U4': (20, 2, 4, 'right', 3), 'U2': (20, 13, 4, 'right', 3), 'U3': (20, 24, 4, 'right', 3),
+         'U5': (14, 34, 4, 'right', ADAPTER_GAP), 'U6': (14, 2, 16, 'up', 3)}
+SB = {ref: dip(n, x, y, o, g) for ref, (n, x, y, o, g) in CHIPS.items()}
+SB.update({   # ref -> pin -> hole
     'PWR': {'1': (0, 3), '2': (1, 3)},              # +5 V and GND in on jumper wires
     'J5': {'1': (10, 25)},
     'R19': two((11, 9), (10, 9)),
@@ -109,16 +116,31 @@ SB = {   # ref -> pin -> hole
     'R26': two((35, 10), (32, 10)), 'R27': two((37, 10), (38, 12)), 'R28': two((39, 14), (38, 14)),
     'R29': two((36, 25), (38, 25)), 'R30': two((5, 21), (8, 21)), 'R31': two((29, 13), (32, 13)),
     'R32': two((14, 28), (16, 28)),
-}
+})
 for k in range(8):                     # 220 Ω across a cut on U4's DB strips: DB above, D below
-    SB['R%d' % (11 + k)] = two((9 - k, 9), (9 - k, 12))
+    SB['R%d' % (11 + k)] = two((9 - k, 8), (9 - k, 12))      # flat over 4 holes
+# below U5 everything moves down with its lower row (a 0.6 in adapter: 3 holes)
+for _r in ('R22', 'JP5', 'JP7', 'JP8', 'JP9', 'JP4', 'C2', 'C3', 'R28'):
+    SB[_r] = {k: (x, y + ADAPTER_GAP - 3) for k, (x, y) in SB[_r].items()}
+# re-placed 2026-12-12 after a review: bodies that overlapped, resistors too short to lie flat,
+# a diode against the sockets (tools: the body checks in stripboard())
+SB.update({
+    'D2': {'K': (12, 8), 'A': (12, 12)},
+    'R25': {'1': (36, 1), '2': (34, 1)},
+    'R26': {'1': (35, 13), '2': (31, 13)},
+    'R27': {'1': (37, 15), '2': (38, 15)},
+    'R21': {'1': (28, 17), '2': (33, 17)},
+    'R31': {'1': (29, 16), '2': (24, 16)},
+    'R30': {'1': (5, 21), '2': (1, 21)},
+    'R20': {'1': (10, 27), '2': (9, 27)},
+})
 KIND = {'U': 'dip', 'J': 'hdr', 'R': 'res', 'C': 'cap', 'D': 'dio', 'P': 'hdr'}
 NOT_ON_STRIP = ('U1', 'SW3', 'J6', 'J2', 'D1', 'DM', 'ELF', 'J1', 'J7')   # J1, J7: the fingers do it
 EXTRA = {'PWR': ('Power in: +5 V and GND on jumper wires (slot pins 2/4 are out of reach)',
                  {'1': '+5V_BUS', '2': 'GND'})}
 
 # module-side headers: S above the chips (in line with their module pins), T below U5
-S_ROW, T_ROW = 2, 9
+S_ROW, T_ROW = 2, 6 + ADAPTER_GAP      # T just below U5's lower row
 S_PINS = [(2, 'GND')] + [(10 - k, 'DOUT%d' % k) for k in range(8)][::-1] + [(12, '+5V_MOD'), (13, 'GND')] + \
          [(21 - k, 'DIN%d' % k) for k in range(8)][::-1] + [(24, 'GND')] + \
          [(32 - i, n) for i, n in enumerate(['N0_3V', 'N1_3V', 'N2_3V', 'MRD_3V', 'TPB_3V', 'CLEAR_3V', 'Q_3V'])][::-1] + \
@@ -161,6 +183,45 @@ def title_of(ref):
     return EXTRA[ref][0] if ref in EXTRA else B.PARTS[ref][0]
 
 
+# Bodies. A part covers the holes between its leads (a chip or adapter the
+# holes between its two rows). Nothing else may use those holes (a link may
+# pass over a chip, insulated, but not end under it), and a resistor or diode either lies flat over at
+# least FLAT_MIN holes (1/4 W resistor 6.3 mm, DO-41 5.2 mm, with room to
+# bend the leads) or stands on end over 1. Lead spans are along a strip or a
+# row, never diagonal.
+FLAT_MIN = {'R': 4, 'D': 4}
+
+
+def body(ref):
+    """(holes under the body other than its own pins, fit) for a placed part;
+    fit is 'socket', 'flat', 'standing' or '' (small parts), or an error."""
+    p = SB.get(ref)
+    if p is None or ref in EXTRA:
+        return set(), ''
+    if ref in CHIPS:
+        xs, ys = [a for a, _ in p.values()], [b for _, b in p.values()]
+        cells = {(x, y) for x in range(min(xs), max(xs) + 1) for y in range(min(ys) + 1, max(ys))}
+        # U5's adapter stands on two single-row female headers: open between them,
+        # and its board is 5 mm up, so links may run and end underneath (fit them first)
+        return cells, 'adapter' if CHIPS[ref][4] > 3 else 'socket'
+    if len(p) != 2:
+        return set(), ''
+    a, b = list(p.values())
+    if a[0] != b[0] and a[1] != b[1]:
+        return set(), 'diagonal'
+    span = abs(a[0] - b[0]) + abs(a[1] - b[1])
+    k = ref.rstrip('0123456789')
+    between = {(x, y) for x in range(min(a[0], b[0]), max(a[0], b[0]) + 1)
+               for y in range(min(a[1], b[1]), max(a[1], b[1]) + 1)} - {a, b}
+    if k in FLAT_MIN:
+        if k == 'R' and span <= 2:                # on end: the top lead bent down 2.5 or 5 mm away
+            return set(), 'standing'
+        if span < FLAT_MIN[k]:
+            return between, 'too short to lie flat (%d holes): stand it on end over 1 or 2, or lie it over %d' % (span, FLAT_MIN[k])
+        return between, 'flat'
+    return between, ''
+
+
 def stripboard():
     errors = []
     pins = {}                                     # hole -> (ref, pin, net)
@@ -176,6 +237,27 @@ def stripboard():
         if xy in pins:
             errors.append('header %s and %s.%s share hole %s' % (name, pins[xy][0], pins[xy][1], xy))
         pins[xy] = (name, '', net)
+    under, chip_cells = {}, set()                 # hole -> the part whose body covers it
+    for ref in SB:
+        cells, fit = body(ref)
+        if fit not in ('socket', 'adapter', 'flat', 'standing', ''):
+            errors.append('%s: %s' % (ref, fit))
+        for xy in cells:
+            if xy in pins:
+                errors.append('%s.%s at %s is under %s\'s body' % (pins[xy][0], pins[xy][1], xy, ref))
+            if xy in under:
+                errors.append('%s and %s overlap at %s' % (under[xy], ref, xy))
+            if fit != 'adapter':
+                under[xy] = ref
+        if fit == 'socket':
+            chip_cells |= cells | set(SB[ref].values())
+    for ref in SB:                                # a flat body is about a hole wide: not beside a socket
+        cells, fit = body(ref)
+        if fit == 'flat':
+            a, b = list(SB[ref].values())
+            side = [(1, 0), (-1, 0)] if a[0] == b[0] else [(0, 1), (0, -1)]
+            if any((x + dx, y + dy) in chip_cells for x, y in cells | {a, b} for dx, dy in side):
+                errors.append('%s lies against a socket: no room for its body' % ref)
     for xy, v in pins.items():
         if xy[1] > FINGER_ROW - SLOT_ROWS:
             errors.append('%s.%s at %s is in the slot' % (v[0], v[1], xy))
@@ -224,7 +306,7 @@ def stripboard():
         seg_net.append(ns.pop() if len(ns) == 1 else None)
         seg_free.append([(x, y) for y in range(y0, y1 + 1)
                          if (x, y) not in pins and (x, y) not in MISSING and (x, y) not in cut_holes
-                         and (x, y) not in slot])
+                         and (x, y) not in slot and (x, y) not in under])
     # links: per net, join its segments shortest first
     by_net = collections.defaultdict(list)
     for i, n in enumerate(seg_net):
@@ -256,7 +338,9 @@ def stripboard():
                             if best is None or d < best[0]:
                                 best = (d, ha, hb, b)
             if best is None:
-                errors.append('net %s: no free hole to link a piece of strip' % net)
+                stuck = [segs[i] for i in todo + done if not [h for h in seg_free[i] if h not in used]]
+                errors.append('net %s: no free hole to link a piece of strip (pieces with none: %s)'
+                              % (net, ', '.join('strip %d holes %d-%d' % (s[0] + 1, s[1] + 1, s[2] + 1) for s in stuck)))
                 break
             _, ha, hb, b = best
             used |= {ha, hb}
@@ -433,6 +517,10 @@ def build():
                 'pins': [{'n': n, 'at': list(xy), 'net': nets.get(n, ''), 'l': lab.get(n, n)} for n, xy in p.items()]}
         if ref.startswith('JP'):
             part['kind'] = 'jp'
+        cells, fit = body(ref)
+        part['fit'] = fit
+        if ref in CHIPS:
+            part['orient'], part['rows'] = CHIPS[ref][3], CHIPS[ref][4]
         parts.append(part)
     stats = {'perf': len(pwires), 'inner': sum(1 for w in pwires if w['group'] == 'Inner ring'),
              'cuts': len(cuts), 'knife': sum(1 for c in cuts if c['gap']), 'links': len(links),
@@ -446,7 +534,10 @@ def build():
             'fingers': [{'x': x, 'pin': bp, 'sig': EVEN[bp], 'used': bp in ELF_NET} for x, bp in FINGERS.items()],
             'slot': [FINGER_ROW - SLOT_ROWS + 1, FINGER_ROW],
             'core': core, 'sw3': sw3, 'size': [SB_W, SB_H], 'missing': sorted(MISSING), 'stats': stats,
-            'lanes': LANE, 'coreNames': G.CORE_NAMES}, errors
+            'lanes': LANE, 'coreNames': G.CORE_NAMES,
+            'checks': {'gnd': next(x for x, bp in FINGERS.items() if bp == 80) + 1,
+                       'dma': next(x for x, bp in FINGERS.items() if bp == 12) + 1,
+                       'endwise': next(x for x, bp in FINGERS.items() if bp == 8) + 1}}, errors
 
 
 def main():

@@ -216,7 +216,8 @@ STRIP = [
     ('U5', 1, 1, 'Texas Instruments', 'SN74LVC06AD', '296-1696-5-ND',
      '74LVC06A hex inverter, open drain, SOIC-14 (no DIP exists): solder to the adapter', '', ''),
     ('(U5 adapter)', 1, 1, 'Chip Quik', 'PA0003C', '315-PA0003C-ND',
-     'SOIC-14 to DIP-14 adapter for U5 (pins from the 1x40 header)', '', ''),
+     'SOIC-14 to DIP-14 adapter for U5 (pins from the 1x40 header). The layout is for a 0.6 in wide '
+     'adapter, rows 6 holes apart (the user\'s); for this 0.3 in one set ADAPTER_GAP = 3 in busguide.py', '', ''),
     ('U6', 1, 0, 'Texas Instruments', 'SN74HC27N', '296-12896-5-ND',
      '74HC27 triple 3-input NOR, DIP-14 (74HCT27 also works)', '74HC27 or 74HCT27 DIP-14', 'common'),
     ('D2', 1, 2, 'onsemi', '1N5817G', '1N5817GOS-ND',
@@ -237,8 +238,11 @@ STRIP = [
      '10 µF 25 V electrolytic, radial 5 mm, 2 mm pitch', '10uF 25V electrolytic radial', 'common'),
     ('(sockets U2 U3 U4)', 3, 0, 'Mill-Max', '110-43-320-41-001000', 'ED90036-ND',
      'DIP-20 socket 0.3 in (machined; a plain one is fine)', '20 pin IC socket', 'common'),
-    ('(sockets U5 U6)', 2, 0, 'Mill-Max', '110-43-314-41-001000', 'ED90033-ND',
-     'DIP-14 socket 0.3 in (U5\'s adapter plugs in; machined or plain)', '14 pin IC socket', 'common'),
+    ('(socket U6)', 1, 0, 'Mill-Max', '110-43-314-41-001000', 'ED90033-ND',
+     'DIP-14 socket 0.3 in (machined or plain)', '14 pin IC socket', 'common'),
+    ('(socket U5)', 2, 0, '', '', '',
+     '1x7 female header 2.54 mm, for square pins (Dupont-style): U5\'s adapter plugs in. A machined '
+     'round-pin socket won\'t take the adapter\'s square header pins', '1x7 female header 2.54mm', 'common'),
     ('SW3', 1, 0, 'CTS', '206-3ST', 'CT2063ST-ND',
      '3-position DIP switch, through-hole (on the perfboard, by header P)', '3 position DIP switch', 'common'),
     ('J5 JP1-JP9 PWR', 3, 0, 'Sullins', 'PRPC040SAAN-RC', 'S1011EC-40-ND',

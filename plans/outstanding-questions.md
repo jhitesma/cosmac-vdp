@@ -621,7 +621,8 @@ wire. 103 cuts, 52 links. bom-strip.csv follows. The guide's first step
 beeps strip 39 to ground before any cut, to confirm the orientation.
 **2026-12-07 (design review):** that check passes face-reversed too
 (strip 39 then lands on odd pin 7, also GND), and reversed the N0 and N1
-strips would sit on the ±8 V pins. Added a second check: strip 4 beeps to
+strips would sit on the ±8 V pins. Added a second check: strip 5 (written
+"strip 4" until 2026-12-12: that is /LOAD, pin 10) beeps to
 RN1 pin 3 on the main board (/DMA_IN, slot pin 12) only with the copper on
 the even contacts. **Confirmed 2026-12-07 (user):** the corner copper is
 missing (strips 1, 2, 40, 41 reach nothing) and the board sits in the slot

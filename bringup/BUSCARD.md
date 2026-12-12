@@ -130,7 +130,7 @@ the card's /FLAG is on /EF2 and the demos test it with `B2`. So GPIO 4
 while the 1861 is out, through U5's spare open-drain gates and jumpers JP7
 and JP8. Q comes back through U3's spare channel to GPIO 6. The Elf II
 already pulls the EF lines up (RN3, 22 kΩ). For DMA loading (SPEC §3.4,
-Q-19; firmware still to come), GPIO 44 drives **/DMA_IN** through U5's
+Q-19; the firmware does it, not yet tried on hardware), GPIO 44 drives **/DMA_IN** through U5's
 last gate and JP9. On the stripboard the fingers carry all of these. In
 the older DM-header plan, J7, a 1 × 5 header, carries them and GND to the
 harness:
@@ -170,8 +170,10 @@ on the Elf II needs EF1 or EF3.
 The GPIO map is in `firmware/src/pins.h`, with the reasoning behind it.
 Every bus line, /DMA_IN and /CLEAR included, is in GPIO 20–46, so one PIO
 block (base 16) sees them all; the slow lines (/INT, /FLAG, the loader, the
-port switch, power sense) are on GPIO 2–10. GPIO 39, 45, 46 and 11 are kept
-for memory on the card (Q-21, shelved). The card never drives the bus
+port switch, power sense) are on GPIO 2–10. GPIO 45, 46 and 11 are kept
+for memory on the card (Q-21, shelved; GPIO 11 is the interim breakout's
+OE until then, and GPIO 45 a scope probe of the bus service); GPIO 39 is
+the status LED. The card never drives the bus
 except during an `INP` from its own ports. The
 firmware raises DOE only then, and drops it when N returns to 0 (SPEC §3.2).
 
@@ -187,7 +189,9 @@ firmware raises DOE only then, and drops it when N returns to 0 (SPEC §3.2).
 | JP9 | Off until DMA loading is tried | /DMA_IN |
 | SW3 | 2 for first tests; 6 for normal use | See below |
 
-Main board: remove the 1861 (it answers every odd port).
+Main board: remove the 1861. It answers every odd port, the card's port 3
+included, and its EFX output drives /EF1, the loader's data line, every
+frame.
 
 - **Ports 2 and 3 (SW3 = 2):** leave main-board J4 on N2 and JP6 off. This is
   the fewest changes, the only setting the DM harness supports, and the
@@ -204,6 +208,13 @@ card, the bus, both loaders. Its console is the module's first USB serial
 port (115200 on UART0 too): `h` help, `s` status, `m` bus monitor, `d`
 INP answers on/off, `r` reset the card's registers.
 
+0. **Before power** (bus.html lists these too): the interim breakout's
+   wires off module pads 4, 5, 6 and 11, and **`cosmac_vdp.uf2`** flashed,
+   not `cosmac_vdp_txb.uf2` (that build inverts the loader pins, which
+   would hold /EF3 and /EF1 low through the 74LVC06A). D1 fitted on the
+   perfboard. Chips out: no short from +5V_BUS or +3V3 to GND; then with
+   the Elf on, each socket's VCC reads 5 V (U4, U6) or 3.3 V (U2, U3, U5).
+   Each chip's pin 1 as bus.html rings it: U2-U5 notch right, U6 left.
 1. **Stage 1 first.** From USB power alone the monitor shows the card's
    power-on screen (SPEC §5): an 80 × 30 blue text screen with
    `COSMAC VDP v0.2  256K` at the top. `s` shows 60 frames a second's

@@ -120,13 +120,22 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
     <ul>
       <li>41 strips running top to bottom, 34 holes each, numbered from the top-left seen from the parts side.</li>
       <li>Cuts first, on the copper side ("Copper side" shows it mirrored, as you'll see it): a 3 mm drill bit turned by hand in the hole, or where it says "knife", two scores across the track between two holes with the copper lifted out. Check each with a meter.</li>
-      <li>Then the links (insulated wire on the parts side), then the parts, lowest first: sockets, headers and jumpers last.</li>
+      <li>Then the links: insulated wire on the parts side, thin (30 AWG wire-wrap wire is easiest) since some cross each other or pass over a chip. Fit every link before the sockets: none ends under a socket, but some run under U5's adapter.</li>
+      <li>Then the parts, lowest first: resistors (flat or standing, as each step says) and diodes, then sockets, headers and jumpers. Each chip's step rings its pin 1: U2–U5 have the notch to the right, U6 to the left.</li>
       <li>Most module signals need no wire here: each chip's module-side pins run straight along their strips to header S or T.</li>
     </ul>
   </div>
   <div>
     <h2>Jumpers, and then</h2>
-    <p style="margin:0 0 12px">Each jumper wire goes from a P pin to the S or T pin of the same signal. Then set the jumpers (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/BUSCARD.md"><code>BUSCARD.md</code></a>; JP9 off until DMA loading is tried) and follow its bring-up steps.</p>
+    <p style="margin:0 0 12px">Each jumper wire goes from a P pin to the S or T pin of the same signal. Then set the jumpers (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/BUSCARD.md"><code>BUSCARD.md</code></a>; JP9 off until DMA loading is tried).</p>
+    <h2>Before power</h2>
+    <ul>
+      <li>Take off the interim breakout's wires (module pads 4, 5, 6, 11) and flash <b><code>cosmac_vdp.uf2</code></b>, not <code>cosmac_vdp_txb.uf2</code>: the breakout build inverts the loader pins, which would hold /EF3 and /EF1 low here.</li>
+      <li>D1 must be on the perfboard (USB 5 V to the module), so the Elf's 5 V can't reach the USB port.</li>
+      <li>Chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners.</li>
+      <li>The Elf's CDP1861 out (it answers the card's port 3 and drives /EF1).</li>
+      <li>Power the Elf with the chips still out: at each socket, VCC (pin 20, or 14 for U5 and U6) against GND (pin 10, or 7) reads 5 V for U4 and U6, 3.3 V for U2, U3, U5. Then power off, fit the chips, and follow BUSCARD.md's bring-up steps.</li>
+    </ul>
     <button id="reset">Clear all ticks</button>
     <span id="confirm"><span>Clear every tick?</span><button id="yes" class="go">Clear</button><button id="no">Keep</button></span>
   </div>
@@ -249,7 +258,10 @@ function drawStrip(it) {
     const sel = it.group === 'Parts' && it.ref === p.ref;
     if (p.kind === 'dip') {
       s += F.rect(a[0] - .45, a[1] + .45, b[0] + .45, b[1] - .45, `rx="4" fill="#26292d" opacity="${pop}" ${sel ? 'stroke="var(--o)" stroke-width="4"' : ''}`);
-      s += `<circle cx="${F.X(a[0] - .45)}" cy="${F.Y((a[1] + b[1]) / 2)}" r="6" fill="var(--board)" opacity="${pop}"/>`;
+      const nx = p.orient === 'right' ? b[0] + .45 : a[0] - .45;      // the notch: at the pin-1 end
+      s += `<circle cx="${F.X(nx)}" cy="${F.Y((a[1] + b[1]) / 2)}" r="6" fill="var(--board)" opacity="${pop}"/>`;
+      const p1 = p.pins.find(q => q.n === '1').at;
+      s += `<circle cx="${F.X(p1[0])}" cy="${F.Y(p1[1])}" r="9" fill="none" stroke="var(--o)" stroke-width="2.5" opacity="${pop}"/>`;
       s += F.text((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + .1, p.ref, `font-size="15" font-weight="700" fill="#e9eef2" text-anchor="middle" opacity="${pop}"`);
       s += F.text((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + .6, p.chip, `font-size="10" fill="#aab3bb" text-anchor="middle" opacity="${pop}"`);
     } else if (p.kind === 'hdr' || p.kind === 'jp') {
@@ -322,12 +334,20 @@ function card() {
       const p = PARTS[it.ref];
       rows.push(['Part', esc(p.title)]);
       rows.push(['Holes', p.pins.map(q => `${esc(q.n)}${q.l && q.l !== q.n ? ' ' + esc(q.l) : ''} → ${q.at[0] + 1}/${q.at[1] + 1}`).join(', ') + ' (strip/hole)']);
-      if (p.kind === 'dip') note = 'Pin 1 is bottom-left, notch to the left, as drawn. Use a socket.';
+      if (p.kind === 'dip') {
+        const p1 = p.pins.find(q => q.n === '1').at, where = p.orient === 'right' ? 'top-right, notch to the RIGHT' : 'bottom-left, notch to the LEFT';
+        rows.push(['Pin 1', `<b>${where}</b>: strip ${p1[0] + 1}, hole ${p1[1] + 1} (ringed on the drawing). Check it against the holes above before soldering: a chip the wrong way round has its supply pins reversed`]);
+        note = p.fit === 'adapter'
+          ? `On its SOIC-to-DIP adapter, 0.6 in wide: its pin rows span ${p.rows + 1} holes, ${p.rows - 1} between them: solder the chip to the adapter first, pin 1 to the adapter's pin 1. Socket it with two 1 × 7 female headers (round machined sockets won't take the adapter's square pins). Links under it go in before the headers.`
+          : 'Use a socket (open-frame or machined). Nothing is fitted between its rows.';
+      } else if (p.fit === 'standing') note = 'Stand it on end: the body upright over one hole, the other lead bent down beside it.';
+      else if (p.fit === 'flat') note = 'Lying flat over the holes shown: bend the leads close to the body.';
+      if (p.kind === 'dio') rows.push(['Band', `the cathode band (K) goes to ${(() => { const k = p.pins.find(q => q.n === 'K').at; return `strip ${k[0] + 1}, hole ${k[1] + 1}`; })()}`]);
     }
   } else if (it.edge === 'fit') {
     rows.push(['Where', 'the bottom edge (hole row 34) goes into an empty Elf II slot, copper facing the slot\'s even contacts: to the right, seen from the front of the Elf']);
-    rows.push(['Check 1', 'before any cut, with the Elf off: push the bare board in, then beep strip 39 (the 3rd from the right on the parts side) to a ground point: it must beep (pin 80, GND). If strip 3 beeps to ground instead, the board is end for end: stop and say so']);
-    rows.push(['Check 2', 'which face touches: beep strip 4 to pin 3 of RN1 on the Elf\'s main board (the 22 kΩ resistor pack; pin 3 is /DMA_IN, slot pin 12). It must beep. Check 1 passes either way round, because the odd row has a GND (pin 7) where strip 39 lands when the board is face-reversed; this one only passes with the copper on the even contacts']);
+    rows.push(['Check 1', `before any cut, with the Elf off: push the bare board in, then beep strip ${D.checks.gnd} (the 3rd from the right on the parts side) to a ground point: it must beep (pin 80, GND). If strip ${D.checks.endwise} beeps to ground instead, the board is end for end: stop and say so`]);
+    rows.push(['Check 2', `which face touches: beep strip ${D.checks.dma} to pin 3 of RN1 on the Elf\'s main board (the 22 kΩ resistor pack; pin 3 is /DMA_IN, slot pin 12). It must beep. Check 1 passes either way round, because the odd row has a GND (pin 7) where strip ${D.checks.gnd} lands when the board is face-reversed; this one only passes with the copper on the even contacts`]);
     rows.push(['Jumpers', 'leave the main board\'s J+8V and J-8V open: J+8V puts the adapter\'s raw input on the bus']);
     note = 'There is no key. Mark the board and the slot so it always goes in the same way: one contact out puts the card\'s lines on the wrong signals.';
   } else if (it.edge === 'edge') {
