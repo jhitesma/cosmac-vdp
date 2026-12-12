@@ -930,6 +930,14 @@ regisscene), above make test's estimates for LIFE-5 (~1), probably
 console printing stalling core 0 (Q-15). Recordings: YouTube playlist
 https://www.youtube.com/playlist?list=PLX9XPnw_PhqE (the user's). Next
 here: the PR to jhitesma/cosmac-color-life.
+**2026-12-12: the PR's branch is pushed** (jhitesma/cosmac-color-life,
+`life5-cosmac-vdp-q`, unit `variants/cosmac-vdp-q`, LIFE-5). Decided (user):
+LIFE-5's source moves there (`rom/life.asm`, generator `rom/life5.py`);
+this repo keeps `web/examples/life5.asm` as a copy for its tests and
+emulator menu. **After the merge:** delete `tools/life5.py` and its
+staleness test (`model/test/demos.test.js`), mark the copy's header with
+where it comes from, update CLAUDE.md. That branch also vendors this
+repo's model at af54a60 (qterm.js, regis.js, machine.js too).
 **Fixed 2026-12-12 (user found, on the Elf):** (1) re-running regisdemo
 left the previous run's text (and older qterm text) over the picture: its
 S(E) erases only the picture and it never sent ESC c, unlike regisscene
