@@ -341,6 +341,20 @@ a header row: sockets and the adapter's headers are now walls a link goes
 round (its length estimated round the nearer end), capacitors stay out
 of the header rows. Loops now 54-71 mm (the reviewer's own routing gave
 about 68-71). 117 cuts (8 knife), 62 links.
+**2026-12-12: a fourth check; links routed for real.** It found link
+lengths still understated and routes that didn't exist (one corner per
+obstacle, legs never checked). busguide.py now routes every link on the
+hole grid (A*, 8 ways): never over another part's pin or a header pin,
+never across a socket (pin rows included) or U5's headers, not diagonally
+between two blocked holes, not into the slot; no link ends in a header
+row. The guide draws those routes. That exposed a closed pocket at the
+top right (S housings, JP1/JP2, R24/R25, the corner): R23 and R24 now lie
+flat under U5's adapter (about 8 mm clear, by U5's input and GND pins),
+C4 sits by U4's VCC pin (12/2-11/2), and a 5 V-to-every-S/T-pin meter
+check was added. Decoupling loops 64-94 mm: C3's (U5) is long because
+U5's GND pin is reachable only through the adapter's open side; the
+limit is twice the chip's diagonal + 35 mm (+25 for the adapter), rules
+of thumb. 115 cuts (6 knife), 60 links, about 2 m of wire.
 **Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
 (`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
 taking it for a short pulse; but fall-rise-fall (a bounce on the falling

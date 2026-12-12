@@ -20,4 +20,4 @@ Quantity,Manufacturer Part Number,Manufacturer,DigiKey Part Number,Customer Refe
 10,QPC02SXGN-RC,Sullins,S9337-ND,shunts JP1-JP9,Jumper shunt 2.54 mm,9,jumper cap 2.54mm,yes
 2,266,Adafruit,1528-1379-ND,jumper wires,"40 female-female jumper wires, 150 mm: 36 between the boards and 2 for +5 V and GND (the stripboard plugs into an Elf II slot itself, so no harness)",1,female-female dupont jumper wires,yes
 1,,,,stripboard,"Stripboard 2.54 mm, 41 strips x 34 holes, 1.6 mm: it is also the slot card (bus.html)",1,stripboard,yes
-1,,,,link wire,"Insulated hook-up wire for the 62 links, about 2 m (30 AWG wire-wrap wire is easiest)",1,30AWG wire wrap wire,yes
+1,,,,link wire,"Insulated hook-up wire for the 60 links, about 2.2 m (30 AWG wire-wrap wire is easiest)",1,30AWG wire wrap wire,yes

@@ -139,7 +139,7 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
     <ul>
       <li>Take off the interim breakout's wires (module pads 4, 5, 6, 11) and flash <b><code>cosmac_vdp.uf2</code></b>, not <code>cosmac_vdp_txb.uf2</code>: the breakout build inverts the loader pins, which would hold /EF3 and /EF1 low here.</li>
       <li>D1 must be on the perfboard (USB 5 V to the module), so the Elf's 5 V can't reach the USB port.</li>
-      <li>Chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners.</li>
+      <li>Chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners. Then strip 1 (+5 V) against every S and T pin: none may beep. Those go to the module's GPIO, which 5 V would destroy, and a bridged knife cut is how it would happen.</li>
       <li>The Elf's CDP1861 out (it answers the card's port 3 and drives /EF1).</li>
       <li>Power the Elf, and plug in the module's USB with the jumper wires on S10 (+5V_MOD), T4 (+3V3) and a ground (S1, S11, S20 or S29) fitted, chips still out: at each socket, VCC (pin 20, or 14 for U5 and U6) against GND (pin 10, or 7) reads 5 V for U4 and U6, 3.3 V for U2, U3, U5. Then power off, fit the chips, and follow BUSCARD.md's bring-up steps.</li>
     </ul>
@@ -198,7 +198,8 @@ function frame(x0, y0, x1, y1, flip) {
   const rect = (ax, ay, bx, by, a) => { const l = Math.min(X(ax), X(bx)), r = Math.max(X(ax), X(bx)); return `<rect x="${l}" y="${Y(ay)}" width="${r - l}" height="${Y(by) - Y(ay)}" ${a}/>`; };
   const text = (x, y, t, a) => `<text x="${X(x)}" y="${Y(y)}" ${a}>${esc(t)}</text>`;
   const line = (a, b, attrs) => `<line x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}" ${attrs}/>`;
-  return {X, Y, ix, iy, rect, text, line, w: (x1 - x0) * U, h: (y1 - y0) * U};
+  const poly = (pts, attrs) => `<polyline points="${pts.map(p => X(p[0]) + ',' + Y(p[1])).join(' ')}" fill="none" stroke-linejoin="round" ${attrs}/>`;
+  return {X, Y, ix, iy, rect, text, line, poly, w: (x1 - x0) * U, h: (y1 - y0) * U};
 }
 const ring = (F, xy, col) => `<circle class="pulse" cx="${F.X(xy[0])}" cy="${F.Y(xy[1])}" r="${U * .62}" fill="none" stroke="${col}" stroke-width="4.5" pointer-events="none"/>`;
 
@@ -324,10 +325,11 @@ function drawStrip(it) {
   for (const l of IT) {
     if (l.board !== 'strip' || !Array.isArray(l.a) || l === it) continue;
     const d = ticks[l.id];
-    s += F.line(l.a, l.b, `stroke="${lc(l)}" stroke-width="${d ? 3.4 : 2.4}" stroke-opacity="${copper ? .3 : d ? .95 : .6}" stroke-linecap="round" data-k="${IT.indexOf(l)}" style="cursor:pointer"`);
+    s += F.poly(l.route || [l.a, l.b], `stroke="${lc(l)}" stroke-width="${d ? 3.4 : 2.4}" stroke-opacity="${copper ? .3 : d ? .95 : .6}" stroke-linecap="round" data-k="${IT.indexOf(l)}" style="cursor:pointer"`);
   }
   if (it.board === 'strip' && Array.isArray(it.a)) {
-    s += F.line(it.a, it.b, `stroke="var(--soft)" stroke-width="11" stroke-linecap="round"`) + F.line(it.a, it.b, `stroke="${lc(it)}" stroke-width="5.5" stroke-linecap="round"`);
+    const R = it.route || [it.a, it.b];
+    s += F.poly(R, `stroke="var(--soft)" stroke-width="11" stroke-linecap="round"`) + F.poly(R, `stroke="${lc(it)}" stroke-width="5.5" stroke-linecap="round"`);
     s += ring(F, it.a, lc(it)) + ring(F, it.b, lc(it));
   }
   if (it.group === 'Cuts') s += ring(F, [it.cut.x, it.cut.y], 'var(--cut)');
@@ -392,6 +394,7 @@ function card() {
           : 'Use a socket (open-frame or machined). Nothing is fitted between its rows.';
       } else if (p.fit === 'standing') note = `Stand it on end, its body upright over strip ${p.bodyAt[0] + 1}, hole ${p.bodyAt[1] + 1} (the end with room), the other lead bent down beside it.`;
       else if (p.fit === 'flat') note = 'Lying flat over the holes shown: bend the leads close to the body.';
+      if (p.tip) rows.push(['Tip', esc(p.tip)]);
       if (p.kind === 'cap' && p.ref !== 'C7') rows.push(['Polarity', 'none: a ceramic capacitor goes in either way round']);
       if (p.decouple) rows.push(['Decoupling', `${esc(p.decouple.chip)}'s: each lead reaches its supply pin by its own strip or by a link of its own (the links whose steps say "${esc(p.ref)} to ${esc(p.decouple.chip)} pin"). Loop about ${p.decouple.loop} mm through copper and wire. Keep the leads short`]);
       if (p.ref === 'PWR') rows.push(['Polarity', `pin 1 (strip ${p.pins.find(q => q.n === '1').at[0] + 1}) is <b>+5 V</b>, pin 2 (strip ${p.pins.find(q => q.n === '2').at[0] + 1}) is <b>GND</b>, as labelled on the drawing. Swapped, the Elf's 5 V would go backwards into every chip`]);
@@ -414,8 +417,7 @@ function card() {
   } else {
     rows.push(['From', sh(it.a)], ['To', sh(it.b)], ['Signal', esc(it.net)], ['Length', `about ${it.mm} mm; insulated wire on the parts side`]);
     if (it.decouple) rows.push(['Why', `<b>${esc(it.decouple)}</b>: the capacitor's own link, its return path to the chip. Run it as short and direct as you can`]);
-    if ((it.over && it.over.length) || (it.socks && it.socks.length))
-      rows.push(['Route', `<b>not straight</b>: the drawn line would cross ${[...(it.over || []), ...(it.socks || []).map(s => s + "'s socket")].map(esc).join(', ')}. Run it round them (round a socket's end, not under it), and cut it long`]);
+    if (it.bent) rows.push(['Route', `<b>follow the drawn route</b>: it bends at ${it.route.slice(1, -1).map(p => `${p[0] + 1}/${p[1] + 1}`).join(', ')} (strip/hole) to keep off pins, sockets and U5's headers. Nothing is underneath a socket; under U5's adapter is fine, entered from its open side`]);
     note = 'A link joins two pieces of strip that carry the same signal. Any free hole on each piece would do; these are the closest.';
   }
   document.getElementById('card').innerHTML = `
