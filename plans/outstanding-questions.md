@@ -312,6 +312,24 @@ scrolling, and core 0 had drawn ~4.08 M of 23 M lines, against 16 us
 and ~1,000 lines on a still screen (2026-12-07): no late lines yet, but
 the margin is thin; find what costs that (scrolling? the console's USB
 printf of each character?).
+**2026-12-12: two pre-build reviews of the stripboard guide** (Fable
+agents, read-only, each with its own connectivity check rebuilt from
+bus.html's data). The first found the guide drew every chip notch-left
+with "pin 1 bottom-left" though U2-U5 are placed notch right: fitted as
+drawn, four chips backwards with VCC and GND swapped (U4 on 5 V). Also
+orientation check 2 named strip 4 (/LOAD) for /DMA_IN (strip 5), bodies
+that overlapped, resistors on 3-hole spans, U5's adapter in a machined
+socket, no pre-power steps. All fixed (f02d826): bodies modelled in
+busguide.py, U5 on the user's 0.6 in adapter (pins 7 holes apart, on two
+1x7 female headers), parts re-placed by search. The second found no
+shorts, opens, reversed chips or wrong supplies; its fit and text points
+are fixed too: links that ran over other pins (now avoided, three long
+ones marked "route round, not straight" with realistic lengths), the
+standing resistors' body side, header S's real pieces, the outer strips
+cut at the slot mouth, the 3.3 V check needing USB and the S10/T4 wires.
+Left as is: JP1/JP2's shunts sit tight between S's Dupont housings
+(tweezers). The guide also gained zoom, a hole readout under the pointer,
+and a cuts-only view (user, for checking at the bench).
 **Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
 (`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
 taking it for a short pulse; but fall-rise-fall (a bounce on the falling

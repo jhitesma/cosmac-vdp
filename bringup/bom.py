@@ -257,7 +257,7 @@ STRIP = [
     ('(stripboard)', 1, 0, '', '', '',
      'Stripboard 2.54 mm, 41 strips x 34 holes, 1.6 mm: it is also the slot card (bus.html)', 'stripboard', 'common'),
     ('(link wire)', 1, 0, '', '', '',
-     'Insulated hook-up wire for the 56 links, about 1.5 m (30 AWG wire-wrap wire is easiest)',
+     'Insulated hook-up wire for the 59 links, about 2 m (30 AWG wire-wrap wire is easiest)',
      '30AWG wire wrap wire', 'common'),
 ]
 STRIP_NOT_ORDERED = {}

@@ -58,8 +58,11 @@ Not on the list:
 - **U5, the 74LVC06A,** only exists in surface-mount packages; TI lists no
   DIP. It comes as SOIC-14 with a Chip Quik PA0003C adapter. Solder the chip
   onto the adapter, then fit two 1 × 7 pin rows cut from the 1 × 40 header.
-  The adapter then plugs into an ordinary DIP-14 socket. Two of each are
-  ordered, in case one goes wrong.
+  The stripboard layout is for the user's own **0.6 in wide** adapter (pin
+  rows 7 holes apart, 5 between: `ADAPTER_GAP` in `busguide.py`, 3 for a
+  0.3 in one). It plugs into two 1 × 7 female headers, not a machined DIP
+  socket, whose round contacts won't take square header pins. Two of each
+  are ordered, in case one goes wrong.
 - **U4, the 74AHCT245,** has no partial power-down protection (TI SCLS233S
   §6.1: its pins clamp to VCC). With the Elf off and the module on USB, a
   DOUT pin driven high would back-power the Elf's 5 V rail through U4. The

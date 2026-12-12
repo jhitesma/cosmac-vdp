@@ -141,7 +141,7 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
       <li>D1 must be on the perfboard (USB 5 V to the module), so the Elf's 5 V can't reach the USB port.</li>
       <li>Chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners.</li>
       <li>The Elf's CDP1861 out (it answers the card's port 3 and drives /EF1).</li>
-      <li>Power the Elf with the chips still out: at each socket, VCC (pin 20, or 14 for U5 and U6) against GND (pin 10, or 7) reads 5 V for U4 and U6, 3.3 V for U2, U3, U5. Then power off, fit the chips, and follow BUSCARD.md's bring-up steps.</li>
+      <li>Power the Elf, and plug in the module's USB with the jumper wires on S10 (+5V_MOD) and T4 (+3V3) fitted, chips still out: at each socket, VCC (pin 20, or 14 for U5 and U6) against GND (pin 10, or 7) reads 5 V for U4 and U6, 3.3 V for U2, U3, U5. Then power off, fit the chips, and follow BUSCARD.md's bring-up steps.</li>
     </ul>
     <button id="reset">Clear all ticks</button>
     <span id="confirm"><span>Clear every tick?</span><button id="yes" class="go">Clear</button><button id="no">Keep</button></span>
@@ -323,7 +323,7 @@ function drawStrip(it) {
   if (it.group === 'Cuts') s += ring(F, [it.cut.x, it.cut.y], 'var(--cut)');
   if (it.group === 'Jumpers' || it.pwr) s += ring(F, it.bh, lc(it));
   if (it.edge) for (const f of D.fingers) if (f.used) s += `<circle cx="${F.X(f.x)}" cy="${F.Y(H - .2)}" r="7" fill="none" stroke="var(--o)" stroke-width="3"/>`;
-  if (it.group === 'Parts') { const q = it.pins ? it.pins[0][1] : PARTS[it.ref].pins[0].at; s += ring(F, q, 'var(--o)'); }
+  if (it.group === 'Parts') { const pp = it.pins ? null : PARTS[it.ref].pins, q = it.pins ? it.pins[0][1] : (pp.find(r => r.n === 'K') || pp.find(r => r.n === '1') || pp[0]).at; s += ring(F, q, 'var(--o)'); }
   s += `<text x="12" y="${.7 * U}" font-size="16" font-weight="700" fill="var(--mute)">Stripboard, ${copper ? 'copper side (mirrored): cut here' : 'parts side'}</text>`;
   return [F, s];
 }
@@ -364,7 +364,12 @@ function card() {
     rows.push(['Why', `holes ${k.between[0] + 1} and ${k.between[1] + 1} of this strip carry different signals`]);
     note = 'From the copper side the board is mirrored: strip 1 is on your right. Check the cut with a meter.';
   } else if (it.group === 'Parts') {
-    if (it.pins) rows.push(['Header', `1 × ${it.pins.length}, hole row ${it.pins[0][1][1] + 1}`], ['Pins', it.pins.map(p => `${p[0]} ${esc(p[2])} (strip ${p[1][0] + 1})`).join(', ')]);
+    if (it.pins) {
+      const xs = it.pins.map(p => p[1][0]).sort((a, b) => a - b), runs = [];
+      for (const x of xs) { const r = runs[runs.length - 1]; if (r && x === r[1] + 1) r[1] = x; else runs.push([x, x]); }
+      rows.push(['Header', `hole row ${it.pins[0][1][1] + 1}, in ${runs.length} piece${runs.length > 1 ? 's' : ''}: ` + runs.map(r => r[0] === r[1] ? `a single pin at strip ${r[0] + 1}` : `1 × ${r[1] - r[0] + 1} on strips ${r[0] + 1}–${r[1] + 1}`).join(', ')],
+                ['Pins', it.pins.map(p => `${p[0]} ${esc(p[2])} (strip ${p[1][0] + 1})`).join(', ')]);
+    }
     else {
       const p = PARTS[it.ref];
       rows.push(['Part', esc(p.title)]);
@@ -373,10 +378,11 @@ function card() {
         const p1 = p.pins.find(q => q.n === '1').at, where = p.orient === 'right' ? 'top-right, notch to the RIGHT' : 'bottom-left, notch to the LEFT';
         rows.push(['Pin 1', `<b>${where}</b>: strip ${p1[0] + 1}, hole ${p1[1] + 1} (ringed on the drawing). Check it against the holes above before soldering: a chip the wrong way round has its supply pins reversed`]);
         note = p.fit === 'adapter'
-          ? `On its SOIC-to-DIP adapter, 0.6 in wide: its pin rows span ${p.rows + 1} holes, ${p.rows - 1} between them: solder the chip to the adapter first, pin 1 to the adapter's pin 1. Socket it with two 1 × 7 female headers (round machined sockets won't take the adapter's square pins). Links under it go in before the headers.`
+          ? `On its SOIC-to-DIP adapter, 0.6 in wide: its pin rows span ${p.rows + 1} holes, ${p.rows - 1} between them: solder the chip to the adapter first, pin 1 to the adapter's pin 1. Socket it with two 1 × 7 female headers (round machined sockets won't take the adapter's square pins). Links under it go in before the headers. Its upper header ends right against U3's socket: fine with the BOM's Mill-Max socket and a 7-pin header; a longer stamped socket may need its end filed.`
           : 'Use a socket (open-frame or machined). Nothing is fitted between its rows.';
-      } else if (p.fit === 'standing') note = 'Stand it on end: the body upright over one hole, the other lead bent down beside it.';
+      } else if (p.fit === 'standing') note = `Stand it on end, its body upright over strip ${p.bodyAt[0] + 1}, hole ${p.bodyAt[1] + 1} (the end with room), the other lead bent down beside it.`;
       else if (p.fit === 'flat') note = 'Lying flat over the holes shown: bend the leads close to the body.';
+      if (p.ref === 'C7') rows.push(['Polarity', `electrolytic: + to strip ${p.pins.find(q => q.net.startsWith('+')).at[0] + 1}, hole ${p.pins.find(q => q.net.startsWith('+')).at[1] + 1} (+5 V); the striped lead to GND`]);
       if (p.kind === 'dio') rows.push(['Band', `the cathode band (K) goes to ${(() => { const k = p.pins.find(q => q.n === 'K').at; return `strip ${k[0] + 1}, hole ${k[1] + 1}`; })()}`]);
     }
   } else if (it.edge === 'fit') {
@@ -394,6 +400,8 @@ function card() {
     rows.push(['From', `perfboard <b>${esc(it.a)}</b> · ${ph(it.ah)}`], ['To', `stripboard <b>${esc(it.b)}</b> · ${sh(it.bh)}`], ['Signal', esc(it.net)]);
   } else {
     rows.push(['From', sh(it.a)], ['To', sh(it.b)], ['Signal', esc(it.net)], ['Length', `about ${it.mm} mm; insulated wire on the parts side`]);
+    if ((it.over && it.over.length) || (it.socks && it.socks.length))
+      rows.push(['Route', `<b>not straight</b>: the drawn line would cross ${[...(it.over || []), ...(it.socks || []).map(s => s + "'s socket")].map(esc).join(', ')}. Run it round them (round a socket's end, not under it), and cut it long`]);
     note = 'A link joins two pieces of strip that carry the same signal. Any free hole on each piece would do; these are the closest.';
   }
   document.getElementById('card').innerHTML = `

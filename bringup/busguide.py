@@ -128,10 +128,13 @@ SB.update({
     'D2': {'K': (12, 8), 'A': (12, 12)},
     'R25': {'1': (36, 1), '2': (34, 1)},
     'R26': {'1': (35, 13), '2': (31, 13)},
-    'R27': {'1': (37, 15), '2': (38, 15)},
+    'R27': {'1': (37, 14), '2': (38, 14)},
     'R21': {'1': (28, 17), '2': (33, 17)},
     'R31': {'1': (29, 16), '2': (24, 16)},
     'R30': {'1': (5, 21), '2': (1, 21)},
+    'JP9': {'1': (31, 10), '2': (30, 10)},
+    'R28': {'1': (39, 13), '2': (38, 13)},
+    'R23': {'1': (40, 3), '2': (39, 3)},
     'R20': {'1': (10, 27), '2': (9, 27)},
 })
 KIND = {'U': 'dip', 'J': 'hdr', 'R': 'res', 'C': 'cap', 'D': 'dio', 'P': 'hdr'}
@@ -294,6 +297,13 @@ def stripboard():
             else:
                 cuts.append({'x': x, 'y': ya + 0.5, 'gap': True, 'between': [ya, yb]})
                 bounds.append((ya, yb))
+        if x not in FINGERS and col and col[-1][0] < edge and (x, edge) not in MISSING:
+            # the outer strips have no finger, but their copper runs to the corner
+            # pads beside the slot: cut them at the slot's mouth all the same
+            cuts.append({'x': x, 'y': edge, 'gap': False, 'between': [col[-1][0], edge + 1]})
+            cut_holes.add((x, edge))
+            bounds.append((edge - 1, edge + 1))
+        bounds.sort()
         lo = 0
         for a, b in bounds:
             segs.append([x, lo, a])
@@ -322,6 +332,27 @@ def stripboard():
         return sum(1 for l in links if l['a'][1] == l['b'][1] == ha[1]
                    and min(l['a'][0], l['b'][0]) < hi and max(l['a'][0], l['b'][0]) > lo)
 
+    # A link lies on the parts side: running straight over another part's pin
+    # or along a header row it can't; over a socket it must go round an end.
+    # Those cost extra, so the router avoids them where it can, and what is
+    # left is named in the step (over).
+    pin_holes = [xy for xy in pins if xy[1] <= FINGER_ROW]
+
+    def over(a, b):
+        lo_x, hi_x, lo_y, hi_y = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        n2 = dx * dx + dy * dy or 1
+        hit = []
+        for p in pin_holes:
+            if p == a or p == b or not (lo_x - 1 <= p[0] <= hi_x + 1 and lo_y - 1 <= p[1] <= hi_y + 1):
+                continue
+            t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / n2))
+            if math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]) < 0.35:
+                hit.append(p)
+        socks = sorted({under_ref for under_ref in (under.get((round(a[0] + dx * i / 20), round(a[1] + dy * i / 20)))
+                                                    for i in range(21)) if under_ref and under_ref in CHIPS})
+        return hit, socks
+
     for net, ss in sorted(by_net.items()):
         done, todo = [ss[0]], ss[1:]
         while todo:
@@ -335,6 +366,10 @@ def stripboard():
                             if hb in used:
                                 continue
                             d = math.dist(ha, hb) + 0.3 * (ha[1] != hb[1]) + 3 * overlap(ha, hb)
+                            if best is not None and d >= best[0]:
+                                continue
+                            hit, socks = over(ha, hb)
+                            d += 40 * len(hit) + 6 * len(socks)
                             if best is None or d < best[0]:
                                 best = (d, ha, hb, b)
             if best is None:
@@ -344,7 +379,10 @@ def stripboard():
                 break
             _, ha, hb, b = best
             used |= {ha, hb}
-            links.append({'net': net, 'a': list(ha), 'b': list(hb), 'mm': round(math.dist(ha, hb) * PITCH)})
+            hit, socks = over(ha, hb)
+            hops = len(hit) + 2 * len(socks)
+            links.append({'net': net, 'a': list(ha), 'b': list(hb), 'over': [pins[p][0] + ('.' + pins[p][1] if pins[p][1] else '') for p in hit],
+                          'socks': socks, 'mm': round(math.dist(ha, hb) * PITCH * (1.2 if hops else 1) + 5 * hops)})
             done.append(b)
             todo.remove(b)
     # every stripboard pin with a net shares it with something
@@ -519,6 +557,10 @@ def build():
             part['kind'] = 'jp'
         cells, fit = body(ref)
         part['fit'] = fit
+        if fit == 'standing':                     # the body goes over the end with the most room
+            taken = set(pins) | {xy for r2 in SB for xy in body(r2)[0]}
+            room = lambda h: sum((h[0] + dx, h[1] + dy) not in taken for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+            part['bodyAt'] = list(max(p.values(), key=room))
         if ref in CHIPS:
             part['orient'], part['rows'] = CHIPS[ref][3], CHIPS[ref][4]
         parts.append(part)
