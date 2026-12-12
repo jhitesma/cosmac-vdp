@@ -36,7 +36,11 @@ h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;margin:0 0 8px;font-weight:
 main .in{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:28px;align-items:start}
 .stage{position:sticky;top:12px}
 .fig{background:var(--soft);border-radius:14px;padding:8px}
+.fig{overflow:auto;max-height:72vh}
 .fig svg{display:block;width:100%;height:auto;max-height:64vh}
+.fig.z svg{max-height:none;max-width:none}
+.readout{font:700 17px Barlow,sans-serif;color:var(--ink);min-height:26px;margin:6px 4px 0}
+.readout span{color:var(--mute);font-weight:500}
 .bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 2px 8px;font-size:15px;color:var(--mute)}
 .seg{display:inline-flex;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
 .seg button{border:0;border-radius:0;min-height:38px;padding:0 12px}
@@ -99,8 +103,11 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
     <div class="bar">
       <span class="seg"><button class="sm" data-board="perf">Perfboard</button><button class="sm" data-board="strip">Stripboard</button></span>
       <span class="seg"><button class="sm" data-view="top">Parts side</button><button class="sm" data-view="bottom">Copper side</button></span>
+      <span class="seg" role="group" aria-label="Zoom"><button class="sm" data-zoom="-1" aria-label="Zoom out" title="Zoom out (-)">−</button><button class="sm" data-zoom="0" id="zfit" title="Whole board">Fit</button><button class="sm" data-zoom="1" aria-label="Zoom in" title="Zoom in (+)">+</button></span>
+      <span class="seg"><button class="sm" id="cutsonly" aria-pressed="false" title="Only the strips and every cut, to check them">Cuts only</button></span>
     </div>
-    <div class="fig"><svg id="pic" role="img" aria-label="The board with the chosen step drawn on it"></svg></div>
+    <div class="fig" id="fig"><svg id="pic" role="img" aria-label="The board with the chosen step drawn on it"></svg></div>
+    <div class="readout" id="readout" aria-live="polite"><span>Point at a hole (or tap it) to see its strip and hole number.</span></div>
     <div class="card" id="card"></div>
   </div>
   <div class="list" id="list"></div>
@@ -147,6 +154,10 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
 {
 const D = JSON.parse(document.getElementById('data').textContent);
 const IT = D.items, PARTS = {}, P = {};
+const ZOOMS = [1, 1.5, 2, 3, 4, 6];
+let zoom = 1, cutsOnly = false, lastF = null;
+const CUTNO = {};
+IT.filter(c => c.group === 'Cuts').forEach((c, i) => { CUTNO[c.id] = i + 1; });
 for (const p of D.parts) PARTS[p.ref] = p;
 for (const p of D.P) P[p.name] = p;
 const NOTE = {
@@ -183,10 +194,11 @@ function title(it) {
 
 function frame(x0, y0, x1, y1, flip) {
   const X = x => flip ? (x1 - x) * U : (x - x0) * U, Y = y => (y - y0) * U;
+  const ix = px => flip ? x1 - px / U : px / U + x0, iy = py => py / U + y0;    // svg units back to holes
   const rect = (ax, ay, bx, by, a) => { const l = Math.min(X(ax), X(bx)), r = Math.max(X(ax), X(bx)); return `<rect x="${l}" y="${Y(ay)}" width="${r - l}" height="${Y(by) - Y(ay)}" ${a}/>`; };
   const text = (x, y, t, a) => `<text x="${X(x)}" y="${Y(y)}" ${a}>${esc(t)}</text>`;
   const line = (a, b, attrs) => `<line x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}" ${attrs}/>`;
-  return {X, Y, rect, text, line, w: (x1 - x0) * U, h: (y1 - y0) * U};
+  return {X, Y, ix, iy, rect, text, line, w: (x1 - x0) * U, h: (y1 - y0) * U};
 }
 const ring = (F, xy, col) => `<circle class="pulse" cx="${F.X(xy[0])}" cy="${F.Y(xy[1])}" r="${U * .62}" fill="none" stroke="${col}" stroke-width="4.5" pointer-events="none"/>`;
 
@@ -229,20 +241,20 @@ function drawPerf(it) {
 
 function drawStrip(it) {
   const [W, H] = D.size, miss = new Set(D.missing.map(m => m.join()));
-  const copper = view === 'bottom';
+  const copper = view === 'bottom', dense = cutsOnly || zoom > 1;
   const F = frame(-1.8, -2.2, W + .8, H + 2.6, copper);
   let s = `<rect width="100%" height="100%" fill="var(--soft)"/>` + F.rect(-.6, -.6, W - .4, H - .4, `rx="6" fill="var(--board)"`);
   s += F.rect(-.6, D.slot[0] - .5, W - .4, H - .4, `fill="#7a8a9a" opacity=".18"`);
   s += F.text(W / 2, D.slot[0] - .65, 'into the slot: nothing soldered below this line', `font-size="11" text-anchor="middle" fill="var(--mute)"`);
   for (let x = 0; x < W; x++) {
     s += F.rect(x - .4, -.45, x + .4, H - .55, `fill="var(--cu)" opacity="${copper ? .95 : .28}"`);
-    if (x % 5 === 0 || x === W - 1) s += F.text(x, -1, String(x + 1), `font-size="12" text-anchor="middle" fill="var(--mute)"`);
+    if (x % 5 === 0 || x === W - 1 || dense) s += F.text(x, -1, String(x + 1), `font-size="${dense && x % 5 ? 9 : 12}" text-anchor="middle" fill="var(--mute)" font-weight="${x % 5 ? 400 : 700}"`);
   }
   for (const f of D.fingers) {
     s += F.rect(f.x - .42, H - .55, f.x + .42, H + .25, `fill="${f.used ? '#d4a017' : '#9aa3ab'}"`);
     s += `<text x="${F.X(f.x)}" y="${F.Y(H + .55)}" font-size="${f.used ? 8.5 : 7.5}" font-weight="${f.used ? 700 : 400}" fill="${f.used ? 'var(--ink)' : 'var(--mute)'}" text-anchor="end" transform="rotate(-90 ${F.X(f.x)} ${F.Y(H + .55)})">${esc(f.sig)}</text>`;
   }
-  for (let y = 0; y < H; y++) if (y % 5 === 0 || y === H - 1) s += F.text(-1.2, y + .15, String(y + 1), `font-size="12" text-anchor="middle" fill="var(--mute)"`);
+  for (let y = 0; y < H; y++) if (y % 5 === 0 || y === H - 1 || dense) s += F.text(-1.2, y + .15, String(y + 1), `font-size="${dense && y % 5 ? 9 : 12}" text-anchor="middle" fill="var(--mute)" font-weight="${y % 5 ? 400 : 700}"`);
   for (const k of [[0, 0], [W - 2, 0], [0, H - 2], [W - 2, H - 2]]) s += F.rect(k[0] - .5, k[1] - .5, k[0] + 1.5, k[1] + 1.5, `rx="4" fill="#d9b979"`);
   for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (!miss.has(x + ',' + y)) s += `<circle cx="${F.X(x)}" cy="${F.Y(y)}" r="3.6" fill="var(--soft)"/>`;
   for (const c of IT) {
@@ -250,6 +262,13 @@ function drawStrip(it) {
     const k = c.cut, d = ticks[c.id], col = d ? 'var(--done)' : 'var(--cut)', on = c === it, op = copper || on ? 1 : .6;
     if (k.gap) s += F.rect(k.x - .5, k.y - .09, k.x + .5, k.y + .09, `fill="${col}" opacity="${op}" data-k="${IT.indexOf(c)}"`);
     else s += `<g opacity="${op}" stroke="${col}" stroke-width="${on ? 4 : 2.6}" stroke-linecap="round" data-k="${IT.indexOf(c)}"><line x1="${F.X(k.x - .3)}" y1="${F.Y(k.y - .3)}" x2="${F.X(k.x + .3)}" y2="${F.Y(k.y + .3)}"/><line x1="${F.X(k.x + .3)}" y1="${F.Y(k.y - .3)}" x2="${F.X(k.x - .3)}" y2="${F.Y(k.y + .3)}"/></g>`;
+    if (cutsOnly) s += `<text x="${F.X(k.x + .42) + (copper ? -2 : 2)}" y="${F.Y(k.y - .22)}" font-size="8.5" font-weight="700" fill="${col}" text-anchor="${copper ? 'end' : 'start'}" pointer-events="none">${CUTNO[c.id]}</text>`;
+  }
+  if (cutsOnly) {
+    const n = IT.filter(c => c.group === 'Cuts').length, d = IT.filter(c => c.group === 'Cuts' && ticks[c.id]).length;
+    s += `<text x="12" y="${.7 * U}" font-size="16" font-weight="700" fill="var(--mute)">Cuts only, ${copper ? 'copper side (mirrored)' : 'parts side'}: ${d} of ${n} ticked (green); red still to do. The numbers are the cuts' order in the list.</text>`;
+    if (it.group === 'Cuts') s += ring(F, [it.cut.x, it.cut.y], 'var(--cut)');
+    return [F, s];
   }
   const pop = copper ? .3 : .92;
   for (const p of D.parts) {
@@ -309,11 +328,27 @@ function drawStrip(it) {
   return [F, s];
 }
 
-function draw() {
+function focusOf(it) {                 // the board point a step is about, to scroll to when zoomed
+  if (it.group === 'Cuts') return [it.cut.x, it.cut.y];
+  if (it.board === 'strip' && Array.isArray(it.a)) return [(it.a[0] + it.b[0]) / 2, (it.a[1] + it.b[1]) / 2];
+  if (it.group === 'Parts') { const q = it.pins ? it.pins.map(p => p[1]) : PARTS[it.ref].pins.map(p => p.at); return [q.reduce((s, p) => s + p[0], 0) / q.length, q.reduce((s, p) => s + p[1], 0) / q.length]; }
+  if (board === 'strip' && it.bh) return it.bh;
+  if (board === 'perf' && it.ah) return it.bh && it.board === 'perf' ? [(it.ah[0] + it.bh[0]) / 2, (it.ah[1] + it.bh[1]) / 2] : it.ah;
+  if (it.edge) return [D.size[0] / 2, D.size[1] - 1];
+  return null;
+}
+function draw(scroll) {
   const [F, s] = board === 'perf' ? drawPerf(IT[cur]) : drawStrip(IT[cur]);
-  const svg = document.getElementById('pic');
+  const svg = document.getElementById('pic'), fig = document.getElementById('fig');
+  lastF = F;
   svg.setAttribute('viewBox', `0 0 ${F.w} ${F.h}`);
-  svg.innerHTML = s;
+  svg.innerHTML = s + '<g id="hov" pointer-events="none"></g>';
+  fig.classList.toggle('z', zoom > 1);
+  svg.style.width = zoom > 1 ? (zoom * 100) + '%' : '';
+  if (scroll !== false && zoom > 1) {
+    const f = focusOf(IT[cur]);
+    if (f) { const k = svg.clientWidth / F.w; fig.scrollLeft = F.X(f[0]) * k - fig.clientWidth / 2; fig.scrollTop = F.Y(f[1]) * k - fig.clientHeight / 2; }
+  }
 }
 
 function card() {
@@ -403,6 +438,8 @@ function render() {
   document.getElementById('bar').style.width = (100 * n / IT.length) + '%';
   for (const x of document.querySelectorAll('[data-board]')) x.setAttribute('aria-pressed', String(x.dataset.board === board));
   for (const x of document.querySelectorAll('[data-view]')) x.setAttribute('aria-pressed', String(x.dataset.view === view));
+  document.getElementById('cutsonly').setAttribute('aria-pressed', String(cutsOnly));
+  document.getElementById('zfit').textContent = zoom > 1 ? `Fit (${zoom}×)` : 'Fit';
 }
 
 function local() { try { localStorage.setItem(KEY, JSON.stringify(ticks)); } catch (e) {} }
@@ -444,11 +481,47 @@ document.getElementById('card').addEventListener('click', ev => {
 document.getElementById('pic').addEventListener('click', ev => { const t = ev.target.closest('[data-k]'); if (t) go(+t.dataset.k); });
 for (const x of document.querySelectorAll('[data-board]')) x.addEventListener('click', () => { board = x.dataset.board; render(); });
 for (const x of document.querySelectorAll('[data-view]')) x.addEventListener('click', () => { view = x.dataset.view; render(); });
+function setZoom(d) {
+  const i = ZOOMS.indexOf(zoom);
+  zoom = d === 0 ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + d))];
+  render();
+}
+for (const x of document.querySelectorAll('[data-zoom]')) x.addEventListener('click', () => setZoom(+x.dataset.zoom));
+document.getElementById('cutsonly').addEventListener('click', () => {
+  cutsOnly = !cutsOnly;
+  if (cutsOnly) { board = 'strip'; view = 'bottom'; }
+  render();
+});
+// the hole under the pointer: its strip and hole row lit, and their numbers below the drawing
+function hover(ev) {
+  const svg = document.getElementById('pic'), g = document.getElementById('hov'), out = document.getElementById('readout');
+  if (!lastF || !g) return;
+  const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+  const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+  const x = Math.round(lastF.ix(q.x)), y = Math.round(lastF.iy(q.y)), F = lastF;
+  if (board === 'strip') {
+    const [W, H] = D.size;
+    if (x < 0 || x >= W || y < 0 || y >= H) { g.innerHTML = ''; return; }
+    g.innerHTML = F.rect(x - .5, -.6, x + .5, H - .4, 'fill="#1e88e5" opacity=".14"') + F.rect(-.6, y - .5, W - .4, y + .5, 'fill="#1e88e5" opacity=".14"')
+      + `<circle cx="${F.X(x)}" cy="${F.Y(y)}" r="${U * .45}" fill="none" stroke="#1e88e5" stroke-width="2.5"/>`;
+    const on = D.parts.flatMap(p => p.pins.filter(r => r.at[0] === x && r.at[1] === y).map(r => `${p.ref} pin ${r.n}${r.l && r.l !== r.n ? ' ' + r.l : ''}`))
+      .concat(D.head.filter(h => h.at[0] === x && h.at[1] === y).map(h => `${h.name} ${h.net}`))
+      .concat(IT.filter(c => c.group === 'Cuts' && c.cut.x === x && c.cut.y === y && !c.cut.gap).map(c => `cut ${CUTNO[c.id]}`));
+    out.innerHTML = `Strip ${x + 1} · hole ${y + 1}` + (on.length ? ` <span>· ${esc(on.join(', '))}</span>` : '');
+  } else {
+    g.innerHTML = `<circle cx="${F.X(x)}" cy="${F.Y(y)}" r="${U * .45}" fill="none" stroke="#1e88e5" stroke-width="2.5"/>`;
+    out.innerHTML = `Column ${x} · row ${y} <span>from the module's top-left pad (0, 0); right and down are positive</span>`;
+  }
+}
+document.getElementById('pic').addEventListener('pointermove', hover);
+document.getElementById('pic').addEventListener('pointerdown', hover);
 document.addEventListener('keydown', ev => {
   if (ev.target.closest('input,textarea') && ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
   if (ev.key === 'ArrowDown' || ev.key === 'j') { ev.preventDefault(); go(cur + 1); }
   else if (ev.key === 'ArrowUp' || ev.key === 'k') { ev.preventDefault(); go(cur - 1); }
   else if (ev.key === ' ' && !ev.target.closest('button')) { ev.preventDefault(); toggle(cur); }
+  else if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); setZoom(1); }
+  else if (ev.key === '-' || ev.key === '_') { ev.preventDefault(); setZoom(-1); }
 });
 const conf = document.getElementById('confirm'), rb = document.getElementById('reset');
 rb.addEventListener('click', () => { conf.classList.add('on'); rb.hidden = true; });
