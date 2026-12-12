@@ -97,7 +97,7 @@ CHIPS = {'U4': (20, 2, 4, 'right', 3), 'U2': (20, 13, 4, 'right', 3), 'U3': (20,
          'U5': (14, 34, 4, 'right', ADAPTER_GAP), 'U6': (14, 2, 16, 'up', 3)}
 SB = {ref: dip(n, x, y, o, g) for ref, (n, x, y, o, g) in CHIPS.items()}
 SB.update({   # ref -> pin -> hole
-    'PWR': {'1': (0, 3), '2': (1, 3)},              # +5 V and GND in on jumper wires
+    'PWR': {'1': (0, 4), '2': (1, 4)},              # +5 V and GND in on jumper wires
     'J5': {'1': (10, 25)},
     'R19': two((11, 9), (10, 9)),
     'R22': two((33, 9), (26, 9)),
@@ -211,6 +211,9 @@ FLAT_MIN = {'R': 4, 'D': 4}
 # be at most that plus LOOP_SLACK.
 DECOUPLE = {'C1': ('U2', '20', '10'), 'C2': ('U3', '20', '10'), 'C3': ('U5', '14', '7'),
             'C4': ('U4', '20', '10'), 'C5': ('U6', '14', '7')}
+# Supply feeds: a chip pin whose piece of strip gets its own link to the power input,
+# so the 5 V bus driver doesn't draw its current through a chain of links.
+FEEDS = [('U4', '20', 'PWR', '1')]
 LOOP_SLACK = 35        # mm, a rule of thumb: a link round a socket's end
 LOOP_ADAPTER = 25      # more for U5: its GND pin is reachable only through the adapter's open side
 
@@ -248,10 +251,14 @@ def body(ref):
 LOOPS = {}
 TIPS = {   # fit notes from the reviews
     'R19': 'Lean its body away from D2 (next strip): their bodies touch at 2.54 mm centres.',
-    'R23': 'Lies flat under U5\'s adapter: fit it before the adapter\'s two female headers.',
+    'R23': 'Lies flat under U5\'s adapter, touching its upper female header: fit it before the headers, seated toward hole row 7.',
     'R24': 'Lies flat under U5\'s adapter: fit it before the adapter\'s two female headers.',
     'C4': 'One row from header S\'s Dupont housings: lean it toward the top edge.',
     'C7': 'Its 5 mm can sits over link ends: fit it after the links beneath it, standing a little proud.',
+    'R25': 'Stands hard against header S\'s housing with link ends around it: fit it after those links, leaning toward the top edge.',
+    'C1': 'Flush against U2\'s socket edge: lean it away from the socket.',
+    'C5': 'Close to U6\'s socket end: lean it away.',
+    'C6': 'Close to U4\'s socket end: lean it away.',
 }
 
 
@@ -469,6 +476,24 @@ def stripboard():
             used |= {ha, hb}
             links.append(link(cn[pin], ha, hb, decouple='%s to %s pin %s' % (cap, chip, vp if cn[pin] != 'GND' else gp)))
             partner[a].add(b); partner[b].add(a)
+
+    for chip, cp, src, sp in FEEDS:
+        a, b = seg_of.get(SB[chip][cp]), seg_of.get(SB[src][sp])
+        if a is None or b is None or a == b or b in partner[a]:
+            continue
+        at, want = SB[chip][cp], SB[src][sp]
+        fa = [h for h in seg_free[a] if h not in used]
+        fb = [h for h in seg_free[b] if h not in used]
+        pairs = sorted(((p, q) for p in fa for q in fb), key=lambda pq: math.dist(pq[0], pq[1]) + math.dist(pq[0], at) + math.dist(pq[1], want))[:200]
+        scored = [(route(p, q)[0], p, q) for p, q in pairs]
+        scored = [(n + math.dist(p, at) + math.dist(q, want), p, q) for n, p, q in scored if n is not None]
+        if not scored:
+            errors.append('%s pin %s: no route for its feed from %s' % (chip, cp, src))
+            continue
+        _, ha, hb = min(scored)
+        used |= {ha, hb}
+        links.append(link(nets_of(chip)[cp], ha, hb, decouple='%s pin %s fed from %s pin %s' % (chip, cp, src, sp)))
+        partner[a].add(b); partner[b].add(a)
 
     def closure(i):
         out, stack = {i}, [i]

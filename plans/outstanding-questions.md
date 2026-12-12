@@ -355,6 +355,15 @@ check was added. Decoupling loops 64-94 mm: C3's (U5) is long because
 U5's GND pin is reachable only through the adapter's open side; the
 limit is twice the chip's diagonal + 35 mm (+25 for the adapter), rules
 of thumb. 115 cuts (6 knife), 60 links, about 2 m of wire.
+**2026-12-12: a fifth review: ready to build.** It walked all 60 routes
+hole by hole (all clear and shortest possible), rebuilt the copper
+independently (no shorts, no opens) and measured the decoupling loops as
+the guide gives them. Its one electrical point: U4, the 5 V bus driver,
+reached the power input only through link chains (GND 227 mm, +5 V 167
+mm). PWR moved down a row (GND now 12 mm) and FEEDS gives U4's VCC its
+own link from PWR (45 mm). Also: the +5 V-to-S/T check excepts S10
+(D2's diode drop), 30 AWG wire is required, fit tips for R23, R25, C1,
+C5, C6.
 **Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
 (`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
 taking it for a short pulse; but fall-rise-fall (a bounce on the falling
