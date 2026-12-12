@@ -15,12 +15,12 @@ void screen_init(screen_t *s, vdp_t *v) {
     s->active = s->esc = s->in_regis = false;
     s->dcs = s->dcs_param = 0;
     s->bytes = 0;
+    s->seen = v->resets;
 }
 
-void screen_reset(screen_t *s) {
-    uint32_t k = qlock();
-    vdp_reset(s->v);
-    qunlock(k);
+// The terminal's state after a reset (SPEC §3.5): ESC c, or a register
+// reset from outside (CTRL.RESET, /CLEAR, the console's r).
+static void forget(screen_t *s) {
     regis_reset(&s->regis);
     s->regis.shown = false;
     s->tek.on = false;
@@ -28,6 +28,14 @@ void screen_reset(screen_t *s) {
     s->active = false;
     s->in_regis = false;
     s->dcs = 0;
+    s->esc = false;
+}
+
+void screen_reset(screen_t *s) {
+    uint32_t k = qlock();
+    vdp_reset(s->v);
+    qunlock(k);
+    forget(s);
 }
 
 static void other(screen_t *s, uint8_t b) {
@@ -43,7 +51,15 @@ static void other(screen_t *s, uint8_t b) {
     if (s->on_text) s->on_text(s->ctx, b);
 }
 
+static void route(screen_t *s, uint8_t b);
+
 void screen_byte(screen_t *s, uint8_t b) {
+    if (s->v->resets != s->seen) forget(s);     // reset from outside since the last byte
+    route(s, b);
+    s->seen = s->v->resets;                     // the terminal's own (ESC c, ESC ETX) don't count
+}
+
+static void route(screen_t *s, uint8_t b) {
     QWORK(200);
     s->bytes++;
     if (s->dcs == 1) {                          // ESC P params ... final

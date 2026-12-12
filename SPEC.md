@@ -375,6 +375,13 @@ bit-banged routine and nothing on the bus (`web/examples/qterm.asm`,
   reference model (`model/regis.js`), which the firmware matches.
 - `ESC c` (RIS) resets it all: the card's power-on registers, Tek and
   ReGIS state, the text attribute.
+- A register reset from anywhere else (§5: `CTRL.RESET`, /CLEAR, or the
+  card's own console) resets the Q terminal's state the same way before
+  it handles its next byte: Tek mode ends, ReGIS starts again (its next
+  drawing sets its layers up and erases the picture), the text attribute
+  is 0x47 again and the next character clears the text map. So the
+  terminal never draws into layers a reset has turned off. Tek's own
+  return to the power-on registers (ESC ETX) is not such a reset.
 - Experimental, and a host program using the ports at the same time would
   see its registers changed.
 

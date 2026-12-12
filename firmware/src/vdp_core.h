@@ -46,6 +46,7 @@ struct vdp {
     bool commit, line_seen;
     uint32_t dot;           // position in the frame, 0 .. VDP_FRAME_DOTS - 1
     uint32_t frames;
+    uint32_t resets;        // vdp_reset calls, watched by the Q terminal (screen.c, SPEC §3.5)
     bool busy, blit_async;  // a blit in progress; whether it runs in steps
     vdp_blit_t blt;
     uint8_t *scratch;       // the blitter's copy buffer (see vdp_init)

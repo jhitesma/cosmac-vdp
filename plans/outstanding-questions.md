@@ -930,6 +930,20 @@ regisscene), above make test's estimates for LIFE-5 (~1), probably
 console printing stalling core 0 (Q-15). Recordings: YouTube playlist
 https://www.youtube.com/playlist?list=PLX9XPnw_PhqE (the user's). Next
 here: the PR to jhitesma/cosmac-color-life.
+**Fixed 2026-12-12 (user found, on the Elf):** (1) re-running regisdemo
+left the previous run's text (and older qterm text) over the picture: its
+S(E) erases only the picture and it never sent ESC c, unlike regisscene
+and LIFE-5; it now starts with ESC c, CR. Left as it is (user, same day):
+S(E) doesn't clear the text layer, though a VT340's does (they share one
+bitmap there). (2) the console's `r` stopped ReGIS drawing for good:
+`vdp_reset` turned the layers off but the terminal still had
+`regis.shown`, so it drew into VRAM unseen; /CLEAR or CTRL.RESET from a
+host program would do the same. SPEC §3.5 now says a register reset from
+outside resets the terminal as ESC c does; the card counts its resets
+(`resets` in vdp.js / vdp_core.c) and the terminal forgets its state when
+the count moved since its last byte (its own ESC c and ESC ETX don't
+count). Tests in model/test/qterm.test.js and firmware/test/regis_test.c.
+Not yet on the board: flash the new cosmac_vdp_txb.uf2.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →

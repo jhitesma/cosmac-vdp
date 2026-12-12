@@ -19,6 +19,7 @@ typedef struct {
     void (*on_text)(void *ctx, uint8_t b);      // each text byte (a console)
     void *ctx;
     uint32_t bytes;
+    uint32_t seen;                              // v->resets when last looked at
 } screen_t;
 
 void screen_init(screen_t *s, vdp_t *v);

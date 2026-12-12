@@ -140,6 +140,7 @@ static void fetch(vdp_t *v, int n) {
 }
 
 void vdp_reset(vdp_t *v) {
+    v->resets++;                                // the Q terminal watches this (§3.5)
     uint8_t *g = v->regs;
     memset(g, 0, 256);
     g[R_CTRL] = CTRL_AUTO | CTRL_DISPLAY;

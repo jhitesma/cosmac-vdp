@@ -71,6 +71,26 @@ int main(int argc, char **argv) {
         frame(path);
         scripts++;
     }
+    // SPEC 3.5: a register reset from outside (CTRL.RESET, /CLEAR, the
+    // console's r) starts the terminal again, so ReGIS sets its layers up
+    // before it draws next (as model/test/qterm.test.js)
+    {
+        vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, NULL, NULL);
+        screen_init(&scr, &v);
+        const char *a = "\x1bP1pS(E)W(I1)P[0,10]V[799,10]\x1b\\", *b = "\x1bP1pW(I2)P[0,20]V[799,20]\x1b\\";
+        feed(a, strlen(a));
+        int before = v.regs[0x30];
+        vdp_reset(&v);
+        int after = v.regs[0x30];
+        feed(b, strlen(b));
+        uint8_t row10 = vram[0x10000 + 10 * 320 + 160], row20 = vram[0x10000 + 20 * 320 + 160];
+        if (before != 0x09 || after != 0 || v.regs[0x30] != 0x09 || row10 != 0 || row20 != 0x22) {
+            printf("FAIL regis: after a register reset: L0 %02x/%02x/%02x, rows 10/20 %02x/%02x\n",
+                   before, after, v.regs[0x30], row10, row20);
+            fails++;
+        } else
+            printf("ok   regis: a register reset starts the Q terminal again (L0 set up, picture erased)\n");
+    }
     // the 1802 programs, through the Q decoder, in time: the card drains the
     // edge ring, decodes and draws each byte as it comes (qterm_rp.c), and
     // drawing takes the time QWORK estimates (qlock.h), so a demo that draws

@@ -85,6 +85,22 @@ test('serial: 2400, 4800 and 9600 found by itself; 4800 straight on to 9600', ()
   assert.equal(d.errors, 0);
 });
 
+test('ReGIS: a register reset from outside starts the terminal again (§3.5)', () => {
+  const v = new VDP(), t = new QTerminal(v);
+  const px = (x, y) => (v.vram[0x10000 + y * 320 + (x >> 1)] >> ((x & 1) ? 0 : 4)) & 15;
+  t.emit(Buffer.from('\x1bP1pS(E)W(I1)P[0,10]V[799,10]\x1b\\', 'latin1'));
+  assert.equal(v.regs[0x30], 0x09);                // L0: the 4 bpp picture
+  assert.equal(px(320, 10), 1);
+  v.writeControl(0x08); v.writeData(0x80);         // CTRL.RESET, as a host program or /CLEAR would
+  assert.equal(v.regs[0x30], 0);                   // the picture's layer is off
+  t.emit(Buffer.from('\x1bP1pW(I2)P[0,20]V[799,20]\x1b\\', 'latin1'));
+  assert.equal(v.regs[0x30], 0x09);                // set up again before drawing
+  assert.equal(px(320, 10), 0);                    // and the old picture erased
+  assert.equal(px(320, 20), 2);
+  t.emit(Buffer.from('\x1bP1pW(I3)P[0,30]V[799,30]\x1bc', 'latin1'));   // its own ESC c still works
+  assert.equal(v.regs[0x30], 0);
+});
+
 test('ReGIS: cell-unit fills tile exactly (64 x 32 cells of 10 x 15 pixels)', () => {
   const v = new VDP(), t = new QTerminal(v);
   const cell = 'F(V[+1][,+1][-1][,-1])';

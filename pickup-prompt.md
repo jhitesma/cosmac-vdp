@@ -37,6 +37,10 @@ Then summarize:
   (DigiKey parts arrived; bus.html's first step checks the board's
   orientation in the slot). A minimal 74LVC06A + 74LVC245A loader/Q test
   is planned in Q-15 if wanted first.
+- Fixed 2026-12-12, not yet on the board (flash the new
+  `cosmac_vdp_txb.uf2`, `make demo` for regisdemo.hex): regisdemo now
+  starts with ESC c; a register reset (console `r`, CTRL.RESET, /CLEAR)
+  now resets the Q terminal too (SPEC §3.5), so ReGIS shows again.
 - Setup: Windows, Git Bash, cosmac-loader at /d/gits/cosmac-loader with
   a .venv (`python bin/cosmac-load ...`); console via
   `python -m serial.tools.miniterm COMx 115200` (console MI_00, loader

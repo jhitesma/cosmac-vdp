@@ -175,7 +175,7 @@ wait3:  DEC  RD                 ; hold it at least one bit
         BNZ  wait3
         BR   pret
 
-part1:  .db  27, "P1p", "S(E)W(I7)P[0,0]V[799,0][799,479][0,479][0,0]"
+part1:  .db  27, "c", 13, 27, "P1p", "S(E)W(I7)P[0,0]V[799,0][799,479][0,479][0,0]"
         .db  "W(I6)P[30,24]T(S2)'COSMAC ELF II'"
         .db  "W(I7)P[30,70]T(S1)'ReGIS AT 4800 BAUD, DRAWN BY AN 1802'P[600,280]", 0
 ring:   .db  ")P[600,280]C[+", 0

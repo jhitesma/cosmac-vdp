@@ -226,15 +226,24 @@ export class QTerminal {
     this.dcs = 0;                       // 1 collecting a DCS's parameters, 2 skipping a DCS that isn't ReGIS
     this.dcsParam = 0;
     this.inRegis = false;
+    this.seen = vdp.resets;             // the card's reset count when last looked at
   }
   reset() {                             // ESC c (RIS): the card's power-on registers, all modes off
     this.v.reset();
+    this.forget();
+  }
+  forget() {                            // the terminal's state after a reset (§3.5)
     this.regis.reset(); this.regis.shown = false;
     this.tek.on = false;
     this.text.attr = 0x47;
-    this.active = false; this.inRegis = false; this.dcs = 0;
+    this.active = false; this.inRegis = false; this.dcs = 0; this.esc = false;
   }
-  route(b) {
+  route(b) {                            // a reset from outside (CTRL.RESET, /CLEAR) since the last byte: forget
+    if (this.v.resets !== this.seen) this.forget();
+    this.routeByte(b);
+    this.seen = this.v.resets;          // the terminal's own resets (ESC c, ESC ETX) don't count
+  }
+  routeByte(b) {
     if (this.dcs === 1) {               // ESC P params ... final
       if (b >= 48 && b <= 57) { this.dcsParam = this.dcsParam * 10 + b - 48; return; }
       if (b === 59) return;

@@ -92,6 +92,7 @@ export class VDP {
 
   // CTRL.RESET and /CLEAR: registers, palette and shadow state; VRAM untouched.
   reset() {
+    this.resets = (this.resets | 0) + 1;      // the Q terminal watches this (§3.5)
     const g = this.regs;
     g.fill(0);
     g[R.CTRL] = CTRL_AUTO | CTRL_DISPLAY;
