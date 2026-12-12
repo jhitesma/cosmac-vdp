@@ -22,7 +22,7 @@ pieces of a net left apart are joined by links, shortest first.
 
 Run: python3 bringup/busguide.py [out.html]   (default bringup/bus.html)
 Exit status 1 if the layout and the netlist disagree."""
-import collections, importlib.util, json, math, os, sys
+import collections, heapq, importlib.util, json, math, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -122,8 +122,9 @@ for k in range(8):                     # 220 Ω across a cut on U4's DB strips: 
 # below U5 everything moves down with its lower row (a 0.6 in adapter: 3 holes)
 for _r in ('R22', 'JP5', 'JP7', 'JP8', 'JP9', 'JP4', 'C2', 'C3', 'R28'):
     SB[_r] = {k: (x, y + ADAPTER_GAP - 3) for k, (x, y) in SB[_r].items()}
-# re-placed 2026-12-12 after a review: bodies that overlapped, resistors too short to lie flat,
-# a diode against the sockets (tools: the body checks in stripboard())
+# re-placed 2026-12-12 after two reviews and the user's check of the decoupling: bodies that
+# overlapped, resistors too short to lie flat, a diode against the sockets, links over pins,
+# decoupling capacitors far from their chips (placed by a search scored on the checks below)
 SB.update({
     'D2': {'K': (12, 8), 'A': (12, 12)},
     'R25': {'1': (36, 1), '2': (34, 1)},
@@ -135,6 +136,11 @@ SB.update({
     'JP9': {'1': (31, 10), '2': (30, 10)},
     'R28': {'1': (39, 13), '2': (38, 13)},
     'R23': {'1': (40, 3), '2': (39, 3)},
+    'C4': {'1': (11, 3), '2': (11, 2)},
+    'C1': {'1': (22, 8), '2': (21, 8)},
+    'C2': {'1': (33, 9), '2': (32, 9)},
+    'C3': {'1': (40, 13), '2': (40, 14)},
+    'C5': {'1': (0, 16), '2': (1, 16)},
     'R20': {'1': (10, 27), '2': (9, 27)},
 })
 KIND = {'U': 'dip', 'J': 'hdr', 'R': 'res', 'C': 'cap', 'D': 'dio', 'P': 'hdr'}
@@ -194,6 +200,16 @@ def title_of(ref):
 # row, never diagonal.
 FLAT_MIN = {'R': 4, 'D': 4}
 
+# Decoupling: each 100 nF belongs to a chip. If a lead isn't on the same piece
+# of strip as the chip's supply pin, a link of its own joins them, as short as
+# the free holes allow; then the loop (cap, VCC pin, chip, GND pin, cap) is
+# measured through copper and wire. A DIP's supply pins are at opposite
+# corners, so the loop can't be much under twice the chip's diagonal: it may
+# be at most that plus LOOP_SLACK.
+DECOUPLE = {'C1': ('U2', '20', '10'), 'C2': ('U3', '20', '10'), 'C3': ('U5', '14', '7'),
+            'C4': ('U4', '20', '10'), 'C5': ('U6', '14', '7')}
+LOOP_SLACK = 22        # mm, a rule of thumb (U5's adapter adds its own traces anyway)
+
 
 def body(ref):
     """(holes under the body other than its own pins, fit) for a placed part;
@@ -223,6 +239,9 @@ def body(ref):
             return between, 'too short to lie flat (%d holes): stand it on end over 1 or 2, or lie it over %d' % (span, FLAT_MIN[k])
         return between, 'flat'
     return between, ''
+
+
+LOOPS = {}
 
 
 def stripboard():
@@ -323,6 +342,39 @@ def stripboard():
         if n and not n.startswith(('nc:', 'bus:')):
             by_net[n].append(i)
     links, used = [], set()
+    seg_of = {}
+    for i, (x, y0, y1) in enumerate(segs):
+        for y in range(y0, y1 + 1):
+            seg_of[(x, y)] = i
+    partner = collections.defaultdict(set)        # pieces already joined by a decoupling link
+    for cap, (chip, vp, gp) in sorted(DECOUPLE.items()):
+        if cap not in SB:
+            continue
+        cn = nets_of(cap)
+        for pin, at in SB[cap].items():
+            want = SB[chip][vp] if cn[pin] != 'GND' else SB[chip][gp]
+            a, b = seg_of.get(at), seg_of.get(want)
+            if a is None or b is None or a == b or b in partner[a]:
+                continue
+            fa = [h for h in seg_free[a] if h not in used]
+            fb = [h for h in seg_free[b] if h not in used]
+            if not fa or not fb:
+                errors.append('%s: no free hole for its own link to %s pin %s' % (cap, chip, vp if cn[pin] != 'GND' else gp))
+                continue
+            ha, hb = min(((p, q) for p in fa for q in fb),
+                         key=lambda pq: math.dist(pq[0], pq[1]) + math.dist(pq[0], at) + math.dist(pq[1], want))
+            used |= {ha, hb}
+            links.append({'net': cn[pin], 'a': list(ha), 'b': list(hb), 'over': [], 'socks': [],
+                          'mm': round(math.dist(ha, hb) * PITCH), 'decouple': '%s to %s pin %s' % (cap, chip, vp if cn[pin] != 'GND' else gp)})
+            partner[a].add(b); partner[b].add(a)
+
+    def closure(i):
+        out, stack = {i}, [i]
+        while stack:
+            for j in partner[stack.pop()]:
+                if j not in out:
+                    out.add(j); stack.append(j)
+        return out
 
     def overlap(ha, hb):
         # links lying along the same row over each other's holes are hard to fit
@@ -354,7 +406,8 @@ def stripboard():
         return hit, socks
 
     for net, ss in sorted(by_net.items()):
-        done, todo = [ss[0]], ss[1:]
+        c0 = closure(ss[0])
+        done, todo = [i for i in ss if i in c0], [i for i in ss if i not in c0]
         while todo:
             best = None
             for a in done:
@@ -383,8 +436,48 @@ def stripboard():
             hops = len(hit) + 2 * len(socks)
             links.append({'net': net, 'a': list(ha), 'b': list(hb), 'over': [pins[p][0] + ('.' + pins[p][1] if pins[p][1] else '') for p in hit],
                           'socks': socks, 'mm': round(math.dist(ha, hb) * PITCH * (1.2 if hops else 1) + 5 * hops)})
-            done.append(b)
-            todo.remove(b)
+            for j in closure(b):
+                if j in todo:
+                    done.append(j)
+                    todo.remove(j)
+    # the decoupling loops, through copper (2.54 mm a hole) and wire
+    adj = collections.defaultdict(list)
+    for x, y0, y1 in segs:
+        for y in range(y0, y1):
+            adj[(x, y)].append(((x, y + 1), PITCH)); adj[(x, y + 1)].append(((x, y), PITCH))
+    for l in links:
+        a, b = tuple(l['a']), tuple(l['b'])
+        adj[a].append((b, l['mm'])); adj[b].append((a, l['mm']))
+
+    def path(a, b):
+        d, q = {a: 0}, [(0, a)]
+        while q:
+            c, u = heapq.heappop(q)
+            if u == b:
+                return c
+            if c > d[u]:
+                continue
+            for v, w in adj[u]:
+                if c + w < d.get(v, 1e9):
+                    d[v] = c + w
+                    heapq.heappush(q, (c + w, v))
+        return None
+    loops = {}
+    for cap, (chip, vp, gp) in sorted(DECOUPLE.items()):
+        if cap not in SB:
+            continue
+        cn = nets_of(cap)
+        lv = next(at for pin, at in SB[cap].items() if cn[pin] != 'GND')
+        lg = next(at for pin, at in SB[cap].items() if cn[pin] == 'GND')
+        pv, pg = path(lv, SB[chip][vp]), path(lg, SB[chip][gp])
+        chip_len = math.dist(SB[chip][vp], SB[chip][gp]) * PITCH
+        if pv is None or pg is None:
+            errors.append('%s: not connected to %s\'s supply pins' % (cap, chip))
+            continue
+        loops[cap] = round(pv + pg + chip_len)
+        if loops[cap] > 2 * chip_len + LOOP_SLACK:
+            errors.append('%s: decoupling loop for %s is %d mm (at most %d)' % (cap, chip, loops[cap], 2 * chip_len + LOOP_SLACK))
+    LOOPS.clear(); LOOPS.update(loops)
     # every stripboard pin with a net shares it with something
     count = collections.Counter(v[2] for v in pins.values())
     for xy, (ref, pin, net) in pins.items():
@@ -557,6 +650,8 @@ def build():
             part['kind'] = 'jp'
         cells, fit = body(ref)
         part['fit'] = fit
+        if ref in DECOUPLE:
+            part['decouple'] = {'chip': DECOUPLE[ref][0], 'loop': LOOPS.get(ref)}
         if fit == 'standing':                     # the body goes over the end with the most room
             taken = set(pins) | {xy for r2 in SB for xy in body(r2)[0]}
             room = lambda h: sum((h[0] + dx, h[1] + dy) not in taken for dx in (-1, 0, 1) for dy in (-1, 0, 1))

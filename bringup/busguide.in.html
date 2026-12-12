@@ -393,6 +393,7 @@ function card() {
       } else if (p.fit === 'standing') note = `Stand it on end, its body upright over strip ${p.bodyAt[0] + 1}, hole ${p.bodyAt[1] + 1} (the end with room), the other lead bent down beside it.`;
       else if (p.fit === 'flat') note = 'Lying flat over the holes shown: bend the leads close to the body.';
       if (p.kind === 'cap' && p.ref !== 'C7') rows.push(['Polarity', 'none: a ceramic capacitor goes in either way round']);
+      if (p.decouple) rows.push(['Decoupling', `${esc(p.decouple.chip)}'s: one lead on its supply strip right by the pin, the other joined to its other supply pin by a link of its own (the "own link" steps). Loop about ${p.decouple.loop} mm through copper and wire. Keep the leads short`]);
       if (p.ref === 'PWR') rows.push(['Polarity', `pin 1 (strip ${p.pins.find(q => q.n === '1').at[0] + 1}) is <b>+5 V</b>, pin 2 (strip ${p.pins.find(q => q.n === '2').at[0] + 1}) is <b>GND</b>, as labelled on the drawing. Swapped, the Elf's 5 V would go backwards into every chip`]);
       if (p.ref === 'C7') rows.push(['Polarity', `electrolytic: + to strip ${p.pins.find(q => q.net.startsWith('+')).at[0] + 1}, hole ${p.pins.find(q => q.net.startsWith('+')).at[1] + 1} (+5 V); the striped lead to GND`]);
       if (p.kind === 'dio') rows.push(['Band', `the cathode band (K) goes to ${(() => { const k = p.pins.find(q => q.n === 'K').at; return `strip ${k[0] + 1}, hole ${k[1] + 1}`; })()}`]);
@@ -412,6 +413,7 @@ function card() {
     rows.push(['From', `perfboard <b>${esc(it.a)}</b> · ${ph(it.ah)}`], ['To', `stripboard <b>${esc(it.b)}</b> · ${sh(it.bh)}`], ['Signal', esc(it.net)]);
   } else {
     rows.push(['From', sh(it.a)], ['To', sh(it.b)], ['Signal', esc(it.net)], ['Length', `about ${it.mm} mm; insulated wire on the parts side`]);
+    if (it.decouple) rows.push(['Why', `<b>${esc(it.decouple)}</b>: the capacitor's own link, its return path to the chip. Run it as short and direct as you can`]);
     if ((it.over && it.over.length) || (it.socks && it.socks.length))
       rows.push(['Route', `<b>not straight</b>: the drawn line would cross ${[...(it.over || []), ...(it.socks || []).map(s => s + "'s socket")].map(esc).join(', ')}. Run it round them (round a socket's end, not under it), and cut it long`]);
     note = 'A link joins two pieces of strip that carry the same signal. Any free hole on each piece would do; these are the closest.';
