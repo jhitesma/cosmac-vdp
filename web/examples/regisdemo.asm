@@ -1,5 +1,5 @@
 ; Demo: ReGIS graphics on Q at 4800 baud, for the card's Q terminal (no card
-; on the bus needed; the TXB0108 breakout carries Q). The Elf draws a VT340
+; on the bus needed; the TXS0108E breakout carries Q). The Elf draws a VT340
 ; style picture: a title, concentric circles computed on the 1802 (radius in
 ; decimal, as ReGIS wants), a filled triangle, a curve, a row of flowers
 ; from one macrograph, then leaves ReGIS and prints text over the picture.

@@ -1,6 +1,6 @@
 ; Demo: Tektronix 4014 plates computed and drawn live by an 1802 on Q
 ; at 4800 baud, for the card's Q terminal (no card on the bus needed; the
-; TXB0108 breakout carries Q). A 4014 is a storage tube: no erasing but the whole screen, so the show
+; TXS0108E breakout carries Q). A 4014 is a storage tube: no erasing but the whole screen, so the show
 ; is a series of plates drawn live, as a 1970s plotter demo would be. The
 ; 1802 does the arithmetic and the 4014's address encoding itself, sending
 ; only the bytes of an address that changed (SPEC §3.5):

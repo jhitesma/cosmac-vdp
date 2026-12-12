@@ -352,6 +352,23 @@ and 26-28 us with qterm text scrolling. The figure is wall-clock per
 line, so a core 0 line interrupted by the bus/line service, Q edges or
 USB counts that time too. To do: record which core drew the slowest
 line and its time with interrupts excluded, before trusting the margin.
+**2026-12-12 (user): tekdemo runs on the Elf** through the breakout:
+`[Tektronix 4014 graphics]`, 5459 bytes at 1200 baud, 1 framing error
+(likely at a start-up or hand-over, not counted further), edge ring
+peak 19 of 1024; slowest line 31 us of 31.7, 0 late (core 0 drew 482 k
+of 3.56 M lines). **tekscene runs too:** 42,938 bytes at 4800 baud, 2
+framing errors, edge ring peak 72 of 1024; slowest line 38 us of 31.7,
+0 late (core 0 drew 1.21 M of 10.1 M lines). **LIFE-5 runs too** (same
+boot, after tekscene): ~37,700 more bytes at 4800 baud with 1 more
+framing error (3 in all); the edge ring peak rose from 72 to **90**,
+where make test's replay estimates ~1 for LIFE-5. Likely cause: the
+model doesn't stall core 0's main loop, the card does while it prints
+to the USB console (the `s` status itself, the `[text]`/`[ReGIS]` lines
+and the counter's text); unconfirmed. Harmless at 90 of 1024, but the
+estimate and the board disagree. Slowest line 38 us, 0 late. **All
+LIFE-5 keys work as in the emulator (user):** 0 counter, 1 new soup, 2
+background, 3 colour. A further 28,300 bytes with no new framing errors
+(3 in 108,951), ring peak still 90, slowest line 37 us, 0 late.
 **2026-12-07: firmware (F4).** SW3 = 0 or 7 takes the card off the bus,
 as proposed above (SPEC §3.2 now says so; user to confirm). The firmware
 starts with INP answers off (console `d` turns them on) so D0-D7 are
@@ -905,6 +922,14 @@ most 1 of 1024 edges waiting). Found on the way: the engine uses RB and RC,
 the putc entry points, so SENDGEN and SOUP reload them. **Next:** run it on
 the Elf II through the breakout (`make demo` -> build/life5.hex,
 cosmac-loader), then the PR to jhitesma/cosmac-color-life.
+**Done 2026-12-12 (user, on the Elf II through the breakout):** every Q
+demo runs on hardware and matches the emulator: qterm, tekdemo,
+tekscene, regisdemo, regisscene, LIFE-5 with all four keys. 3 framing
+errors in 108,951 bytes at 4800 baud; edge ring peak 90 of 1024 (101 in
+regisscene), above make test's estimates for LIFE-5 (~1), probably
+console printing stalling core 0 (Q-15). Recordings: YouTube playlist
+https://www.youtube.com/playlist?list=PLX9XPnw_PhqE (the user's). Next
+here: the PR to jhitesma/cosmac-color-life.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
@@ -1157,6 +1182,13 @@ pressed repeatedly with no echo, late lines ~0, slowest line well under
 prints; 0 late of 660,296 lines, slowest line 16 us of 31.7 (estimated
 ~17 from the instruction count), core 0 drawing only ~1,000 lines between
 presses: core 1 carries the picture alone with half its time spare.
+**2026-12-11/12 (user, on the Elf II through the breakout): F1 on
+hardware.** The EF-line loader loads programs into the real Elf II and
+the Q terminal decodes text, Tek 4014 and ReGIS at 1200 and 4800 baud
+with ~1 framing error in 36,000 bytes; 0 late lines throughout, but the
+slowest line reached 37-38 us of 31.7 under ReGIS and tekscene (26-28
+with qterm text scrolling, 31 with tekdemo): wall-clock, so interrupts
+are included; to measure per core without them (Q-15).
 
 ### Q-12 · Palette writes during the frame ("racing the beam")
 The OUT 2 demo (`web/examples/out2.asm`) rewrites the floor's 128 palette

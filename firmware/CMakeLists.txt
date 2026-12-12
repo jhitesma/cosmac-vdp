@@ -12,7 +12,7 @@ set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
 # Two builds: cosmac_vdp for the bus card (74LVC06A open-drain loader
-# lines), cosmac_vdp_txb for the interim TXB0108 breakout (bringup/BREAKOUT.md).
+# lines), cosmac_vdp_txb for the interim TXS0108E breakout (bringup/BREAKOUT.md).
 function(vdp_firmware name txb)
 add_executable(${name}
     src/main.c

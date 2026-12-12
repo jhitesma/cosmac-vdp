@@ -57,7 +57,7 @@ module); the spec is the contract and hardware conforms to it.
   fetched at a pinned commit (network on first run). Run it after any CPU
   change; CI runs it.
 - `make fw` builds the RP2350 firmware to `build/fw/cosmac_vdp.uf2`, and
-  `cosmac_vdp_txb.uf2` for the interim TXB0108 breakout
+  `cosmac_vdp_txb.uf2` for the interim TXS0108E breakout
   (`bringup/BREAKOUT.md`) (ARM toolchain + `PICO_SDK_PATH`, both in the
   dev container). Firmware milestones are tagged `fw-f1` (test pattern,
   Q terminal) to `fw-f4` (the whole card); see Q-11.

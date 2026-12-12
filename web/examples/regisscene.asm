@@ -1,5 +1,5 @@
 ; Demo: a ReGIS demoscene show on Q at 4800 baud, for the card's Q terminal
-; (no card on the bus needed; the TXB0108 breakout carries Q). An 1802 at
+; (no card on the bus needed; the TXS0108E breakout carries Q). An 1802 at
 ; 1.79 MHz sends about 480 bytes a second, so the animation is done the way
 ; a VT340 allows it to be cheap: every frame is one macrograph call, two
 ; bytes, that the card replays at once (SPEC §3.5, plans/regis.md).

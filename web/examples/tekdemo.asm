@@ -1,5 +1,5 @@
 ; Demo: Tektronix 4014 graphics on Q, for the card's Q terminal (no card
-; on the bus needed; the TXB0108 breakout carries Q). The Elf draws a
+; on the bus needed; the TXS0108E breakout carries Q). The Elf draws a
 ; curve-stitched star, four quadrants of 21 straight lines, and two lines
 ; of text, then does it again every few seconds. The card shows it in
 ; phosphor green (firmware/src/tek.c, SPEC §3.5). The same bytes drive

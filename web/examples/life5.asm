@@ -2,7 +2,7 @@
 ; =====================================================================
 ;  LIFE-5  colour Life in ReGIS on Q  --  for a 32K Elf II at 1.79 MHz
 ;  The card's Q terminal (SPEC §3.5) draws it: no card on the bus, only
-;  Q (the TXB0108 breakout carries it).  4800 baud, 8N1, inverted.
+;  Q (the TXS0108E breakout carries it).  4800 baud, 8N1, inverted.
 ;  Field: 64 x 32 cells, torus, each cell 10 x 15 pixels.
 ; =====================================================================
 ;  How

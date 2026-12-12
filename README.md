@@ -18,10 +18,16 @@ Membership Card, or anything else with an 1802 and a few spare I/O ports.
   §3.5). Demos: `tekscene`, `regisscene` and `life5` (colour Life) in the emulator.
 
 Status: **work in progress.** Spec v0.2, the reference model and emulator
-are done; stage 1 (the RP2350 module and HDMI) shows its test pattern on a
-real monitor; the card's firmware is written and host-tested against the
-model; stage 2, the Elf II bus card, is next. Project page, emulator
-and build guides: **https://jhitesma.github.io/cosmac-vdp/**
+are done. Stage 1 (the RP2350 module and HDMI) runs the card's whole
+firmware on a real monitor, with no late lines. Through an interim
+level-shifter breakout (three wires: [`bringup/BREAKOUT.md`](bringup/BREAKOUT.md)),
+a real AVI Elf II loads programs over the card's USB port and draws on
+it over Q: text, Tektronix 4014 and ReGIS, every Q demo including LIFE-5,
+matching the emulator (December 2026;
+[recordings](https://www.youtube.com/playlist?list=PLX9XPnw_PhqE)).
+Stage 2, the Elf II bus card that puts the card on the 1802's ports, is
+being built. Project page, emulator and build guides:
+**https://jhitesma.github.io/cosmac-vdp/**
 
 | | |
 |---|---|
