@@ -3,52 +3,57 @@ card for CDP1802 systems, RP2350B on a Waveshare Core2350B module).
 Before we do anything else, read these files in order:
 
 1. CLAUDE.md — commands, layout and the rules that matter
-2. SPEC.md — the card's contract (§3.4 the loader, §3.5 the Q terminal)
-3. plans/outstanding-questions.md — concerns ranked by severity; Q-15's
-   entries from 2026-12-08 to 2026-12-11 are the breakout bring-up
-4. bringup/BREAKOUT.md — the interim level-shifter breakout (the chip is
-   a TXS0108E; screen each board; the CDP1861 comes out)
-5. bringup/BUSCARD.md and bringup/bus.html (busguide.py) — the
-   stripboard build, next
+2. plans/roadmap.md — the order of work (new 2026-12-12): stage 2 now,
+   then the gate (an ELF II build of LIFE-4, and OUT 2, on hardware),
+   then experiments (Q-25) before the final PCB
+3. plans/outstanding-questions.md — concerns ranked by severity; Q-15
+   (stage 2 and the breakout bring-up), Q-24 (LIFE-5), Q-25 (historic
+   COSMAC video chips as card modes, an idea for later)
+4. bringup/BUSCARD.md and bringup/bus.html (busguide.py) — the stripboard
+   build, next
+5. SPEC.md §3.5 — the Q terminal (changed 2026-12-12: a register reset
+   from outside also resets the terminal)
 
 Then summarize:
 
-- Where we left off (last commit: 9fdbc2e, then this wrap; make test: pass; firmware
-  unchanged, `cosmac_vdp_txb.uf2` on the board). **On the real Elf II
-  through the breakout:** the EF-line loader works (`--clock-ef 3
-  --data-ef 1`; cosmac-loader keeps its EF2/EF3 defaults, decided
-  2026-12-09), qterm text, and regisdemo and regisscene run; the Q
-  terminal is clean (2 framing errors in 35,262 bytes at 4800 baud
-  during regisscene, edge ring peak 101 of 1024). Yesterday's Q noise was
-  a loose wire. The translucent, tearing ball in regisscene is by design
-  and the emulator shows the same.
-- Open from the hardware runs (Q-15): the loader only loaded with the
-  scope probe on B1 (TXS0108E ringing; try 100 pF on B1/B2 to GND);
-  one-off vertical stripes over the first regisdemo picture, gone after
-  a reset (DVI link or the capture device); **slowest line 38 us of
-  31.7 during regisscene** (0 late; wall-clock, interrupts included;
-  measure per core without interrupts before trusting the margin); the
-  latent both-edges skip in `qterm_rp.c` (`on_edge` drops a real edge on
-  a bounce; reading the pin's level in the ISR would fix it).
-- tekdemo and tekscene work too (2026-12-12; tekscene: 2 framing
-  errors in 42,938 bytes at 4800 baud, slowest line 38 us, 0 late). LIFE-5 runs too (ring peak 90 against an estimate of
-  ~1: probably console printing stalling core 0; Q-15). All its keys (0 counter, 1 new soup, 2
-  background, 3 colour) work as in the emulator. Next: the stripboard
-  (DigiKey parts arrived; bus.html's first step checks the board's
-  orientation in the slot). A minimal 74LVC06A + 74LVC245A loader/Q test
-  is planned in Q-15 if wanted first.
-- Fixed 2026-12-12, not yet on the board (flash the new
-  `cosmac_vdp_txb.uf2`, `make demo` for regisdemo.hex): regisdemo now
-  starts with ESC c; a register reset (console `r`, CTRL.RESET, /CLEAR)
-  now resets the Q terminal too (SPEC §3.5), so ReGIS shows again.
-- Setup: Windows, Git Bash, cosmac-loader at /d/gits/cosmac-loader with
-  a .venv (`python bin/cosmac-load ...`); console via
+- Where we left off (last commit: the session wrap after 675aa64, pushed;
+  make test: pass). On a real AVI ELF II through the interim TXS0108E
+  breakout, the EF-line loader works and every Q demo runs, matching the
+  emulator: qterm, tekdemo, tekscene, regisdemo, regisscene, LIFE-5 with
+  all keys (Q at 4800 baud: 3 framing errors in 108,951 bytes;
+  recordings: https://www.youtube.com/playlist?list=PLX9XPnw_PhqE).
+  Fixed and pushed 2026-12-12, **not yet flashed to the board**:
+  regisdemo starts with ESC c; the console's `r` (and /CLEAR,
+  CTRL.RESET) resets the Q terminal so ReGIS shows again (flash the new
+  `cosmac_vdp_txb.uf2`, resend regisdemo.hex).
+- LIFE-5 in jhitesma/cosmac-color-life: branch `life5-cosmac-vdp-q`
+  pushed (unit `variants/cosmac-vdp-q`, its source moved there; that repo
+  now vendors this repo's model at af54a60 incl. qterm/regis/machine).
+  **The PR isn't opened yet**: `gh` in the container isn't logged in
+  (`! gh auth login`, or the user opens
+  https://github.com/jhitesma/cosmac-color-life/compare/main...life5-cosmac-vdp-q;
+  the description was drafted in the session's scratchpad: rewrite it
+  from the branch's commit message if lost). After it merges: delete
+  `tools/life5.py` and its staleness test here, mark
+  `web/examples/life5.asm` as a copy, update CLAUDE.md (Q-24).
+- Open from the hardware runs (Q-15): the loader needed the scope probe
+  on B1 once (TXS0108E ringing; 100 pF on B1/B2 to try); one-off
+  vertical stripes on HDMI; **slowest line 37-38 us of 31.7** under
+  ReGIS/tekscene (0 late; wall-clock incl. interrupts; measure per core
+  without them); edge ring peak 90 against an estimate of ~1 for LIFE-5
+  (likely console printing stalling core 0); the both-edges skip in
+  `qterm_rp.c` is a latent weakness.
+- Next on hardware: the stripboard parts arrived; the minimal 74LVC06A +
+  74LVC245A loader/Q test (Q-15) or straight to the stripboard (bus.html;
+  its first step checks orientation in the slot). Normal
+  `cosmac_vdp.uf2` with the real level shifters, not `_txb`.
+- Setup: Windows, Git Bash, cosmac-loader at /d/gits/cosmac-loader with a
+  .venv (`python bin/cosmac-load ... --clock-ef 3 --data-ef 1`; its
+  defaults stay EF2/EF3, decided 2026-12-09); console
   `python -m serial.tools.miniterm COMx 115200` (console MI_00, loader
-  MI_02; numbers change on replug).
-- Later: the LIFE-5 PR to jhitesma/cosmac-color-life; `gh` in the
-  container isn't logged in (`! gh auth login`).
+  MI_02).
 
-First thing to discuss: the stripboard build (screen, and the
-console's `s` line), then the stripboard.
+First thing to discuss: the stripboard build (or the minimal test
+first), and opening the LIFE-5 PR.
 
 Don't propose code yet. After your summary, ask me how to proceed.
