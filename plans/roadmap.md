@@ -1,0 +1,53 @@
+# Roadmap
+
+The order the card is being built in. The spec leads, the reference model
+follows it, the firmware matches the model, and hardware is proven on the
+bench before anything is committed to a PCB. Details and history of each
+step are in `outstanding-questions.md` (the Q numbers below).
+
+## Done
+
+- **Spec v0.2, reference model, emulator, conformance suite** (Q-05, Q-06,
+  Q-07). The emulator is on GitHub Pages.
+- **Stage 1 hardware: video out.** Core2350B and HDMI on perfboard; the
+  whole card's firmware runs on it with no late lines (Q-02, Q-11).
+- **The Q terminal on a real Elf II** (2026-12-11/12), through an interim
+  TXS0108E breakout: the EF-line loader, text, Tektronix 4014 and ReGIS,
+  every Q demo including LIFE-5 (Q-15, Q-24). LIFE-5 went to
+  jhitesma/cosmac-color-life as its sixth unit.
+
+## Now: stage 2, the Elf II bus card (stripboard)
+
+The card on the 1802's ports, on the 41 × 34 stripboard that is also the
+Elf II slot card (`bringup/bus.html`, Q-15, Q-20).
+
+1. A minimal test with the specified parts: the 74LVC06A's two loader
+   gates and one 74LVC245A channel for Q (planned in Q-15).
+2. Build the stripboard, then `bringup/BUSCARD.md`'s steps: the bus
+   monitor, INP answers, the conformance suite on hardware (Q-11), DMA
+   loading (Q-19).
+3. **The gate for what follows: LIFE-4 and OUT 2 (`out2.asm`, the PE Elf
+   demos) running on real hardware.**
+
+## Next: experiment before the hardware is final
+
+Once that gate is passed, and before the PCB is finalized, try what the
+stripboard can be extended to do, so a PCB revision carries every line
+those features need:
+
+- **Historic COSMAC video chips, emulated on the card** (Q-25): TMS9918A,
+  CDP1861 Pixie, CDP1864, CDP1869/1870 VIS, each a card mode that runs
+  software written for the real chip.
+- Anything else found worth trying by then (the CLKOUT register, Q-13 and
+  Q-23; memory on the card, Q-21, shelved).
+
+## Then: final hardware
+
+- The assembled Elf II card (`elf2-card` branch, rev A, Q-17), updated with
+  whatever the experiments added, and the through-hole bring-up PCB (Q-18).
+
+## Later: software for it
+
+- Games built around the card's strengths (the 1802 decides, the card moves
+  pixels): a visually rich match-three, then a Zelda-style exploration and
+  puzzle game. Not designed yet (user, 2026-12-12).

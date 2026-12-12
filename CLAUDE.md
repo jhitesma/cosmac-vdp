@@ -78,6 +78,9 @@ module); the spec is the contract and hardware conforms to it.
 ## Layout
 
 - `SPEC.md` the contract: header, ports, register map, modes, reset state.
+- `plans/roadmap.md` the order of work (stage 2, the gate of LIFE-4 and OUT 2
+  on hardware, experiments before the final PCB); `plans/outstanding-questions.md`
+  the open concerns behind each step.
 - `bringup/` bring-up: `wiring.py` netlist (generates `wiring.svg`),
   `BRINGUP.md`, `testpattern.png`; stage 2, the Elf II bus card:
   `buscard.py` (generates `buscard.svg`, checked against

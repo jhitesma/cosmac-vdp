@@ -953,6 +953,35 @@ the count moved since its last byte (its own ESC c and ESC ETX don't
 count). Tests in model/test/qterm.test.js and firmware/test/regis_test.c.
 Not yet on the board: flash the new cosmac_vdp_txb.uf2.
 
+### Q-25 · Historic COSMAC video chips as card modes — idea
+Raised 2026-12-12 (user): could the card also emulate the period video
+chips of cosmac-color-life's units, above all RCA's own (the CDP1861
+"Pixie" of the VIP and the Elf II, the CDP1864, the CDP1869/1870 VIS), so
+software written for them runs unmodified? The RP2350 has the room: their
+pictures (64 × 128 for the 1861) are trivial next to what it draws now.
+The bus is the hard part, chip by chip:
+- **TMS9918A (LIFE-3):** on I/O ports like this card's own registers, so
+  the stage 2 bus card already sees all it needs. Firmware only: the
+  9918's registers and 16 KB VRAM, its 256 × 192 picture scaled up, its
+  interrupt on /INT or an EF line.
+- **CDP1861:** fetches its picture by 1802 DMA-out cycles at exact times
+  in each line, and raises INTERRUPT and EF1 in step with the frame. The
+  card would drive /DMA_OUT and /INT at those times (PIO, cycle-exact) and
+  read the data bus during the DMA cycles, which needs SC0/SC1 (slot pins
+  26 and 22) to tell them apart: a couple more lines on the bus card. The
+  Elf II's own 1861 must be out (it answers every odd port anyway).
+- **CDP1864:** the 1861's scheme plus colour RAM selected by memory
+  address: needs the address bus, which the card doesn't watch.
+- **CDP1869/1870 VIS:** page and character memory mapped into the 1802's
+  address space: needs the multiplexed address bus captured (A8-A15 at
+  TPA). The largest bus-card change.
+Each would be a SPEC section first, then the model (cosmac-color-life's
+emulators of these chips are references to test against), then the
+firmware. **Decided 2026-12-12 (user):** after the planned work: once
+LIFE-4 and OUT 2 run on real hardware (stage 2, the stripboard), and
+before the hardware and PCB are final, so a PCB revision carries any
+lines these need. In `plans/roadmap.md`.
+
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
 D3 1N4001 → VR1 LM7805 → +5 V, with no diode from VO to VI, so feeding
