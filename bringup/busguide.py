@@ -136,7 +136,7 @@ SB.update({
     'JP9': {'1': (31, 10), '2': (30, 10)},
     'R28': {'1': (39, 13), '2': (38, 13)},
     'R23': {'1': (40, 3), '2': (39, 3)},
-    'C4': {'1': (11, 3), '2': (11, 2)},
+    'C4': {'1': (6, 1), '2': (5, 1)},
     'C1': {'1': (22, 8), '2': (21, 8)},
     'C2': {'1': (33, 9), '2': (32, 9)},
     'C3': {'1': (40, 13), '2': (40, 14)},
@@ -208,7 +208,7 @@ FLAT_MIN = {'R': 4, 'D': 4}
 # be at most that plus LOOP_SLACK.
 DECOUPLE = {'C1': ('U2', '20', '10'), 'C2': ('U3', '20', '10'), 'C3': ('U5', '14', '7'),
             'C4': ('U4', '20', '10'), 'C5': ('U6', '14', '7')}
-LOOP_SLACK = 22        # mm, a rule of thumb (U5's adapter adds its own traces anyway)
+LOOP_SLACK = 30        # mm, a rule of thumb: a link round a socket's end, U5's adapter traces
 
 
 def body(ref):
@@ -281,6 +281,8 @@ def stripboard():
             if any((x + dx, y + dy) in chip_cells for x, y in cells | {a, b} for dx, dy in side):
                 errors.append('%s lies against a socket: no room for its body' % ref)
     for xy, v in pins.items():
+        if v[0][0] == 'C' and xy[1] in (S_ROW, T_ROW):
+            errors.append('%s.%s at %s is in a header row: no room beside the Dupont housings' % (v[0], v[1], xy))
         if xy[1] > FINGER_ROW - SLOT_ROWS:
             errors.append('%s.%s at %s is in the slot' % (v[0], v[1], xy))
     unused = set()
@@ -342,6 +344,47 @@ def stripboard():
         if n and not n.startswith(('nc:', 'bus:')):
             by_net[n].append(i)
     links, used = [], set()
+    # A link lies on the parts side: running straight over another part's pin
+    # or along a header row it can't; over a socket it must go round an end.
+    # Those cost extra, so the router avoids them where it can, and what is
+    # left is named in the step (over).
+    pin_holes = [xy for xy in pins if xy[1] <= FINGER_ROW]
+    wall = {}             # holes a link can't run straight across: a socket, pin rows and all;
+    for ref in CHIPS:     # U5's adapter: its two female headers (it is open between them)
+        xs, ys = [q[0] for q in SB[ref].values()], [q[1] for q in SB[ref].values()]
+        rows = range(min(ys), max(ys) + 1) if body(ref)[1] == 'socket' else (min(ys), max(ys))
+        for x in range(min(xs), max(xs) + 1):
+            for y in rows:
+                wall[(x, y)] = ref
+
+    def over(a, b):
+        lo_x, hi_x, lo_y, hi_y = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        n2 = dx * dx + dy * dy or 1
+        hit = []
+        for p in pin_holes:
+            if p == a or p == b or not (lo_x - 1 <= p[0] <= hi_x + 1 and lo_y - 1 <= p[1] <= hi_y + 1):
+                continue
+            t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / n2))
+            if math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]) < 0.35:
+                hit.append(p)
+        steps = 8 * max(abs(dx), abs(dy), 1)
+        socks = sorted({wall[c] for c in ((round(a[0] + dx * i / steps), round(a[1] + dy * i / steps)) for i in range(steps + 1))
+                        if c in wall and c not in (a, b)})
+        return hit, socks
+
+    def length(a, b, socks):
+        """mm of wire for a link from a to b that goes round the sockets it would cross:
+        by the nearer corner of each (one hole out), else straight."""
+        if not socks:
+            return math.dist(a, b) * PITCH
+        best = math.dist(a, b)
+        for ref in socks:
+            xs, ys = [q[0] for q in SB[ref].values()], [q[1] for q in SB[ref].values()]
+            corners = [(x, y) for x in (min(xs) - 1, max(xs) + 1) for y in (min(ys) - 1, max(ys) + 1)]
+            best = max(best, min(math.dist(a, c) + math.dist(c, b) for c in corners))
+        return best * PITCH
+
     seg_of = {}
     for i, (x, y0, y1) in enumerate(segs):
         for y in range(y0, y1 + 1):
@@ -361,11 +404,19 @@ def stripboard():
             if not fa or not fb:
                 errors.append('%s: no free hole for its own link to %s pin %s' % (cap, chip, vp if cn[pin] != 'GND' else gp))
                 continue
-            ha, hb = min(((p, q) for p in fa for q in fb),
-                         key=lambda pq: math.dist(pq[0], pq[1]) + math.dist(pq[0], at) + math.dist(pq[1], want))
+            def cost(pq):              # round a socket it would cross; over a pin, no
+                hit, socks = over(*pq)
+                return (length(pq[0], pq[1], socks) / PITCH + math.dist(pq[0], at) + math.dist(pq[1], want)
+                        + (0 if socks else 40 * len(hit)))
+            ha, hb = min(((p, q) for p in fa for q in fb), key=cost)
             used |= {ha, hb}
-            links.append({'net': cn[pin], 'a': list(ha), 'b': list(hb), 'over': [], 'socks': [],
-                          'mm': round(math.dist(ha, hb) * PITCH), 'decouple': '%s to %s pin %s' % (cap, chip, vp if cn[pin] != 'GND' else gp)})
+            hit, socks = over(ha, hb)
+            if socks:
+                hit = []                   # it goes round the socket, not over these
+            links.append({'net': cn[pin], 'a': list(ha), 'b': list(hb),
+                          'over': [pins[p][0] + ('.' + pins[p][1] if pins[p][1] else '') for p in hit], 'socks': socks,
+                          'mm': round(length(ha, hb, socks) + 3 * len(hit)),
+                          'decouple': '%s to %s pin %s' % (cap, chip, vp if cn[pin] != 'GND' else gp)})
             partner[a].add(b); partner[b].add(a)
 
     def closure(i):
@@ -384,27 +435,6 @@ def stripboard():
         return sum(1 for l in links if l['a'][1] == l['b'][1] == ha[1]
                    and min(l['a'][0], l['b'][0]) < hi and max(l['a'][0], l['b'][0]) > lo)
 
-    # A link lies on the parts side: running straight over another part's pin
-    # or along a header row it can't; over a socket it must go round an end.
-    # Those cost extra, so the router avoids them where it can, and what is
-    # left is named in the step (over).
-    pin_holes = [xy for xy in pins if xy[1] <= FINGER_ROW]
-
-    def over(a, b):
-        lo_x, hi_x, lo_y, hi_y = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        n2 = dx * dx + dy * dy or 1
-        hit = []
-        for p in pin_holes:
-            if p == a or p == b or not (lo_x - 1 <= p[0] <= hi_x + 1 and lo_y - 1 <= p[1] <= hi_y + 1):
-                continue
-            t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / n2))
-            if math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]) < 0.35:
-                hit.append(p)
-        socks = sorted({under_ref for under_ref in (under.get((round(a[0] + dx * i / 20), round(a[1] + dy * i / 20)))
-                                                    for i in range(21)) if under_ref and under_ref in CHIPS})
-        return hit, socks
-
     for net, ss in sorted(by_net.items()):
         c0 = closure(ss[0])
         done, todo = [i for i in ss if i in c0], [i for i in ss if i not in c0]
@@ -422,7 +452,10 @@ def stripboard():
                             if best is not None and d >= best[0]:
                                 continue
                             hit, socks = over(ha, hb)
-                            d += 40 * len(hit) + 6 * len(socks)
+                            if socks:          # it goes round them: score the real length
+                                d += length(ha, hb, socks) / PITCH - math.dist(ha, hb) + 2 * len(socks)
+                            else:
+                                d += 40 * len(hit)
                             if best is None or d < best[0]:
                                 best = (d, ha, hb, b)
             if best is None:
@@ -433,9 +466,10 @@ def stripboard():
             _, ha, hb, b = best
             used |= {ha, hb}
             hit, socks = over(ha, hb)
-            hops = len(hit) + 2 * len(socks)
+            if socks:
+                hit = []
             links.append({'net': net, 'a': list(ha), 'b': list(hb), 'over': [pins[p][0] + ('.' + pins[p][1] if pins[p][1] else '') for p in hit],
-                          'socks': socks, 'mm': round(math.dist(ha, hb) * PITCH * (1.2 if hops else 1) + 5 * hops)})
+                          'socks': socks, 'mm': round(length(ha, hb, socks) + 3 * len(hit))})
             for j in closure(b):
                 if j in todo:
                     done.append(j)

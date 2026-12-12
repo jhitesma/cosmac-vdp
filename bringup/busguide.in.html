@@ -141,7 +141,7 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
       <li>D1 must be on the perfboard (USB 5 V to the module), so the Elf's 5 V can't reach the USB port.</li>
       <li>Chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners.</li>
       <li>The Elf's CDP1861 out (it answers the card's port 3 and drives /EF1).</li>
-      <li>Power the Elf, and plug in the module's USB with the jumper wires on S10 (+5V_MOD) and T4 (+3V3) fitted, chips still out: at each socket, VCC (pin 20, or 14 for U5 and U6) against GND (pin 10, or 7) reads 5 V for U4 and U6, 3.3 V for U2, U3, U5. Then power off, fit the chips, and follow BUSCARD.md's bring-up steps.</li>
+      <li>Power the Elf, and plug in the module's USB with the jumper wires on S10 (+5V_MOD), T4 (+3V3) and a ground (S1, S11, S20 or S29) fitted, chips still out: at each socket, VCC (pin 20, or 14 for U5 and U6) against GND (pin 10, or 7) reads 5 V for U4 and U6, 3.3 V for U2, U3, U5. Then power off, fit the chips, and follow BUSCARD.md's bring-up steps.</li>
     </ul>
     <button id="reset">Clear all ticks</button>
     <span id="confirm"><span>Clear every tick?</span><button id="yes" class="go">Clear</button><button id="no">Keep</button></span>
@@ -393,7 +393,7 @@ function card() {
       } else if (p.fit === 'standing') note = `Stand it on end, its body upright over strip ${p.bodyAt[0] + 1}, hole ${p.bodyAt[1] + 1} (the end with room), the other lead bent down beside it.`;
       else if (p.fit === 'flat') note = 'Lying flat over the holes shown: bend the leads close to the body.';
       if (p.kind === 'cap' && p.ref !== 'C7') rows.push(['Polarity', 'none: a ceramic capacitor goes in either way round']);
-      if (p.decouple) rows.push(['Decoupling', `${esc(p.decouple.chip)}'s: one lead on its supply strip right by the pin, the other joined to its other supply pin by a link of its own (the "own link" steps). Loop about ${p.decouple.loop} mm through copper and wire. Keep the leads short`]);
+      if (p.decouple) rows.push(['Decoupling', `${esc(p.decouple.chip)}'s: each lead reaches its supply pin by its own strip or by a link of its own (the links whose steps say "${esc(p.ref)} to ${esc(p.decouple.chip)} pin"). Loop about ${p.decouple.loop} mm through copper and wire. Keep the leads short`]);
       if (p.ref === 'PWR') rows.push(['Polarity', `pin 1 (strip ${p.pins.find(q => q.n === '1').at[0] + 1}) is <b>+5 V</b>, pin 2 (strip ${p.pins.find(q => q.n === '2').at[0] + 1}) is <b>GND</b>, as labelled on the drawing. Swapped, the Elf's 5 V would go backwards into every chip`]);
       if (p.ref === 'C7') rows.push(['Polarity', `electrolytic: + to strip ${p.pins.find(q => q.net.startsWith('+')).at[0] + 1}, hole ${p.pins.find(q => q.net.startsWith('+')).at[1] + 1} (+5 V); the striped lead to GND`]);
       if (p.kind === 'dio') rows.push(['Band', `the cathode band (K) goes to ${(() => { const k = p.pins.find(q => q.n === 'K').at; return `strip ${k[0] + 1}, hole ${k[1] + 1}`; })()}`]);
@@ -408,7 +408,7 @@ function card() {
     rows.push(['Do', 'file a small bevel along the bottom edge so it doesn\'t scrape the slot\'s springs; clean the copper fingers (fine abrasive pad, then alcohol); don\'t tin them']);
     rows.push(['Keep clear', 'hole rows 32-34 go into the slot: no solder, links or parts there']);
   } else if (it.pwr) {
-    rows.push(['From', `stripboard <b>PWR pin ${it.pwr}</b> · ${sh(it.bh)}`], ['To', it.pwr === '1' ? 'Elf II <b>+5 V</b>: DM2 pin 2 (or 4), or any +5 V point' : 'Elf II <b>GND</b>: DM2 pin 6 (or 8). The slot\'s pin 80 grounds the card too; this wire adds a second path']);
+    rows.push(['From', `stripboard <b>PWR pin ${it.pwr}</b> · ${sh(it.bh)}`], ['To', it.pwr === '1' ? 'Elf II <b>+5 V</b>: DM2 pin 2 (or 4), or any +5 V point' : 'Elf II <b>GND</b>: DM2 pin 6 (or 8). <b>Required</b>: it is the main ground for U4 and U6, much nearer them than the slot\'s pin 80']);
   } else if (it.group === 'Jumpers') {
     rows.push(['From', `perfboard <b>${esc(it.a)}</b> · ${ph(it.ah)}`], ['To', `stripboard <b>${esc(it.b)}</b> · ${sh(it.bh)}`], ['Signal', esc(it.net)]);
   } else {

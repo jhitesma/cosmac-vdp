@@ -320,7 +320,7 @@ drawn, four chips backwards with VCC and GND swapped (U4 on 5 V). Also
 orientation check 2 named strip 4 (/LOAD) for /DMA_IN (strip 5), bodies
 that overlapped, resistors on 3-hole spans, U5's adapter in a machined
 socket, no pre-power steps. All fixed (f02d826): bodies modelled in
-busguide.py, U5 on the user's 0.6 in adapter (pins 7 holes apart, on two
+busguide.py, U5 on the user's 0.6 in adapter (pin rows 6 steps apart: 7 holes, on two
 1x7 female headers), parts re-placed by search. The second found no
 shorts, opens, reversed chips or wrong supplies; its fit and text points
 are fixed too: links that ran over other pins (now avoided, three long
@@ -330,6 +330,17 @@ cut at the slot mouth, the 3.3 V check needing USB and the S10/T4 wires.
 Left as is: JP1/JP2's shunts sit tight between S's Dupont housings
 (tweezers). The guide also gained zoom, a hole readout under the pointer,
 and a cuts-only view (user, for checking at the bench).
+**2026-12-12: decoupling, and a third review.** The user saw C1-C5 weren't
+at their chips: their paths to the chips' other supply pins were 67-161
+mm. busguide.py now ties each 100 nF to its chip (DECOUPLE): own return
+links, loops measured through copper and wire (at most twice the chip's
+diagonal plus 30 mm, a rule of thumb). A third Fable review then found no
+electrical error (its own netlist rebuild matches) but that links were
+measured straight through sockets and U5's female headers, and C4 sat in
+a header row: sockets and the adapter's headers are now walls a link goes
+round (its length estimated round the nearer end), capacitors stay out
+of the header rows. Loops now 54-71 mm (the reviewer's own routing gave
+about 68-71). 117 cuts (8 knife), 62 links.
 **Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
 (`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
 taking it for a short pulse; but fall-rise-fall (a bounce on the falling

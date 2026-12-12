@@ -59,7 +59,7 @@ Not on the list:
   DIP. It comes as SOIC-14 with a Chip Quik PA0003C adapter. Solder the chip
   onto the adapter, then fit two 1 × 7 pin rows cut from the 1 × 40 header.
   The stripboard layout is for the user's own **0.6 in wide** adapter (pin
-  rows 7 holes apart, 5 between: `ADAPTER_GAP` in `busguide.py`, 3 for a
+  rows 6 steps apart, spanning 7 holes with 5 between: `ADAPTER_GAP` in `busguide.py`, 3 for a
   0.3 in one). It plugs into two 1 × 7 female headers, not a machined DIP
   socket, whose round contacts won't take square header pins. Two of each
   are ordered, in case one goes wrong.
