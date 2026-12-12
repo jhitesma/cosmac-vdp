@@ -27,7 +27,21 @@ Elf II slot card (`bringup/bus.html`, Q-15, Q-20).
    monitor, INP answers, the conformance suite on hardware (Q-11), DMA
    loading (Q-19).
 3. **The gate for what follows: LIFE-4 and OUT 2 (`out2.asm`, the PE Elf
-   demos) running on real hardware.**
+   demos) running on real hardware.** LIFE-4 here means an ELF II build of
+   it, as LIFE-0 has its own board and an ELF II build: its ELF II support
+   was left unfinished in jhitesma/cosmac-color-life until this card
+   proved viable (user, 2026-12-12). It differs from LIFE-4's own board in:
+   - the clock: the ELF II's fixed 1.79 MHz, no CLKOUT (key 6 has nothing
+     to do), so a generation takes several times longer (estimate it in
+     the emulator; the 160 × 116 field may suit it better);
+   - memory: 32 KB of RAM from 0000, loaded by cosmac-loader or DMA, not
+     ROM at 0000 and RAM at 8000 with variables at FF00;
+   - keys: a digit on the switches (INP 4) and IN (EF4), as LIFE-0 and
+     LIFE-5 on the ELF II, not the 74C922 on INP 1 and EF3;
+   - the card: ports 2 and 3 as now, but its /FLAG on EF2 through the bus
+     card, not EF1.
+   It belongs in cosmac-color-life's LIFE-4 unit, as a second build with
+   its own tests against the reference Life.
 
 ## Next: experiment before the hardware is final
 

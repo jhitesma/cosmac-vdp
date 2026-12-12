@@ -978,7 +978,8 @@ The bus is the hard part, chip by chip:
 Each would be a SPEC section first, then the model (cosmac-color-life's
 emulators of these chips are references to test against), then the
 firmware. **Decided 2026-12-12 (user):** after the planned work: once
-LIFE-4 and OUT 2 run on real hardware (stage 2, the stripboard), and
+LIFE-4 (an ELF II build of it, still to write in cosmac-color-life) and
+OUT 2 run on real hardware (stage 2, the stripboard), and
 before the hardware and PCB are final, so a PCB revision carries any
 lines these need. In `plans/roadmap.md`.
 
