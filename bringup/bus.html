@@ -488,12 +488,14 @@ function toggle(i, on) {
   if (on === undefined ? !ticks[id] : on) ticks[id] = Date.now(); else delete ticks[id];
   changed();
 }
-function go(i) {
+function go(i, keep) {             // keep: picked on the drawing, so stay on this board and side
   cur = Math.max(0, Math.min(IT.length - 1, i));
   const it = IT[cur];
-  if (it.board !== 'both') board = it.board;
-  if (it.group === 'Cuts') view = 'bottom';
-  else if (it.board === 'strip' && view === 'bottom') view = 'top';
+  if (!keep) {
+    if (it.board !== 'both') board = it.board;
+    if (it.group === 'Cuts') view = 'bottom';
+    else if (it.board === 'strip' && view === 'bottom' && !cutsOnly) view = 'top';
+  }
   render();
 }
 document.getElementById('list').addEventListener('click', ev => { const x = ev.target.closest('button[data-i]'); if (x) go(+x.dataset.i); });
@@ -504,7 +506,65 @@ document.getElementById('card').addEventListener('click', ev => {
   else if (id === 'next') go(cur + 1);
   else if (id === 'tick') { const was = ticks[IT[cur].id]; toggle(cur); if (!was && cur < IT.length - 1) go(cur + 1); }
 });
-document.getElementById('pic').addEventListener('click', ev => { const t = ev.target.closest('[data-k]'); if (t) go(+t.dataset.k); });
+// Click a hole: select what is in it (a cut, a link end, a pin, a header pin, a
+// wire end), else what lies over it (a body, a link passing, a knife cut beside
+// it). Clicking the same hole again steps through them.
+const same = (p, x, y) => p && p[0] === x && p[1] === y;
+const ROUTE = new Map();
+function routeCells(it) {
+  if (ROUTE.has(it)) return ROUTE.get(it);
+  const c = new Set(), p = it.route || [it.a, it.b];
+  for (let k = 0; k + 1 < p.length; k++) {
+    const [x0, y0] = p[k], [x1, y1] = p[k + 1], n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+    for (let i = 0; i <= n; i++) c.add((x0 + Math.round((x1 - x0) * i / n)) + ',' + (y0 + Math.round((y1 - y0) * i / n)));
+  }
+  ROUTE.set(it, c);
+  return c;
+}
+function itemsAt(x, y) {
+  const inHole = [], over = [];
+  IT.forEach((it, i) => {
+    if (board === 'strip') {
+      if (it.group === 'Cuts') {
+        const k = it.cut;
+        if (!k.gap && k.x === x && k.y === y) inHole.push(i);
+        else if (k.gap && k.x === x && (y === Math.floor(k.y) || y === Math.ceil(k.y))) over.push(i);
+      } else if (it.board === 'strip' && Array.isArray(it.a)) {
+        if (same(it.a, x, y) || same(it.b, x, y)) inHole.push(i);
+        else if (routeCells(it).has(x + ',' + y)) over.push(i);
+      } else if (it.group === 'Parts') {
+        const pins = it.pins ? it.pins.map(p => p[1]) : PARTS[it.ref].pins.map(q => q.at);
+        if (pins.some(p => same(p, x, y))) { inHole.push(i); return; }
+        if (it.pins) return;                                   // a header: its pins only
+        const xs = pins.map(p => p[0]), ys = pins.map(p => p[1]);
+        if (x >= Math.min(...xs) && x <= Math.max(...xs) && y >= Math.min(...ys) && y <= Math.max(...ys)) over.push(i);
+      } else if ((it.group === 'Jumpers' || it.pwr) && same(it.bh, x, y)) inHole.push(i);
+      else if (it.edge === 'fit' && y >= D.slot[0]) over.push(i);
+    } else if (it.board === 'perf' || it.group === 'Jumpers') {
+      if (same(it.ah, x, y) || (it.board === 'perf' && same(it.bh, x, y))) inHole.push(i);
+    }
+  });
+  const all = inHole.concat(over);
+  return cutsOnly ? all.filter(i => IT[i].group === 'Cuts') : all;    // only what is drawn
+}
+let picked = null;                                             // {x, y, list, n}: for stepping
+document.getElementById('pic').addEventListener('click', ev => {
+  if (lastF) {
+    const svg = document.getElementById('pic'), pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+    const x = Math.round(lastF.ix(q.x)), y = Math.round(lastF.iy(q.y));
+    const list = itemsAt(x, y);
+    if (list.length) {
+      const again = picked && picked.x === x && picked.y === y && picked.board === board;
+      const n = again ? (picked.n + 1) % list.length : 0;
+      picked = {x, y, n, board};
+      go(list[n], true);
+      if (list.length > 1) document.getElementById('readout').insertAdjacentHTML('beforeend', ` <span>· ${n + 1} of ${list.length} here: click again for the next</span>`);
+      return;
+    }
+  }
+  const t = ev.target.closest('[data-k]'); if (t) go(+t.dataset.k);
+});
 for (const x of document.querySelectorAll('[data-board]')) x.addEventListener('click', () => { board = x.dataset.board; render(); });
 for (const x of document.querySelectorAll('[data-view]')) x.addEventListener('click', () => { view = x.dataset.view; render(); });
 function setZoom(d) {
@@ -533,7 +593,7 @@ function hover(ev) {
     const on = D.parts.flatMap(p => p.pins.filter(r => r.at[0] === x && r.at[1] === y).map(r => `${p.ref} pin ${r.n}${r.l && r.l !== r.n ? ' ' + r.l : ''}`))
       .concat(D.head.filter(h => h.at[0] === x && h.at[1] === y).map(h => `${h.name} ${h.net}`))
       .concat(IT.filter(c => c.group === 'Cuts' && c.cut.x === x && c.cut.y === y && !c.cut.gap).map(c => `cut ${CUTNO[c.id]}`));
-    out.innerHTML = `Strip ${x + 1} · hole ${y + 1}` + (on.length ? ` <span>· ${esc(on.join(', '))}</span>` : '');
+    out.innerHTML = `Strip ${x + 1} · hole ${y + 1}` + (on.length ? ` <span>· ${esc(on.join(', '))}</span>` : '') + (itemsAt(x, y).length ? ' <span>· click to select</span>' : '');
   } else {
     g.innerHTML = `<circle cx="${F.X(x)}" cy="${F.Y(y)}" r="${U * .45}" fill="none" stroke="#1e88e5" stroke-width="2.5"/>`;
     out.innerHTML = `Column ${x} · row ${y} <span>from the module's top-left pad (0, 0); right and down are positive</span>`;
