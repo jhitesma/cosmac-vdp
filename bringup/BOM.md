@@ -23,9 +23,10 @@ on the perfboard, so they're not on it. Upload it to DigiKey or Mouser as
 below; *In most parts drawers* marks the lines to skip if you have them,
 and *Tayda search* the lines Tayda can supply (everything but the three
 logic chips and U5's adapter). The stripboard and the link wire have no
-part number: any 2.54 mm stripboard of at least 41 × 34 holes, and 30 AWG
-insulated wire-wrap wire for the links. It has to be that thin: several
-channels between the sockets carry four or more links.
+part number: any 2.54 mm stripboard of at least 41 × 34 holes, and any
+insulated hook-up wire for the links. Thin wire (30 AWG wire-wrap, say) is
+easiest where several links share a gap, but links can rise over and round
+parts, so it isn't required.
 
 ## The through-hole build: `bom-tht.csv`
 

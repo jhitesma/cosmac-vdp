@@ -362,7 +362,7 @@ the guide gives them. Its one electrical point: U4, the 5 V bus driver,
 reached the power input only through link chains (GND 227 mm, +5 V 167
 mm). PWR moved down a row (GND now 12 mm) and FEEDS gives U4's VCC its
 own link from PWR (45 mm). Also: the +5 V-to-S/T check excepts S10
-(D2's diode drop), 30 AWG wire is required, fit tips for R23, R25, C1,
+(D2's diode drop), thin link wire recommended (not required: links can rise over parts, user), fit tips for R23, R25, C1,
 C5, C6.
 **Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
 (`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
