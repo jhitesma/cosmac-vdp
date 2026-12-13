@@ -192,6 +192,8 @@ def labels_of(ref):
 
 
 def title_of(ref):
+    if ref == 'C6':      # buscard.py still says "at J1", the old DM header; on the stripboard it is at PWR
+        return '100 nF at the power input (PWR)'
     return EXTRA[ref][0] if ref in EXTRA else B.PARTS[ref][0]
 
 
@@ -258,7 +260,8 @@ TIPS = {   # fit notes from the reviews
     'R25': 'Stands hard against header S\'s housing with link ends around it: fit it after those links, leaning toward the top edge.',
     'C1': 'Flush against U2\'s socket edge: lean it away from the socket.',
     'C5': 'Close to U6\'s socket end: lean it away.',
-    'C6': 'Close to U4\'s socket end: lean it away.',
+    'C6': 'Just below PWR and beside U4\'s socket end: lean it toward hole 7, away from PWR.',
+    'PWR': 'End to end with U4\'s socket: fit it after the socket; if it won\'t seat beside a longer stamped socket, file the socket\'s end.',
 }
 
 

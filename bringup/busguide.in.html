@@ -139,7 +139,7 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
     <ul>
       <li>Take off the interim breakout's wires (module pads 4, 5, 6, 11) and flash <b><code>cosmac_vdp.uf2</code></b>, not <code>cosmac_vdp_txb.uf2</code>: the breakout build inverts the loader pins, which would hold /EF3 and /EF1 low here.</li>
       <li>D1 must be on the perfboard (USB 5 V to the module), so the Elf's 5 V can't reach the USB port.</li>
-      <li>Chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners. Then strip 1 (+5 V) against every S and T pin: none may beep, except S10 (+5V_MOD), which shows D2's diode drop (about 0.2 V; some meters chirp). Those go to the module's GPIO, which 5 V would destroy, and a bridged knife cut is how it would happen.</li>
+      <li>Chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners. Then strip 1 (+5 V) against every S and T pin: none may beep, except S10 (+5V_MOD): on diode test it must read about 0.2 V, D2's drop. 0 V there means D2 is bridged (strips 12 and 13). Those go to the module's GPIO, which 5 V would destroy, and a bridged knife cut is how it would happen.</li>
       <li>The Elf's CDP1861 out (it answers the card's port 3 and drives /EF1).</li>
       <li>Power the Elf, and plug in the module's USB with the jumper wires on S10 (+5V_MOD), T4 (+3V3) and a ground (S1, S11, S20 or S29) fitted, chips still out: at each socket, VCC (pin 20, or 14 for U5 and U6) against GND (pin 10, or 7) reads 5 V for U4 and U6, 3.3 V for U2, U3, U5. Then power off, fit the chips, and follow BUSCARD.md's bring-up steps.</li>
     </ul>
@@ -290,7 +290,7 @@ function drawStrip(it) {
       const top = !v && a[1] <= 1;   // J1 and J7 on the top rows: label to the left
       s += F.text(v ? a[0] + .55 : top ? a[0] - .6 : (a[0] + b[0]) / 2, v ? (a[1] + b[1]) / 2 + .15 : top ? a[1] + .15 : a[1] - .55, p.ref, `font-size="11" font-weight="700" fill="var(--ink)" text-anchor="${v ? 'start' : top ? 'end' : 'middle'}" opacity="${copper ? .5 : 1}"`);
       if (p.ref === 'PWR') for (const q of p.pins)          // which pin is which supply, on the drawing
-        s += F.text(q.at[0], q.at[1] + .95, q.net.startsWith('+') ? '+5V' : 'GND', `font-size="10" font-weight="800" fill="${q.net.startsWith('+') ? '#c0392b' : '#222'}" text-anchor="middle"`);
+        s += F.text(q.at[0], q.at[1] - .62, q.net.startsWith('+') ? '+5V' : 'GND', `font-size="10" font-weight="800" fill="${q.net.startsWith('+') ? '#c0392b' : '#222'}" text-anchor="middle"`);
     } else {
       const A = p.pins[0].at, B = p.pins[p.pins.length - 1].at, vx = (A[0] + B[0]) / 2, vy = (A[1] + B[1]) / 2, vert = A[0] === B[0];
       s += `<g opacity="${pop}">` + F.line(A, B, `stroke="#8d949b" stroke-width="2"`);
