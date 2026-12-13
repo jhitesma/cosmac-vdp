@@ -325,7 +325,8 @@ function drawStrip(it) {
   for (const l of IT) {
     if (l.board !== 'strip' || !Array.isArray(l.a) || l === it) continue;
     const d = ticks[l.id];
-    s += F.poly(l.route || [l.a, l.b], `stroke="${lc(l)}" stroke-width="${d ? 3.4 : 2.4}" stroke-opacity="${copper ? .3 : d ? .95 : .6}" stroke-linecap="round" data-k="${IT.indexOf(l)}" style="cursor:pointer"`);
+    const o = (l.bundle || 0) * 2.6;                     // links sharing a run, drawn side by side
+    s += `<g transform="translate(${copper ? -o : o} ${o})">` + F.poly(l.route || [l.a, l.b], `stroke="${lc(l)}" stroke-width="${d ? 3.4 : 2.4}" stroke-opacity="${copper ? .3 : d ? .95 : .6}" stroke-linecap="round" data-k="${IT.indexOf(l)}" style="cursor:pointer"`) + '</g>';
   }
   if (it.board === 'strip' && Array.isArray(it.a)) {
     const R = it.route || [it.a, it.b];
@@ -417,6 +418,7 @@ function card() {
   } else {
     rows.push(['From', sh(it.a)], ['To', sh(it.b)], ['Signal', esc(it.net)], ['Length', `about ${it.mm} mm; insulated wire on the parts side`]);
     if (it.decouple) rows.push(['Why', /^C\d/.test(it.decouple) ? `<b>${esc(it.decouple)}</b>: the capacitor's own link, its return path to the chip. Run it as short and direct as you can` : `<b>${esc(it.decouple)}</b>: the chip's own supply feed, so it doesn't draw its current through a chain of links`]);
+    if (it.afterIds && it.afterIds.length) rows.push(['Fit after', it.afterIds.map(id => { const m = IT.find(x => x.id === id); return m ? `${esc(m.net)} ${sh(m.a)} → ${sh(m.b)}` : ''; }).join('; ') + ': this one lies over their ends. The list already puts them first']);
     if (it.bent) rows.push(['Route', `<b>follow the drawn route</b>: it bends at ${it.route.slice(1, -1).map(p => `${p[0] + 1}/${p[1] + 1}`).join(', ')} (strip/hole) to keep off pins, sockets and U5's headers. Nothing is underneath a socket; under U5's adapter is fine, entered from its open side`]);
     note = 'A link joins two pieces of strip that carry the same signal. Any free hole on each piece would do; these are the closest.';
   }

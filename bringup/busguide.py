@@ -425,7 +425,7 @@ def stripboard():
                             dist[v], prev[v] = ng, u
                             heapq.heappush(q, (ng + math.dist(v, b), ng, v))
         if b not in dist:
-            routes[key] = (None, None)
+            routes[key] = (None, None, None)
             return routes[key]
         path, c = [b], b
         while c != a:
@@ -440,11 +440,12 @@ def stripboard():
             if d1 != d2:
                 pts.append(path[k])
         pts.append(path[-1])
-        routes[key] = (dist[b], pts if key[0] == a else pts)
+        real = sum(math.dist(path[k], path[k + 1]) for k in range(len(path) - 1))
+        routes[key] = (real, pts, path)
         return routes[key]
 
     def link(net, ha, hb, **extra):
-        n, pts = route(ha, hb)
+        n, pts, path = route(ha, hb)
         straight = len(pts) == 2
         return dict(net=net, a=list(ha), b=list(hb), route=[list(p) for p in pts], bent=not straight,
                     mm=round(n * PITCH + 4), over=[], socks=[], **extra)
@@ -551,6 +552,21 @@ def stripboard():
                 if j in todo:
                     done.append(j)
                     todo.remove(j)
+    # Fitting order: a link whose route passes over another link's end hole lies
+    # on top of it, so it goes in after that one. Links sharing a run are drawn
+    # side by side (bundle: how many earlier ones share it).
+    def cells(l):
+        out = set()
+        p = l['route']
+        for (x0, y0), (x1, y1) in zip(p, p[1:]):
+            n = max(abs(x1 - x0), abs(y1 - y0), 1)
+            out |= {(x0 + (x1 - x0) * i // n, y0 + (y1 - y0) * i // n) for i in range(n + 1)}
+        return out
+    cs = [cells(l) for l in links]
+    for i, l in enumerate(links):
+        mid = cs[i] - {tuple(l['a']), tuple(l['b'])}
+        l['after'] = sorted({j for j, m in enumerate(links) if j != i and (tuple(m['a']) in mid or tuple(m['b']) in mid)})
+        l['bundle'] = sum(1 for j in range(i) if len(cs[i] & cs[j]) >= 3)
     # the decoupling loops, through copper (2.54 mm a hole) and wire
     adj = collections.defaultdict(list)
     for x, y0, y1 in segs:
@@ -735,9 +751,20 @@ def build():
     for i, c in enumerate(sorted(cuts, key=lambda c: (c['y'], c['x']))):
         items.append({'board': 'strip', 'group': 'Cuts', 'id': 'c|%s|%s' % (c['x'], c['y']), 'cut': c})
     gorder = ['Data bus', 'Control', 'Interrupt, flag', 'Loader', 'X23', 'Ground', '+3.3 V', '+5 V']
-    for l in sorted(links, key=lambda l: (gorder.index(GROUP_OF.get(l['net'], 'Ground')), l['net'], l['a'])):
+    # links in groups, but never before one they lie over (l['after'], indices into links)
+    key = {i: (gorder.index(GROUP_OF.get(l['net'], 'Ground')), l['net'], l['a']) for i, l in enumerate(links)}
+    for i, l in enumerate(links):
+        l['id'] = 'l|%s|%s|%s' % (l['net'], l['a'], l['b'])
+    left, order = set(key), []
+    while left:
+        ready = [i for i in left if not set(links[i]['after']) & left] or list(left)   # a cycle: just go on
+        i = min(ready, key=key.get)
+        order.append(i)
+        left.remove(i)
+    for i in order:
+        l = links[i]
         l.update({'board': 'strip', 'group': 'Links: ' + GROUP_OF.get(l['net'], 'Ground'),
-                  'id': 'l|%s|%s|%s' % (l['net'], l['a'], l['b'])})
+                  'afterIds': [links[j]['id'] for j in l['after']]})
         items.append(l)
     # parts, low ones first
     rank = {'R': 0, 'D': 1, 'C': 2, 'J': 4, 'P': 4, 'U': 5}
