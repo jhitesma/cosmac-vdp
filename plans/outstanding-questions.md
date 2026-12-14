@@ -364,6 +364,16 @@ mm). PWR moved down a row (GND now 12 mm) and FEEDS gives U4's VCC its
 own link from PWR (45 mm). Also: the +5 V-to-S/T check excepts S10
 (D2's diode drop), thin link wire recommended (not required: links can rise over parts, user), fit tips for R23, R25, C1,
 C5, C6.
+**2026-12-13 (user): the stripboard's cuts are done.** A sixth check (on
+the PWR move and U4's feed) found it ready to build; its notes are in
+the guide (PWR fit after U4's socket, C6 lean, S10 reads ~0.2 V on diode
+test, 0 V = D2 bridged). The guide gained click-to-select, bundled links
+drawn side by side with a fitting order, and the note that links may run
+on the copper side (user: links and parts can go either side; all
+soldering is copper side; thin wire is preference). The user made all
+115 cuts, beeping each (knife cuts too); Claude compared photos against
+the cut map: every drilled cut in place, none extra. **Next:** links,
+sockets and parts, then the Before-power list.
 **Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
 (`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
 taking it for a short pulse; but fall-rise-fall (a bounce on the falling
