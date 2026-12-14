@@ -374,6 +374,17 @@ soldering is copper side; thin wire is preference). The user made all
 115 cuts, beeping each (knife cuts too); Claude compared photos against
 the cut map: every drilled cut in place, none extra. **Next:** links,
 sockets and parts, then the Before-power list.
+**2026-12-14 (user, mid-build): the guide's fitting order is wrong in
+places. Logged only: finish the build first, then revise with the rest
+of the user's notes.** (1) Flat resistors and diodes should go in first,
+before the links: some now have to go in under link wires, which is
+hard. Standing ones still go last. (2) The IC sockets should go in early
+too, since some links route round them. (3) With the sockets in, the
+links that now route round them could run straighter on the copper side
+(they are insulated). So busguide.py's order would be: flat parts,
+sockets, then links (copper-side ones over the socket pins allowed),
+then standing parts and the rest. Also on the page: net highlighting
+(pick a net; its strips, links and pins light up, with a beep list).
 **Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
 (`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
 taking it for a short pulse; but fall-rise-fall (a bounce on the falling
@@ -1045,6 +1056,26 @@ LIFE-4 (an ELF II build of it, still to write in cosmac-color-life) and
 OUT 2 run on real hardware (stage 2, the stripboard), and
 before the hardware and PCB are final, so a PCB revision carries any
 lines these need. In `plans/roadmap.md`.
+
+### Q-26 · A stripboard planner as its own tool — idea
+
+**Raised 2026-12-14 (user), not started.** There are few good tools for
+planning a stripboard build: a site where you upload a KiCad netlist (or
+a schematic) and get the interactive stripboard viewer and checklist
+could help hobbyists. Open: how much of busguide.py is general. Claude's
+first read: general already are the cuts worked out from the placement
+and nets, the strip pieces and their nets, link routing round bodies and
+pins, the body and fit rules (flat/standing spans, nothing under a
+socket), the decoupling-loop check, and the page (cut map, links, parts,
+click-to-select, net highlight, ticks). Specific to this card: the
+placement itself (hand-made, with a search only for the capacitors), the
+two-board split with jumpers, the Elf II edge fingers, U5's adapter, the
+fit tips, and the page's wording. The missing pieces for a general tool
+are KiCad import (`kicad-cli sch export netlist`), footprints mapped to
+stripboard bodies, and above all automatic placement. Look at VeroRoute,
+DIYLC, Fritzing's stripboard view and LochMaster first, to see what they
+already do. After the first build, with the fitting-order lessons (Q-15,
+2026-12-14).
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
