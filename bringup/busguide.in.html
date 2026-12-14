@@ -14,7 +14,7 @@
    TYPE Barlow Condensed headings + Barlow text
    LAYOUT green band with title, numbers and progress; board tabs, drawing and step card left (sticky), step list right; phone stacks */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1411);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b62,#9db0a5);--rule:light-dark(#dde5e0,#24342c);--pcb:light-dark(#1d5a3c,#163f2b);--pcbink:#f1f7f3;--soft:light-dark(#f2f6f3,#121d18);--done:light-dark(#21804e,#4fc184);--perf:light-dark(#f1e3c9,#2c2217);--hole:light-dark(#c9ac85,#6d5639);--board:light-dark(#e9d8b4,#3a2e1f);--cu:light-dark(#d39a62,#9a6a3c);
---in:light-dark(#cf2e2e,#ff6b6b);--out:light-dark(#2263d6,#6b9cff);--d:light-dark(#178a48,#4fc184);--c:light-dark(#7d45d0,#b48cff);--o:light-dark(#c8740c,#f0a040);--l:light-dark(#0f8a8a,#4fd1d1);--x:light-dark(#a0287a,#f07ac8);--g:light-dark(#3d4a43,#b7c4bc);--v3:light-dark(#b58900,#e8c547);--v5:light-dark(#d4400f,#ff8a5c);--cut:light-dark(#d01f1f,#ff5a5a);--j:light-dark(#2263d6,#6b9cff);--part:light-dark(#555f66,#aab4bb)}
+--in:light-dark(#cf2e2e,#ff6b6b);--out:light-dark(#2263d6,#6b9cff);--d:light-dark(#178a48,#4fc184);--c:light-dark(#7d45d0,#b48cff);--o:light-dark(#c8740c,#f0a040);--l:light-dark(#0f8a8a,#4fd1d1);--x:light-dark(#a0287a,#f07ac8);--g:light-dark(#3d4a43,#b7c4bc);--v3:light-dark(#b58900,#e8c547);--v5:light-dark(#d4400f,#ff8a5c);--cut:light-dark(#d01f1f,#ff5a5a);--j:light-dark(#2263d6,#6b9cff);--part:light-dark(#555f66,#aab4bb);--hi:light-dark(#0a9be0,#45d0ff)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
 h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:-.01em}
@@ -66,12 +66,17 @@ button[disabled]{opacity:.45;cursor:default}
 .row input{width:22px;height:22px;margin:9px;accent-color:var(--done);flex:none;cursor:pointer}
 .row button{flex:1;text-align:left;border:0;background:none;padding:4px 8px 4px 0;font-weight:500;display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:40px}
 .row.done button .t{color:var(--mute);text-decoration:line-through}
+.row.innet .t::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--hi);margin-right:7px;vertical-align:1px}
 .row .mm{font-size:13px;color:var(--mute);white-space:nowrap}
 .foot{border-top:1px solid var(--rule)}
 .foot .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 40px}
 .foot h2{font-size:24px;margin:0 0 6px}
 .foot ul{margin:0;padding-left:20px}
 .foot li{margin:4px 0}
+select{font:600 15px Barlow,sans-serif;min-height:38px;padding:0 8px;border-radius:9px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);max-width:14em}
+.netinfo{margin:8px 4px 0;padding:10px 14px;border-radius:10px;border:2px solid var(--hi);font-size:15px}
+.netinfo b.n{font:700 19px "Barlow Condensed",sans-serif;color:var(--hi)}
+.netinfo .pins{color:var(--mute)}
 #confirm{display:none;gap:8px;align-items:center;flex-wrap:wrap}
 #confirm.on{display:flex}
 a{color:inherit;text-underline-offset:2px}
@@ -105,9 +110,12 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
       <span class="seg"><button class="sm" data-view="top">Parts side</button><button class="sm" data-view="bottom">Copper side</button></span>
       <span class="seg" role="group" aria-label="Zoom"><button class="sm" data-zoom="-1" aria-label="Zoom out" title="Zoom out (-)">−</button><button class="sm" data-zoom="0" id="zfit" title="Whole board">Fit</button><button class="sm" data-zoom="1" aria-label="Zoom in" title="Zoom in (+)">+</button></span>
       <span class="seg"><button class="sm" id="cutsonly" aria-pressed="false" title="Only the strips and every cut, to check them">Cuts only</button></span>
+      <span class="seg"><button class="sm" id="pick" aria-pressed="false" title="Then click a hole: every strip, link and pin on its net lights up (or point at a hole and press N)">Pick net</button></span>
+      <select id="netsel" aria-label="Light up a net"></select>
     </div>
     <div class="fig" id="fig"><svg id="pic" role="img" aria-label="The board with the chosen step drawn on it"></svg></div>
     <div class="readout" id="readout" aria-live="polite"><span>Point at a hole (or tap it) to see its strip and hole number.</span></div>
+    <div class="netinfo" id="netinfo" hidden></div>
     <div class="card" id="card"></div>
   </div>
   <div class="list" id="list"></div>
@@ -180,6 +188,91 @@ const say = t => { document.getElementById('status').textContent = t; };
 const sh = xy => `strip ${xy[0] + 1}, hole ${xy[1] + 1}`;
 const ph = xy => `column ${xy[0] >= 0 ? xy[0] + 1 : xy[0]}, row ${xy[1] + 1}`;
 const coreLabel = l => /^\d+$/.test(l) ? 'GPIO ' + l : (D.coreNames[l] || l);
+
+// A net lit up: every piece of strip, link, pin, finger, jumper and perfboard wire on it,
+// the rest of the board dimmed. Picked from the menu, a step's button, or a hole.
+let hiNet = null, pickNet = false, hovXY = null;
+const SEGS = D.segs, MISS = new Set(D.missing.map(m => m.join()));
+const segAt = (x, y) => SEGS.find(s => s[0] === x && y >= s[1] && y <= s[2]) || null;
+const real = n => n && !n.startsWith('nc:') ? n : null;
+const netName = n => n.startsWith('bus:') ? n.slice(4) + ' (slot only, not used)' : n;
+const isLink = it => it.board === 'strip' && Array.isArray(it.a);
+function netAt(x, y) {                       // the net of a hole on the board shown
+  if (board === 'strip') { const s = segAt(x, y); return s ? real(s[3]) : null; }
+  const eq = p => p && p[0] === x && p[1] === y;
+  const w = IT.find(w => w.board === 'perf' && (eq(w.ah) || eq(w.bh))); if (w) return w.net;
+  const p = D.P.find(p => eq(p.at)); if (p) return p.net;
+  const q = D.sw3.pins.find(q => eq(q.at)); return q ? q.net : null;
+}
+function itemNets(it) {                      // the nets a step touches (a cut: the two it parts)
+  let n = [];
+  if (it.group === 'Cuts') n = [it.cut.between[0], it.cut.between[1]].map(y => { const s = segAt(it.cut.x, y); return s && s[3]; });
+  else if (it.group === 'Parts') n = it.pins ? it.pins.map(p => p[2]) : PARTS[it.ref].pins.map(q => q.net);
+  else if (it.pwr) { const s = segAt(it.bh[0], it.bh[1]); n = [s && s[3]]; }
+  else n = [it.net];
+  return [...new Set(n.map(real).filter(Boolean))];
+}
+function members(n) {
+  const segs = SEGS.filter(s => s[3] === n);
+  return {segs,
+    links: IT.filter(l => isLink(l) && l.net === n),
+    pins: D.parts.flatMap(p => p.pins.filter(q => q.net === n).map(q => ({at: q.at, t: p.ref + '.' + q.n, l: q.l && q.l !== q.n ? q.l : ''}))),
+    heads: D.head.filter(h => h.net === n),
+    fingers: D.fingers.filter(f => segs.some(s => s[0] === f.x && s[2] >= D.slot[1])),
+    cuts: IT.filter(c => c.group === 'Cuts' && segs.some(s => s[0] === c.cut.x && (c.cut.gap ? c.cut.y === s[1] - .5 || c.cut.y === s[2] + .5 : c.cut.y === s[1] - 1 || c.cut.y === s[2] + 1))),
+    wires: IT.filter(w => w.board === 'perf' && w.net === n),
+    jumps: IT.filter(j => j.group === 'Jumpers' && j.net === n),
+    P: D.P.filter(p => p.net === n)};
+}
+const tag = (F, xy, t, dy) => `<text x="${F.X(xy[0])}" y="${F.Y(xy[1] + (dy || -.55))}" font-size="10" font-weight="800" fill="var(--ink)" stroke="var(--bg)" stroke-width="3" paint-order="stroke" text-anchor="middle">${esc(t)}</text>`;
+const hole = (F, xy, r) => `<circle cx="${F.X(xy[0])}" cy="${F.Y(xy[1])}" r="${r}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
+function hiStrip(F, m) {
+  const H = D.size[1], copper = view === 'bottom';
+  let s = `<rect width="100%" height="100%" fill="var(--bg)" opacity=".62"/>`;
+  for (const [x, y0, y1] of m.segs) {
+    s += F.rect(x - .42, y0 - .45, x + .42, y1 >= D.slot[1] ? H + .25 : y1 + .45, `rx="5" fill="var(--hi)"`);
+    for (let y = y0; y <= y1; y++) if (!MISS.has(x + ',' + y)) s += `<circle cx="${F.X(x)}" cy="${F.Y(y)}" r="3.4" fill="var(--bg)"/>`;
+  }
+  for (const c of m.cuts) {                  // where the net's copper ends
+    const k = c.cut;
+    s += k.gap ? F.rect(k.x - .5, k.y - .09, k.x + .5, k.y + .09, `fill="var(--cut)"`)
+      : `<g stroke="var(--cut)" stroke-width="3" stroke-linecap="round"><line x1="${F.X(k.x - .3)}" y1="${F.Y(k.y - .3)}" x2="${F.X(k.x + .3)}" y2="${F.Y(k.y + .3)}"/><line x1="${F.X(k.x + .3)}" y1="${F.Y(k.y - .3)}" x2="${F.X(k.x - .3)}" y2="${F.Y(k.y + .3)}"/></g>`;
+  }
+  if (!cutsOnly) for (const l of m.links) {
+    const o = (l.bundle || 0) * 2.6, R = l.route || [l.a, l.b];
+    s += `<g transform="translate(${copper ? -o : o} ${o})">` + F.poly(R, `stroke="var(--ink)" stroke-width="8" stroke-linecap="round"`) + F.poly(R, `stroke="var(--hi)" stroke-width="4.5" stroke-linecap="round"`) + '</g>';
+    for (const e of [l.a, l.b]) s += `<circle cx="${F.X(e[0])}" cy="${F.Y(e[1])}" r="5" fill="var(--hi)" stroke="var(--ink)" stroke-width="2"/>`;
+  }
+  for (const q of m.pins) s += hole(F, q.at, 8) + tag(F, q.at, q.t);
+  for (const h of m.heads) s += hole(F, h.at, 9) + tag(F, h.at, h.name);
+  return `<g pointer-events="none">${s}</g>`;
+}
+function hiPerf(F, m) {
+  let s = `<rect width="100%" height="100%" fill="var(--bg)" opacity=".62"/>`;
+  for (const w of m.wires) {
+    s += F.line(w.ah, w.bh, `stroke="var(--ink)" stroke-width="8" stroke-linecap="round"`) + F.line(w.ah, w.bh, `stroke="var(--hi)" stroke-width="4.5" stroke-linecap="round"`);
+    s += hole(F, w.ah, 12) + hole(F, w.bh, 12);
+    if (/^\d+$|^G$/.test(w.a)) s += tag(F, w.ah, w.a === 'G' ? 'G' : 'GP' + w.a, -.6);
+  }
+  for (const p of m.P) s += hole(F, p.at, 12) + tag(F, p.at, p.name + ' → ' + p.to, .9);
+  return `<g pointer-events="none">${s}</g>`;
+}
+function netInfo() {
+  const box = document.getElementById('netinfo');
+  if (!hiNet) { box.hidden = true; box.innerHTML = ''; return; }
+  const m = members(hiNet), xs = [...new Set(m.segs.map(s => s[0] + 1))].sort((a, b) => a - b), bits = [];
+  if (m.segs.length) bits.push(`${m.segs.length} piece${m.segs.length > 1 ? 's' : ''} of strip (strip${xs.length > 1 ? 's' : ''} ${xs.join(', ')})`);
+  if (m.links.length) bits.push(`${m.links.length} link${m.links.length > 1 ? 's' : ''}`);
+  if (m.jumps.length) bits.push(`${m.jumps.length} jumper${m.jumps.length > 1 ? 's' : ''}`);
+  if (m.wires.length) bits.push(`${m.wires.length} perfboard wire${m.wires.length > 1 ? 's' : ''}`);
+  const pts = m.pins.map(q => q.t + (q.l ? ' ' + q.l : '')).concat(m.heads.map(h => h.name), m.fingers.map(f => 'slot pin ' + f.pin), m.P.map(p => p.name),
+    m.wires.filter(w => /^\d+$|^G$/.test(w.a)).map(w => w.a === 'G' ? 'module G' : 'module GP' + w.a));
+  box.innerHTML = `<b class="n">${esc(netName(hiNet))}</b> · ${bits.join(', ') || 'nothing on these boards'}`
+    + (pts.length ? `<div class="pins">${esc(pts.join(' · '))}</div>` : '')
+    + `<div class="pins" style="margin-top:6px">Every point here should beep to every other. Steps on this net are dotted in the list. <button class="sm" id="netclear">Clear</button></div>`;
+  box.hidden = false;
+}
+function setNet(n) { hiNet = n && n !== hiNet ? n : (n === undefined ? hiNet : null); pickNet = false; render(); }
 
 function title(it) {
   if (it.group === 'Cuts') return it.cut.gap ? `Knife: strip ${it.cut.x + 1}, holes ${it.cut.between[0] + 1}|${it.cut.between[1] + 1}` : `Cut ${sh([it.cut.x, it.cut.y])}`;
@@ -351,7 +444,8 @@ function focusOf(it) {                 // the board point a step is about, to sc
   return null;
 }
 function draw(scroll) {
-  const [F, s] = board === 'perf' ? drawPerf(IT[cur]) : drawStrip(IT[cur]);
+  let [F, s] = board === 'perf' ? drawPerf(IT[cur]) : drawStrip(IT[cur]);
+  if (hiNet) s += (board === 'perf' ? hiPerf : hiStrip)(F, members(hiNet));
   const svg = document.getElementById('pic'), fig = document.getElementById('fig');
   lastF = F;
   svg.setAttribute('viewBox', `0 0 ${F.w} ${F.h}`);
@@ -428,7 +522,8 @@ function card() {
     <p class="note">${note}</p>
     <div class="btns"><button id="prev" ${cur ? '' : 'disabled'}>Previous</button>
       <button id="tick" class="go">${done ? 'Undo tick' : cur < IT.length - 1 ? 'Done, next' : 'Done'}</button>
-      <button id="next" ${cur < IT.length - 1 ? '' : 'disabled'}>Next</button></div>
+      <button id="next" ${cur < IT.length - 1 ? '' : 'disabled'}>Next</button>
+      ${it.group === 'Parts' ? '' : itemNets(it).map(n => `<button data-net="${esc(n)}" aria-pressed="${n === hiNet}">${n === hiNet ? 'Unlight' : 'Light up'} ${esc(n)}</button>`).join('')}</div>
     <p class="note" style="margin:10px 0 0">Step ${cur + 1} of ${IT.length}${done ? ' · done' : ''} · <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> tick</p>`;
 }
 const BOARDNAME = {perf: 'Perfboard', strip: 'Stripboard', both: 'Between the boards'};
@@ -443,7 +538,7 @@ function list() {
       if (NOTE[g]) html += `<p class="sub">${esc(NOTE[g])}</p>`;
     }
     const done = !!ticks[it.id];
-    html += `<div class="row${i === cur ? ' sel' : ''}${done ? ' done' : ''}">
+    html += `<div class="row${i === cur ? ' sel' : ''}${done ? ' done' : ''}${hiNet && it.group !== 'Parts' && itemNets(it).includes(hiNet) ? ' innet' : ''}">
       <input type="checkbox" data-i="${i}" ${done ? 'checked' : ''} aria-label="Done: ${esc(title(it))}">
       <button data-i="${i}"><span class="t">${esc(title(it))}</span>${it.mm !== undefined ? `<span class="mm">${it.mm} mm</span>` : ''}</button></div>`;
   });
@@ -465,6 +560,9 @@ function render() {
   for (const x of document.querySelectorAll('[data-board]')) x.setAttribute('aria-pressed', String(x.dataset.board === board));
   for (const x of document.querySelectorAll('[data-view]')) x.setAttribute('aria-pressed', String(x.dataset.view === view));
   document.getElementById('cutsonly').setAttribute('aria-pressed', String(cutsOnly));
+  document.getElementById('pick').setAttribute('aria-pressed', String(pickNet));
+  document.getElementById('netsel').value = hiNet || '';
+  netInfo();
   document.getElementById('zfit').textContent = zoom > 1 ? `Fit (${zoom}×)` : 'Fit';
 }
 
@@ -504,6 +602,7 @@ document.getElementById('card').addEventListener('click', ev => {
   const id = ev.target.id;
   if (id === 'prev') go(cur - 1);
   else if (id === 'next') go(cur + 1);
+  else if (ev.target.dataset.net) setNet(ev.target.dataset.net);
   else if (id === 'tick') { const was = ticks[IT[cur].id]; toggle(cur); if (!was && cur < IT.length - 1) go(cur + 1); }
 });
 // Click a hole: select what is in it (a cut, a link end, a pin, a header pin, a
@@ -553,6 +652,7 @@ document.getElementById('pic').addEventListener('click', ev => {
     const svg = document.getElementById('pic'), pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
     const q = pt.matrixTransform(svg.getScreenCTM().inverse());
     const x = Math.round(lastF.ix(q.x)), y = Math.round(lastF.iy(q.y));
+    if (pickNet) { const n = netAt(x, y); if (n) { hiNet = null; setNet(n); } return; }
     const list = itemsAt(x, y);
     if (list.length) {
       const again = picked && picked.x === x && picked.y === y && picked.board === board;
@@ -578,6 +678,16 @@ document.getElementById('cutsonly').addEventListener('click', () => {
   if (cutsOnly) { board = 'strip'; view = 'bottom'; }
   render();
 });
+{
+  const sel = document.getElementById('netsel'), all = new Set();
+  for (const s of SEGS) if (real(s[3])) all.add(s[3]);
+  for (const it of IT) if (it.net && (it.board === 'perf' || it.group === 'Jumpers')) all.add(it.net);
+  const nets = [...all].sort((a, b) => a.startsWith('bus:') - b.startsWith('bus:') || a.localeCompare(b, 'en', {numeric: true}));
+  sel.innerHTML = '<option value="">Light up a net…</option>' + nets.map(n => `<option value="${esc(n)}">${esc(netName(n))}</option>`).join('');
+  sel.addEventListener('change', () => { hiNet = sel.value || null; pickNet = false; render(); });
+  document.getElementById('pick').addEventListener('click', () => { pickNet = !pickNet; render(); });
+  document.getElementById('netinfo').addEventListener('click', ev => { if (ev.target.id === 'netclear') { hiNet = null; render(); } });
+}
 // the hole under the pointer: its strip and hole row lit, and their numbers below the drawing
 function hover(ev) {
   const svg = document.getElementById('pic'), g = document.getElementById('hov'), out = document.getElementById('readout');
@@ -585,6 +695,8 @@ function hover(ev) {
   const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
   const q = pt.matrixTransform(svg.getScreenCTM().inverse());
   const x = Math.round(lastF.ix(q.x)), y = Math.round(lastF.iy(q.y)), F = lastF;
+  hovXY = [x, y];
+  const hn = netAt(x, y), nt = hn ? ` <span>· net <b>${esc(netName(hn))}</b>${pickNet ? ': click to light it up' : ' (N lights it up)'}</span>` : '';
   if (board === 'strip') {
     const [W, H] = D.size;
     if (x < 0 || x >= W || y < 0 || y >= H) { g.innerHTML = ''; return; }
@@ -593,19 +705,22 @@ function hover(ev) {
     const on = D.parts.flatMap(p => p.pins.filter(r => r.at[0] === x && r.at[1] === y).map(r => `${p.ref} pin ${r.n}${r.l && r.l !== r.n ? ' ' + r.l : ''}`))
       .concat(D.head.filter(h => h.at[0] === x && h.at[1] === y).map(h => `${h.name} ${h.net}`))
       .concat(IT.filter(c => c.group === 'Cuts' && c.cut.x === x && c.cut.y === y && !c.cut.gap).map(c => `cut ${CUTNO[c.id]}`));
-    out.innerHTML = `Strip ${x + 1} · hole ${y + 1}` + (on.length ? ` <span>· ${esc(on.join(', '))}</span>` : '') + (itemsAt(x, y).length ? ' <span>· click to select</span>' : '');
+    out.innerHTML = `Strip ${x + 1} · hole ${y + 1}` + (on.length ? ` <span>· ${esc(on.join(', '))}</span>` : '') + (itemsAt(x, y).length && !pickNet ? ' <span>· click to select</span>' : '') + nt;
   } else {
     g.innerHTML = `<circle cx="${F.X(x)}" cy="${F.Y(y)}" r="${U * .45}" fill="none" stroke="#1e88e5" stroke-width="2.5"/>`;
-    out.innerHTML = `Column ${x} · row ${y} <span>from the module's top-left pad (0, 0); right and down are positive</span>`;
+    out.innerHTML = `Column ${x} · row ${y} <span>from the module's top-left pad (0, 0); right and down are positive</span>` + nt;
   }
 }
 document.getElementById('pic').addEventListener('pointermove', hover);
 document.getElementById('pic').addEventListener('pointerdown', hover);
 document.addEventListener('keydown', ev => {
+  if (ev.target.closest('select')) return;
   if (ev.target.closest('input,textarea') && ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
   if (ev.key === 'ArrowDown' || ev.key === 'j') { ev.preventDefault(); go(cur + 1); }
   else if (ev.key === 'ArrowUp' || ev.key === 'k') { ev.preventDefault(); go(cur - 1); }
   else if (ev.key === ' ' && !ev.target.closest('button')) { ev.preventDefault(); toggle(cur); }
+  else if ((ev.key === 'n' || ev.key === 'N') && hovXY) { const n = netAt(hovXY[0], hovXY[1]); if (n) setNet(n); }
+  else if (ev.key === 'Escape' && (hiNet || pickNet)) { hiNet = null; pickNet = false; render(); }
   else if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); setZoom(1); }
   else if (ev.key === '-' || ev.key === '_') { ev.preventDefault(); setZoom(-1); }
 });
