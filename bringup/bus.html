@@ -147,7 +147,7 @@ kbd{font:600 13px Barlow,sans-serif;border:1px solid var(--rule);border-radius:4
     <ul>
       <li>Take off the interim breakout's wires (module pads 4, 5, 6, 11) and flash <b><code>cosmac_vdp.uf2</code></b>, not <code>cosmac_vdp_txb.uf2</code>: the breakout build inverts the loader pins, which would hold /EF3 and /EF1 low here.</li>
       <li>D1 must be on the perfboard (USB 5 V to the module), so the Elf's 5 V can't reach the USB port.</li>
-      <li>Chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners. Then strip 1 (+5 V) against every S and T pin: none may beep, except S10 (+5V_MOD): on diode test it must read about 0.2 V, D2's drop. 0 V there means D2 is bridged (strips 12 and 13). Those go to the module's GPIO, which 5 V would destroy, and a bridged knife cut is how it would happen.</li>
+      <li>The full test plan, chips out (every net, every pair of neighbouring strips, the voltages on the bench and in the Elf, the jumper settings): <a href="bustest.html">bustest.html</a>. In short: chips out. With a meter: +5V_BUS to GND and +3V3 to GND not shorted; strips 1–2 and 40–41 not bridged at the top corners. Then strip 1 (+5 V) against every S and T pin: none may beep, except S10 (+5V_MOD): on diode test it must read about 0.2 V, D2's drop. 0 V there means D2 is bridged (strips 12 and 13). Those go to the module's GPIO, which 5 V would destroy, and a bridged knife cut is how it would happen.</li>
       <li>The Elf's CDP1861 out (it answers the card's port 3 and drives /EF1).</li>
       <li>Power the Elf, and plug in the module's USB with the jumper wires on S10 (+5V_MOD), T4 (+3V3) and a ground (S1, S11, S20 or S29) fitted, chips still out: at each socket, VCC (pin 20, or 14 for U5 and U6) against GND (pin 10, or 7) reads 5 V for U4 and U6, 3.3 V for U2, U3, U5. Then power off, fit the chips, and follow BUSCARD.md's bring-up steps.</li>
     </ul>
@@ -506,7 +506,7 @@ function card() {
     rows.push(['Do', 'file a small bevel along the bottom edge so it doesn\'t scrape the slot\'s springs; clean the copper fingers (fine abrasive pad, then alcohol); don\'t tin them']);
     rows.push(['Keep clear', 'hole rows 32-34 go into the slot: no solder, links or parts there']);
   } else if (it.pwr) {
-    rows.push(['From', `stripboard <b>PWR pin ${it.pwr}</b> · ${sh(it.bh)}`], ['To', it.pwr === '1' ? 'Elf II <b>+5 V</b>: DM2 pin 2 (or 4), or any +5 V point' : 'Elf II <b>GND</b>: DM2 pin 6 (or 8). <b>Required</b>: it is the main ground for U4 and U6, much nearer them than the slot\'s pin 80']);
+    rows.push(['From', `stripboard <b>PWR pin ${it.pwr}</b> · ${sh(it.bh)}`], ['To', it.pwr === '1' ? 'Elf II <b>+5 V</b>: pin 2 of another slot (the even, right-hand row\'s top pin, \u201c> +5V\u201d), e.g. a slot fitted with pin headers. The DM headers are taken by a matrix board on some Elfs. Check it reads 5 V first (bustest.html)' : 'Elf II <b>GND</b>: pin 80 of the same slot (the even row, after EF4, \u201c> GND\u201d). <b>Required</b>: a second ground for U4 and U6, much nearer them than the card\'s own pin 80 finger']);
   } else if (it.group === 'Jumpers') {
     rows.push(['From', `perfboard <b>${esc(it.a)}</b> · ${ph(it.ah)}`], ['To', `stripboard <b>${esc(it.b)}</b> · ${sh(it.bh)}`], ['Signal', esc(it.net)]);
   } else {

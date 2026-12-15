@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VDP stage 2: testing the stripboard, chips out</title>
+<meta name="claude:search" content="A tick-off test plan for a hand-built stripboard bus card before its chips go in: visual checks, power-rail shorts, continuity of every net, shorts between neighbouring strips with expected resistances, bench and in-system voltage checks, and jumper settings. Checklist tables with tick boxes saved in the browser, a green circuit-board header band.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1411);--ink:light-dark(#14201a,#e6eee9);--mute:light-dark(#5b6b62,#9db0a5);--rule:light-dark(#dde5e0,#24342c);--pcb:light-dark(#1d5a3c,#163f2b);--pcbink:#f1f7f3;--soft:light-dark(#f2f6f3,#14201a);--done:light-dark(#1d5a3c,#4fc184)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:-.01em}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.top{background:var(--pcb);color:var(--pcbink)}
+.in{max-width:1100px;margin:auto}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;margin:0 0 8px}
+.top p{margin:0 0 6px;max-width:72ch;opacity:.92}
+.top a{color:inherit}
+.prog{font:700 28px "Barlow Condensed",sans-serif;margin-top:10px}
+h2{font-size:30px;margin:34px 0 4px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+h2 small{font:500 15px Barlow,sans-serif;color:var(--mute)}
+.lead{color:var(--mute);margin:0 0 10px;max-width:80ch}
+table{border-collapse:collapse;width:100%}
+td,th{border-top:1px solid var(--rule);padding:7px 8px;vertical-align:top;text-align:left}
+th{font-size:14px;color:var(--mute);font-weight:600}
+td.c{width:40px}
+td.c input{width:22px;height:22px;accent-color:var(--done);cursor:pointer;margin:0}
+td.e{width:34%;color:var(--mute)}
+tr.done td:not(.c){opacity:.5}
+tr.done td.w{text-decoration:line-through}
+button{font:600 15px Barlow,sans-serif;min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+.rules{background:var(--soft);border-radius:14px;padding:14px 20px;margin:8px 0 0}
+.rules li{margin:4px 0}
+.nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin:14px 0 0;font-weight:600}
+.nav a{color:inherit}
+.stop{border-left:4px solid #c8401c;padding:6px 12px;margin:10px 0 0;font-weight:600}
+html{scroll-padding-top:16px}
+.jp td:nth-child(3),.jp td:nth-child(4){font-weight:600;white-space:nowrap}
+@media print{.top{background:none;color:#000}button{display:none}td.c input{accent-color:#000}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="in">
+<a href="https://jhitesma.github.io/cosmac-vdp/" style="font-size:14px;opacity:.75;text-decoration:none">&larr; COSMAC VDP: project home and other guides</a>
+<h1>Testing the stripboard, chips out</h1>
+<p>Everything that can be checked before the chips go in and before the perfboard is joined to it: the copper with a meter, then the voltages on the bench and in the Elf II. Points are named as in <a href="https://jhitesma.github.io/cosmac-vdp/bringup/bus.html">bus.html</a> (strip/hole, from the top-left on the parts side); its "Pick net" lights up any net to find them.</p>
+<p>Work down the page in order. Each stage must pass before the next: the meter checks before any power, the bench before the Elf, the Elf before the chips.</p>
+<div class="prog"><span id="n">0</span> / <span id="tot">0</span> checks done</div>
+<div class="nav"><a href="#look" style="color:inherit">Look first</a><a href="#rail" style="color:inherit">Power rails</a><a href="#net" style="color:inherit">Every net in one piece</a><a href="#pair" style="color:inherit">No shorts between neighbours</a><a href="#res" style="color:inherit">Resistors and diodes</a><a href="#v5" style="color:inherit">Voltages on the bench</a><a href="#elf" style="color:inherit">Voltages in the Elf II</a><a href="#chip" style="color:inherit">Then: the chips</a><a href="#jumpers" style="color:inherit">Jumper shunts</a></div>
+</div></header>
+<main class="band"><div class="in">
+<div class="rules"><b>Rules that protect the boards and the Elf</b><ul><li>Any check that fails: stop, find it, fix it, and repeat that stage from its top.</li><li>No power until the rails and the S/T header sweep pass. The S and T pins go to the module's GPIO, which 5 V destroys.</li><li>First power from a current-limited bench supply (100 mA), not the Elf.</li><li>The Elf off whenever the card or a wire goes in or comes out.</li><li>Chips out for everything on this page; the perfboard not connected.</li><li>Power off at once if anything warms, smells, or the Elf behaves differently.</li></ul></div>
+<section data-s="look" id="look"><h2>Look first <small></small></h2>
+<p class="lead">Copper side up, under a bright light and a magnifier. bus.html's "Cuts only" and "Copper side" views show where every cut should be.</p>
+<table>
+<tr><th></th><th>Check</th><th>Expect</th></tr>
+<tr><td class="c"><input type="checkbox" data-id="look|cuts" aria-label="done"></td><td class="w">Every cut: 109 drilled (the copper gone right round the hole) and 6 knife cuts (a clear gap across the track). No copper whisker bridging any of them.</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="look|bridges" aria-label="done"></td><td class="w">No solder between strips, along every row of socket and header pins especially. A thin blade or a fine brush run down each gap.</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="look|flux" aria-label="done"></td><td class="w">Flux cleaned off (alcohol and a brush): it can leak enough to spoil the 100 kΩ readings below.</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="look|corners" aria-label="done"></td><td class="w">Strips 1–2 and 40–41: not bridged at the top corners.</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="look|fingers" aria-label="done"></td><td class="w">The fingers: clean, untinned, each unused one cut at hole row 31 (between the strip and its finger).</td><td class="e"></td></tr>
+</table>
+</section>
+<section data-s="rail" id="rail"><h2>Power rails <small></small></h2>
+<p class="lead">Meter on continuity (beep) unless it says otherwise. Chips out, no jumper wires, every jumper shunt (JP1–JP9) off, the board out of the slot. Pass this before anything else.</p>
+<table>
+<tr><th></th><th>Check</th><th>Expect</th></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|5-g" aria-label="done"></td><td class="w">PWR +5 V pin (1/5) to PWR GND pin (2/5)</td><td class="e">no short: starts low and climbs to open as C7 (10 µF) charges. Swap the leads and it climbs again.</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|3-g" aria-label="done"></td><td class="w">header T4 (+3V3, 41/13) to PWR GND pin (2/5)</td><td class="e">no short: climbs to open (C1–C3 charging)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|3-5" aria-label="done"></td><td class="w">header T4 (+3V3) to PWR +5 V pin (1/5)</td><td class="e">open</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|m-g" aria-label="done"></td><td class="w">header S10 (+5V_MOD, 13/3) to PWR GND pin (2/5)</td><td class="e">open</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|U2" aria-label="done"></td><td class="w">U2 pin 20 (VCC) to header T4; pin 10 (GND) to PWR GND pin (2/5)</td><td class="e">both beep (3.3 V chip)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|U3" aria-label="done"></td><td class="w">U3 pin 20 (VCC) to header T4; pin 10 (GND) to PWR GND pin (2/5)</td><td class="e">both beep (3.3 V chip)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|U4" aria-label="done"></td><td class="w">U4 pin 20 (VCC) to PWR +5 V pin (1/5); pin 10 (GND) to PWR GND pin (2/5)</td><td class="e">both beep (5 V chip)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|U5" aria-label="done"></td><td class="w">U5 pin 14 (VCC) to header T4; pin 7 (GND) to PWR GND pin (2/5)</td><td class="e">both beep (3.3 V chip)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|U6" aria-label="done"></td><td class="w">U6 pin 14 (VCC) to PWR +5 V pin (1/5); pin 7 (GND) to PWR GND pin (2/5)</td><td class="e">both beep (5 V chip)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|ties" aria-label="done"></td><td class="w">Pins tied to a rail: U2 and U3 pins 1 and 19 to GND; U4 pin 1 and U3 pin 11 to +5 V; U6 pins 9, 10, 11 to GND</td><td class="e">all beep</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|fgnd" aria-label="done"></td><td class="w">finger 80 (strip 39, GND) to PWR GND pin (2/5)</td><td class="e">beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="rail|5v-st" aria-label="done"></td><td class="w">PWR +5 V pin against every S and T header pin in turn (they go to the module's GPIO)</td><td class="e">none beeps; only S10 (+5V_MOD) reads a diode on diode test (about 0.2 V, red on +5 V). 0 V there: D2 is bridged.</td></tr>
+</table>
+<p class="stop">Stop here if any of these fails: a short on a rail, or +5 V reaching an S or T pin.</p>
+</section>
+<section data-s="net" id="net"><h2>Every net in one piece <small></small></h2>
+<p class="lead">One probe on the first point, the other on each of the rest in turn. A socket pin is probed inside its socket (a needle or a cut-off resistor lead in the contact if your probe is too thick): that checks the socket's joint too.</p>
+<table>
+<tr><th></th><th>Check</th><th>Expect</th></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|+3V3" aria-label="done"></td><td class="w"><b>+3V3</b>: from U2 pin 20 (23/8) to U3 pin 20 (34/8), U5 pin 14 (41/11), header T4 (41/13), C1 lead 1 (23/9), C2 lead 1 (34/10), R22 lead 1 (34/13), C3 lead 1 (41/14)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|+5V_BUS" aria-label="done"></td><td class="w"><b>+5V_BUS</b>: from U4 pin 1 (12/5) to U4 pin 20 (12/8), U3 pin 11 (25/8), U6 pin 14 (3/17), PWR +5 V pin (1/5), C4 lead 1 (12/2), C6 lead 1 (1/6), R19 lead 1 (12/10), D2 anode (13/13), C7 + lead (1/15), C5 lead 1 (1/17), R21 lead 1 (29/18), R20 lead 1 (11/28)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|GND" aria-label="done"></td><td class="w"><b>GND</b>: from finger 80 (strip 39, bottom edge) to U4 pin 10 (3/5), U2 pin 10 (14/5), U2 pin 1 (23/5), U3 pin 10 (25/5), U3 pin 1 (34/5), U5 pin 7 (35/5), U2 pin 19 (22/8), U3 pin 19 (33/8), U6 pin 11 (6/17), U6 pin 10 (7/17), U6 pin 9 (8/17), U6 pin 7 (9/20), header S1 (3/3), header S11 (14/3), header S20 (25/3), header S29 (35/3), PWR GND pin (2/5), C4 lead 2 (11/2), R25 lead 2 (35/2), C6 lead 2 (2/6), R23 lead 2 (35/6), R24 lead 2 (35/8), C1 lead 2 (22/9), C2 lead 2 (33/10), R26 lead 2 (32/14), R28 lead 2 (39/14), C7 − lead (2/15), R27 lead 2 (39/15), C3 lead 2 (41/15), C5 lead 2 (2/17), R31 lead 2 (25/17), R30 lead 2 (2/22), R29 lead 2 (39/26), R32 lead 2 (17/29)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|+5V_MOD" aria-label="done"></td><td class="w"><b>+5V_MOD</b>: from header S10 (13/3) to D2 cathode, banded end (13/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|/CLEAR" aria-label="done"></td><td class="w"><b>/CLEAR</b>: from finger 14 (strip 6, bottom edge) to JP5 pin 1 (27/15)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|/DMA_IN" aria-label="done"></td><td class="w"><b>/DMA_IN</b>: from finger 12 (strip 5, bottom edge) to JP9 pin 2 (31/11)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|/EF1" aria-label="done"></td><td class="w"><b>/EF1</b>: from finger 66 (strip 32, bottom edge) to JP8 pin 2 (38/18)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|/EF3" aria-label="done"></td><td class="w"><b>/EF3</b>: from finger 74 (strip 36, bottom edge) to JP7 pin 2 (36/16)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|/FLAG" aria-label="done"></td><td class="w"><b>/FLAG</b>: from finger 70 (strip 34, bottom edge) to JP2 pin 2 (36/3), JP4 pin 2 (34/20)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|/INT" aria-label="done"></td><td class="w"><b>/INT</b>: from finger 20 (strip 9, bottom edge) to JP1 pin 2 (38/3), JP3 pin 2 (9/25)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|CLEAR_3V" aria-label="done"></td><td class="w"><b>CLEAR_3V</b>: from U3 pin 7 (28/5) to header S22 (28/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|CLEAR_IN" aria-label="done"></td><td class="w"><b>CLEAR_IN</b>: from U3 pin 13 (27/8) to JP5 pin 2 (27/14), R22 lead 2 (27/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|D0" aria-label="done"></td><td class="w"><b>D0</b>: from finger 62 (strip 30, bottom edge) to U2 pin 18 (21/8), R11 lead 2 (10/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|D1" aria-label="done"></td><td class="w"><b>D1</b>: from finger 58 (strip 28, bottom edge) to U2 pin 17 (20/8), R12 lead 2 (9/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|D2" aria-label="done"></td><td class="w"><b>D2</b>: from finger 54 (strip 26, bottom edge) to U2 pin 16 (19/8), R13 lead 2 (8/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|D3" aria-label="done"></td><td class="w"><b>D3</b>: from finger 50 (strip 24, bottom edge) to U2 pin 15 (18/8), R14 lead 2 (7/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|D4" aria-label="done"></td><td class="w"><b>D4</b>: from finger 46 (strip 22, bottom edge) to U2 pin 14 (17/8), R15 lead 2 (6/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|D5" aria-label="done"></td><td class="w"><b>D5</b>: from finger 42 (strip 20, bottom edge) to U2 pin 13 (16/8), R16 lead 2 (5/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|D6" aria-label="done"></td><td class="w"><b>D6</b>: from finger 38 (strip 18, bottom edge) to U2 pin 12 (15/8), R17 lead 2 (4/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|D7" aria-label="done"></td><td class="w"><b>D7</b>: from finger 34 (strip 16, bottom edge) to U2 pin 11 (14/8), R18 lead 2 (3/13)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DB0" aria-label="done"></td><td class="w"><b>DB0</b>: from U4 pin 18 (10/8) to R11 lead 1 (10/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DB1" aria-label="done"></td><td class="w"><b>DB1</b>: from U4 pin 17 (9/8) to R12 lead 1 (9/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DB2" aria-label="done"></td><td class="w"><b>DB2</b>: from U4 pin 16 (8/8) to R13 lead 1 (8/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DB3" aria-label="done"></td><td class="w"><b>DB3</b>: from U4 pin 15 (7/8) to R14 lead 1 (7/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DB4" aria-label="done"></td><td class="w"><b>DB4</b>: from U4 pin 14 (6/8) to R15 lead 1 (6/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DB5" aria-label="done"></td><td class="w"><b>DB5</b>: from U4 pin 13 (5/8) to R16 lead 1 (5/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DB6" aria-label="done"></td><td class="w"><b>DB6</b>: from U4 pin 12 (4/8) to R17 lead 1 (4/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DB7" aria-label="done"></td><td class="w"><b>DB7</b>: from U4 pin 11 (3/8) to R18 lead 1 (3/9)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DIN0" aria-label="done"></td><td class="w"><b>DIN0</b>: from U2 pin 2 (22/5) to header S19 (22/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DIN1" aria-label="done"></td><td class="w"><b>DIN1</b>: from U2 pin 3 (21/5) to header S18 (21/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DIN2" aria-label="done"></td><td class="w"><b>DIN2</b>: from U2 pin 4 (20/5) to header S17 (20/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DIN3" aria-label="done"></td><td class="w"><b>DIN3</b>: from U2 pin 5 (19/5) to header S16 (19/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DIN4" aria-label="done"></td><td class="w"><b>DIN4</b>: from U2 pin 6 (18/5) to header S15 (18/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DIN5" aria-label="done"></td><td class="w"><b>DIN5</b>: from U2 pin 7 (17/5) to header S14 (17/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DIN6" aria-label="done"></td><td class="w"><b>DIN6</b>: from U2 pin 8 (16/5) to header S13 (16/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DIN7" aria-label="done"></td><td class="w"><b>DIN7</b>: from U2 pin 9 (15/5) to header S12 (15/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DMA_3V" aria-label="done"></td><td class="w"><b>DMA_3V</b>: from U5 pin 13 (40/11) to header T3 (40/13), R28 lead 1 (40/14)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DMA_OD" aria-label="done"></td><td class="w"><b>DMA_OD</b>: from U5 pin 12 (39/11) to JP9 pin 1 (32/11)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOE" aria-label="done"></td><td class="w"><b>DOE</b>: from U5 pin 1 (41/5) to header S32 (41/3), R23 lead 1 (41/6)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOUT0" aria-label="done"></td><td class="w"><b>DOUT0</b>: from U4 pin 2 (11/5) to header S9 (11/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOUT1" aria-label="done"></td><td class="w"><b>DOUT1</b>: from U4 pin 3 (10/5) to header S8 (10/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOUT2" aria-label="done"></td><td class="w"><b>DOUT2</b>: from U4 pin 4 (9/5) to header S7 (9/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOUT3" aria-label="done"></td><td class="w"><b>DOUT3</b>: from U4 pin 5 (8/5) to header S6 (8/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOUT4" aria-label="done"></td><td class="w"><b>DOUT4</b>: from U4 pin 6 (7/5) to header S5 (7/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOUT5" aria-label="done"></td><td class="w"><b>DOUT5</b>: from U4 pin 7 (6/5) to header S4 (6/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOUT6" aria-label="done"></td><td class="w"><b>DOUT6</b>: from U4 pin 8 (5/5) to header S3 (5/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|DOUT7" aria-label="done"></td><td class="w"><b>DOUT7</b>: from U4 pin 9 (4/5) to header S2 (4/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|FLAG_3V" aria-label="done"></td><td class="w"><b>FLAG_3V</b>: from U5 pin 5 (37/5) to header S30 (37/3), R25 lead 1 (37/2)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|FLAG_OD" aria-label="done"></td><td class="w"><b>FLAG_OD</b>: from U5 pin 6 (36/5) to JP2 pin 1 (36/4)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|HOSTPWR_3V" aria-label="done"></td><td class="w"><b>HOSTPWR_3V</b>: from U3 pin 9 (26/5) to header S28 (26/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|INT_3V" aria-label="done"></td><td class="w"><b>INT_3V</b>: from U5 pin 3 (39/5) to header S31 (39/3), R24 lead 1 (39/8)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|INT_OD" aria-label="done"></td><td class="w"><b>INT_OD</b>: from U5 pin 4 (38/5) to JP1 pin 1 (38/4)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|LDR_CLK_3V" aria-label="done"></td><td class="w"><b>LDR_CLK_3V</b>: from U5 pin 9 (36/11) to header T1 (36/13), R26 lead 1 (36/14)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|LDR_CLK_OD" aria-label="done"></td><td class="w"><b>LDR_CLK_OD</b>: from U5 pin 8 (35/11) to JP7 pin 1 (35/16)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|LDR_DAT_3V" aria-label="done"></td><td class="w"><b>LDR_DAT_3V</b>: from U5 pin 11 (38/11) to header T2 (38/13), R27 lead 1 (38/15)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|LDR_DAT_OD" aria-label="done"></td><td class="w"><b>LDR_DAT_OD</b>: from U5 pin 10 (37/11) to JP8 pin 1 (37/18)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|MRD" aria-label="done"></td><td class="w"><b>MRD</b>: from finger 30 (strip 14, bottom edge) to U3 pin 15 (29/8)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|MRD_3V" aria-label="done"></td><td class="w"><b>MRD_3V</b>: from U3 pin 5 (30/5) to header S24 (30/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|N0" aria-label="done"></td><td class="w"><b>N0</b>: from finger 76 (strip 37, bottom edge) to U3 pin 18 (32/8), U6 pin 3 (5/20), R29 lead 1 (37/26)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|N0_3V" aria-label="done"></td><td class="w"><b>N0_3V</b>: from U3 pin 2 (33/5) to header S27 (33/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|N1" aria-label="done"></td><td class="w"><b>N1</b>: from finger 72 (strip 35, bottom edge) to U3 pin 17 (31/8), U6 pin 4 (6/20), R30 lead 1 (6/22)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|N1_3V" aria-label="done"></td><td class="w"><b>N1_3V</b>: from U3 pin 3 (32/5) to header S26 (32/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|N2" aria-label="done"></td><td class="w"><b>N2</b>: from finger 68 (strip 33, bottom edge) to U3 pin 16 (30/8), U6 pin 13 (4/17), U6 pin 1 (3/20), U6 pin 2 (4/20), R31 lead 1 (30/17)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|N2_3V" aria-label="done"></td><td class="w"><b>N2_3V</b>: from U3 pin 4 (31/5) to header S25 (31/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|N2_N" aria-label="done"></td><td class="w"><b>N2_N</b>: from U6 pin 12 (5/17) to U6 pin 5 (7/20)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|OE5_N" aria-label="done"></td><td class="w"><b>OE5_N</b>: from U5 pin 2 (40/5) to U4 pin 19 (11/8), R19 lead 2 (11/10)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|PU_FLAG" aria-label="done"></td><td class="w"><b>PU_FLAG</b>: from JP4 pin 1 (34/19) to R21 lead 2 (34/18)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|PU_INT" aria-label="done"></td><td class="w"><b>PU_INT</b>: from JP3 pin 1 (10/25) to R20 lead 2 (10/28)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|Q" aria-label="done"></td><td class="w"><b>Q</b>: from finger 18 (strip 8, bottom edge) to U3 pin 12 (26/8)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|Q_3V" aria-label="done"></td><td class="w"><b>Q_3V</b>: from U3 pin 8 (27/5) to header S21 (27/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|TPB" aria-label="done"></td><td class="w"><b>TPB</b>: from finger 32 (strip 15, bottom edge) to U3 pin 14 (28/8), R32 lead 1 (15/29)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|TPB_3V" aria-label="done"></td><td class="w"><b>TPB_3V</b>: from U3 pin 6 (29/5) to header S23 (29/3)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|X23" aria-label="done"></td><td class="w"><b>X23</b>: from JP6 pin 2 (11/24) to J5 pin 1 (11/26)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|X23_D" aria-label="done"></td><td class="w"><b>X23_D</b>: from JP6 pin 1 (12/24) to D3 cathode, banded end (12/22)</td><td class="e">every one beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="net|X23_DRV" aria-label="done"></td><td class="w"><b>X23_DRV</b>: from U6 pin 6 (8/20) to D3 anode (8/22)</td><td class="e">every one beeps</td></tr>
+</table>
+</section>
+<section data-s="pair" id="pair"><h2>No shorts between neighbours <small></small></h2>
+<p class="lead">Every pair of nets whose copper runs side by side (the next strip along, or the other side of a cut), left to right across the board. Meter on resistance: "open" is OL (or many MΩ); a reading in ohms is the resistors, as given. A beep where it says open is a bridge or a missed cut: look between those two strips near the points named.</p>
+<table>
+<tr><th></th><th>Check</th><th>Expect</th></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|GND" aria-label="done"></td><td class="w">+5V_BUS – GND: U6 pin 14 (3/17) and C5 lead 2 (2/17)</td><td class="e">open: climbs to OL as the capacitors charge</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB7|GND" aria-label="done"></td><td class="w">GND – DB7: C6 lead 2 (2/6) and U4 pin 11 (3/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D7|GND" aria-label="done"></td><td class="w">GND – D7: C7 − lead (2/15) and R18 lead 2 (3/13)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|N2" aria-label="done"></td><td class="w">GND – N2: U6 pin 11 (6/17) and U6 pin 13 (4/17)</td><td class="e">≈ 100 kΩ (through R31)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT7|GND" aria-label="done"></td><td class="w">GND – DOUT7: U4 pin 10 (3/5) and U4 pin 9 (4/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB6|DB7" aria-label="done"></td><td class="w">DB7 – DB6: U4 pin 11 (3/8) and U4 pin 12 (4/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D7|DB7" aria-label="done"></td><td class="w">DB7 – D7: R18 lead 1 (3/9) and R18 lead 2 (3/13)</td><td class="e">≈ 220 Ω (through R18)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D6|D7" aria-label="done"></td><td class="w">D7 – D6: U2 pin 11 (14/8) and U2 pin 12 (15/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|D7" aria-label="done"></td><td class="w">D7 – +5V_BUS: U2 pin 11 (14/8) and U4 pin 20 (12/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|N2" aria-label="done"></td><td class="w">+5V_BUS – N2: U6 pin 14 (3/17) and U6 pin 13 (4/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N2|bus:/CLOCK" aria-label="done"></td><td class="w">N2 – unused finger (Elf /CLOCK): U6 pin 1 (3/20) and finger 8 (strip 3, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|bus:/CLOCK|bus:/LOAD" aria-label="done"></td><td class="w">unused finger (Elf /CLOCK) – unused finger (Elf /LOAD): finger 8 (strip 3, bottom edge) and finger 10 (strip 4, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT6|DOUT7" aria-label="done"></td><td class="w">DOUT7 – DOUT6: U4 pin 9 (4/5) and U4 pin 8 (5/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB6|DOUT7" aria-label="done"></td><td class="w">DOUT7 – DB6: U4 pin 9 (4/5) and U4 pin 12 (4/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB5|DB6" aria-label="done"></td><td class="w">DB6 – DB5: U4 pin 12 (4/8) and U4 pin 13 (5/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D6|DB6" aria-label="done"></td><td class="w">DB6 – D6: R17 lead 1 (4/9) and R17 lead 2 (4/13)</td><td class="e">≈ 220 Ω (through R17)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D5|D6" aria-label="done"></td><td class="w">D6 – D5: U2 pin 12 (15/8) and U2 pin 13 (16/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D6|N2" aria-label="done"></td><td class="w">D6 – N2: R17 lead 2 (4/13) and U6 pin 13 (4/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N2|N2_N" aria-label="done"></td><td class="w">N2 – N2_N: U6 pin 13 (4/17) and U6 pin 12 (5/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N0|N2" aria-label="done"></td><td class="w">N2 – N0: U6 pin 2 (4/20) and U6 pin 3 (5/20)</td><td class="e">≈ 200 kΩ (two pull-downs in series through GND)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|N2" aria-label="done"></td><td class="w">N2 – /DMA_IN: U3 pin 16 (30/8) and JP9 pin 2 (31/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N2|bus:/LOAD" aria-label="done"></td><td class="w">N2 – unused finger (Elf /LOAD): U6 pin 2 (4/20) and finger 10 (strip 4, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|bus:/LOAD" aria-label="done"></td><td class="w">unused finger (Elf /LOAD) – /DMA_IN: finger 10 (strip 4, bottom edge) and finger 12 (strip 5, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT5|DOUT6" aria-label="done"></td><td class="w">DOUT6 – DOUT5: U4 pin 8 (5/5) and U4 pin 7 (6/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB5|DOUT6" aria-label="done"></td><td class="w">DOUT6 – DB5: U4 pin 8 (5/5) and U4 pin 13 (5/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB4|DB5" aria-label="done"></td><td class="w">DB5 – DB4: U4 pin 13 (5/8) and U4 pin 14 (6/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D5|DB5" aria-label="done"></td><td class="w">DB5 – D5: R16 lead 1 (5/9) and R16 lead 2 (5/13)</td><td class="e">≈ 220 Ω (through R16)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D4|D5" aria-label="done"></td><td class="w">D5 – D4: U2 pin 13 (16/8) and U2 pin 14 (17/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D5|N2_N" aria-label="done"></td><td class="w">D5 – N2_N: R16 lead 2 (5/13) and U6 pin 12 (5/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|N2_N" aria-label="done"></td><td class="w">N2_N – GND: U6 pin 12 (5/17) and U6 pin 11 (6/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N0|N2_N" aria-label="done"></td><td class="w">N2_N – N0: U6 pin 5 (7/20) and U6 pin 3 (5/20)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N0|N1" aria-label="done"></td><td class="w">N0 – N1: U3 pin 18 (32/8) and U3 pin 17 (31/8)</td><td class="e">≈ 200 kΩ (two pull-downs in series through GND)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|N0" aria-label="done"></td><td class="w">N0 – /DMA_IN: U3 pin 18 (32/8) and JP9 pin 2 (31/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|/DMA_IN" aria-label="done"></td><td class="w">/DMA_IN – /CLEAR: finger 12 (strip 5, bottom edge) and finger 14 (strip 6, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT4|DOUT5" aria-label="done"></td><td class="w">DOUT5 – DOUT4: U4 pin 7 (6/5) and U4 pin 6 (7/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB4|DOUT5" aria-label="done"></td><td class="w">DOUT5 – DB4: U4 pin 7 (6/5) and U4 pin 14 (6/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB3|DB4" aria-label="done"></td><td class="w">DB4 – DB3: U4 pin 14 (6/8) and U4 pin 15 (7/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D4|DB4" aria-label="done"></td><td class="w">DB4 – D4: R15 lead 1 (6/9) and R15 lead 2 (6/13)</td><td class="e">≈ 220 Ω (through R15)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D3|D4" aria-label="done"></td><td class="w">D4 – D3: U2 pin 14 (17/8) and U2 pin 15 (18/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D4|GND" aria-label="done"></td><td class="w">D4 – GND: R15 lead 2 (6/13) and U6 pin 11 (6/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|N1" aria-label="done"></td><td class="w">GND – N1: U3 pin 19 (33/8) and U3 pin 17 (31/8)</td><td class="e">≈ 100 kΩ (through R30)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N1|N2_N" aria-label="done"></td><td class="w">N1 – N2_N: U6 pin 4 (6/20) and U6 pin 5 (7/20)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|N1" aria-label="done"></td><td class="w">N1 – /CLEAR: U3 pin 17 (31/8) and JP5 pin 1 (27/15)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|N2_N" aria-label="done"></td><td class="w">/CLEAR – N2_N: finger 14 (strip 6, bottom edge) and U6 pin 5 (7/20)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|bus:/DMA_OUT" aria-label="done"></td><td class="w">/CLEAR – unused finger (Elf /DMA_OUT): finger 14 (strip 6, bottom edge) and finger 16 (strip 7, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT3|DOUT4" aria-label="done"></td><td class="w">DOUT4 – DOUT3: U4 pin 6 (7/5) and U4 pin 5 (8/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB3|DOUT4" aria-label="done"></td><td class="w">DOUT4 – DB3: U4 pin 6 (7/5) and U4 pin 15 (7/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB2|DB3" aria-label="done"></td><td class="w">DB3 – DB2: U4 pin 15 (7/8) and U4 pin 16 (8/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D3|DB3" aria-label="done"></td><td class="w">DB3 – D3: R14 lead 1 (7/9) and R14 lead 2 (7/13)</td><td class="e">≈ 220 Ω (through R14)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|D3" aria-label="done"></td><td class="w">D3 – D2: U2 pin 15 (18/8) and U2 pin 16 (19/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D3|GND" aria-label="done"></td><td class="w">D3 – GND: U2 pin 15 (18/8) and U2 pin 19 (22/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N2_N|X23_DRV" aria-label="done"></td><td class="w">N2_N – X23_DRV: U6 pin 5 (7/20) and U6 pin 6 (8/20)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N2_N|Q" aria-label="done"></td><td class="w">N2_N – Q: U6 pin 5 (7/20) and finger 18 (strip 8, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N2_N|bus:/DMA_OUT" aria-label="done"></td><td class="w">N2_N – unused finger (Elf /DMA_OUT): U6 pin 5 (7/20) and finger 16 (strip 7, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|Q|bus:/DMA_OUT" aria-label="done"></td><td class="w">unused finger (Elf /DMA_OUT) – Q: finger 16 (strip 7, bottom edge) and finger 18 (strip 8, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT2|DOUT3" aria-label="done"></td><td class="w">DOUT3 – DOUT2: U4 pin 5 (8/5) and U4 pin 4 (9/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB2|DOUT3" aria-label="done"></td><td class="w">DOUT3 – DB2: U4 pin 5 (8/5) and U4 pin 16 (8/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB1|DB2" aria-label="done"></td><td class="w">DB2 – DB1: U4 pin 16 (8/8) and U4 pin 17 (9/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|DB2" aria-label="done"></td><td class="w">DB2 – D2: R13 lead 1 (8/9) and R13 lead 2 (8/13)</td><td class="e">≈ 220 Ω (through R13)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D1|D2" aria-label="done"></td><td class="w">D2 – D1: U2 pin 16 (19/8) and U2 pin 17 (20/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|GND" aria-label="done"></td><td class="w">D2 – GND: U2 pin 16 (19/8) and U2 pin 19 (22/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|nc:U6.8" aria-label="done"></td><td class="w">GND – U6 pin 8 (not connected): U6 pin 9 (8/17) and U6 pin 8 (9/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|X23_DRV" aria-label="done"></td><td class="w">GND – X23_DRV: U6 pin 7 (9/20) and U6 pin 6 (8/20)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/INT|X23_DRV" aria-label="done"></td><td class="w">X23_DRV – /INT: D3 anode (8/22) and JP3 pin 2 (9/25)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|Q|X23_DRV" aria-label="done"></td><td class="w">X23_DRV – Q: D3 anode (8/22) and finger 18 (strip 8, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/INT|Q" aria-label="done"></td><td class="w">Q – /INT: finger 18 (strip 8, bottom edge) and finger 20 (strip 9, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT1|DOUT2" aria-label="done"></td><td class="w">DOUT2 – DOUT1: U4 pin 4 (9/5) and U4 pin 3 (10/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB1|DOUT2" aria-label="done"></td><td class="w">DOUT2 – DB1: U4 pin 4 (9/5) and U4 pin 17 (9/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB0|DB1" aria-label="done"></td><td class="w">DB1 – DB0: U4 pin 17 (9/8) and U4 pin 18 (10/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D1|DB1" aria-label="done"></td><td class="w">DB1 – D1: R12 lead 1 (9/9) and R12 lead 2 (9/13)</td><td class="e">≈ 220 Ω (through R12)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|D1" aria-label="done"></td><td class="w">D1 – D0: U2 pin 17 (20/8) and U2 pin 18 (21/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D1|nc:U6.8" aria-label="done"></td><td class="w">D1 – U6 pin 8 (not connected): R12 lead 2 (9/13) and U6 pin 8 (9/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|nc:U6.8" aria-label="done"></td><td class="w">U6 pin 8 (not connected) – D0: U6 pin 8 (9/17) and R11 lead 2 (10/13)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|PU_INT" aria-label="done"></td><td class="w">GND – PU_INT: U6 pin 7 (9/20) and JP3 pin 1 (10/25)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/INT|GND" aria-label="done"></td><td class="w">GND – /INT: header S29 (35/3) and JP1 pin 2 (38/3)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/INT|PU_INT" aria-label="done"></td><td class="w">/INT – PU_INT: JP3 pin 2 (9/25) and JP3 pin 1 (10/25)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/INT|bus:SC1" aria-label="done"></td><td class="w">/INT – unused finger (Elf SC1): finger 20 (strip 9, bottom edge) and finger 22 (strip 10, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT1|GND" aria-label="done"></td><td class="w">DOUT1 – GND: header S8 (10/3) and C4 lead 2 (11/2)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT0|DOUT1" aria-label="done"></td><td class="w">DOUT1 – DOUT0: U4 pin 3 (10/5) and U4 pin 2 (11/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB0|DOUT1" aria-label="done"></td><td class="w">DOUT1 – DB0: U4 pin 3 (10/5) and U4 pin 18 (10/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DB0|OE5_N" aria-label="done"></td><td class="w">DB0 – OE5_N: U4 pin 18 (10/8) and U4 pin 19 (11/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|DB0" aria-label="done"></td><td class="w">DB0 – D0: R11 lead 1 (10/9) and R11 lead 2 (10/13)</td><td class="e">≈ 220 Ω (through R11)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|OE5_N" aria-label="done"></td><td class="w">D0 – OE5_N: R11 lead 2 (10/13) and R19 lead 2 (11/10)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|X23" aria-label="done"></td><td class="w">D0 – X23: R11 lead 2 (10/13) and JP6 pin 2 (11/24)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|PU_INT" aria-label="done"></td><td class="w">D0 – PU_INT: R11 lead 2 (10/13) and JP3 pin 1 (10/25)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|PU_INT|X23" aria-label="done"></td><td class="w">PU_INT – X23: JP3 pin 1 (10/25) and JP6 pin 2 (11/24)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|PU_INT" aria-label="done"></td><td class="w">PU_INT – +5V_BUS: R20 lead 2 (10/28) and R20 lead 1 (11/28)</td><td class="e">≈ 10 kΩ (through R20)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|PU_INT|bus:SC1" aria-label="done"></td><td class="w">PU_INT – unused finger (Elf SC1): R20 lead 2 (10/28) and finger 22 (strip 10, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|bus:/MWR|bus:SC1" aria-label="done"></td><td class="w">unused finger (Elf SC1) – unused finger (Elf /MWR): finger 22 (strip 10, bottom edge) and finger 24 (strip 11, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT0|GND" aria-label="done"></td><td class="w">GND – DOUT0: C4 lead 2 (11/2) and header S9 (11/3)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|DOUT0" aria-label="done"></td><td class="w">DOUT0 – +5V_BUS: U4 pin 2 (11/5) and U4 pin 1 (12/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOUT0|OE5_N" aria-label="done"></td><td class="w">DOUT0 – OE5_N: U4 pin 2 (11/5) and U4 pin 19 (11/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|OE5_N" aria-label="done"></td><td class="w">OE5_N – +5V_BUS: U4 pin 19 (11/8) and U4 pin 20 (12/8)</td><td class="e">≈ 2.2 kΩ (through R19)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|OE5_N|X23" aria-label="done"></td><td class="w">OE5_N – X23: R19 lead 2 (11/10) and JP6 pin 2 (11/24)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|X23|X23_D" aria-label="done"></td><td class="w">X23 – X23_D: JP6 pin 2 (11/24) and JP6 pin 1 (12/24)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|X23" aria-label="done"></td><td class="w">X23 – +5V_BUS: J5 pin 1 (11/26) and R20 lead 1 (11/28)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|X23_D" aria-label="done"></td><td class="w">+5V_BUS – X23_D: R20 lead 1 (11/28) and JP6 pin 1 (12/24)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|bus:/MWR" aria-label="done"></td><td class="w">+5V_BUS – unused finger (Elf /MWR): R20 lead 1 (11/28) and finger 24 (strip 11, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|bus:/MWR|bus:SC0" aria-label="done"></td><td class="w">unused finger (Elf /MWR) – unused finger (Elf SC0): finger 24 (strip 11, bottom edge) and finger 26 (strip 12, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|+5V_MOD" aria-label="done"></td><td class="w">+5V_BUS – +5V_MOD: U4 pin 20 (12/8) and D2 cathode, banded end (13/9)</td><td class="e">open one way; diode test: about 0.2 V with red on the anode</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|X23_D|bus:SC0" aria-label="done"></td><td class="w">X23_D – unused finger (Elf SC0): JP6 pin 1 (12/24) and finger 26 (strip 12, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|bus:SC0|bus:TPA" aria-label="done"></td><td class="w">unused finger (Elf SC0) – unused finger (Elf TPA): finger 26 (strip 12, bottom edge) and finger 28 (strip 13, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_MOD|GND" aria-label="done"></td><td class="w">+5V_MOD – GND: header S10 (13/3) and header S11 (14/3)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_MOD|D7" aria-label="done"></td><td class="w">+5V_MOD – D7: D2 cathode, banded end (13/9) and U2 pin 11 (14/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|MRD" aria-label="done"></td><td class="w">+5V_BUS – MRD: U3 pin 11 (25/8) and U3 pin 15 (29/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|bus:TPA" aria-label="done"></td><td class="w">+5V_BUS – unused finger (Elf TPA): R20 lead 1 (11/28) and finger 28 (strip 13, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|MRD|bus:TPA" aria-label="done"></td><td class="w">unused finger (Elf TPA) – MRD: finger 28 (strip 13, bottom edge) and finger 30 (strip 14, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN7|GND" aria-label="done"></td><td class="w">GND – DIN7: U2 pin 10 (14/5) and U2 pin 9 (15/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D7|MRD" aria-label="done"></td><td class="w">D7 – MRD: finger 34 (strip 16, bottom edge) and finger 30 (strip 14, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|MRD|TPB" aria-label="done"></td><td class="w">MRD – TPB: U3 pin 15 (29/8) and U3 pin 14 (28/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN6|DIN7" aria-label="done"></td><td class="w">DIN7 – DIN6: U2 pin 9 (15/5) and U2 pin 8 (16/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D6|DIN7" aria-label="done"></td><td class="w">DIN7 – D6: U2 pin 9 (15/5) and U2 pin 12 (15/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D6|TPB" aria-label="done"></td><td class="w">D6 – TPB: finger 38 (strip 18, bottom edge) and finger 32 (strip 15, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D7|TPB" aria-label="done"></td><td class="w">TPB – D7: finger 32 (strip 15, bottom edge) and finger 34 (strip 16, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN5|DIN6" aria-label="done"></td><td class="w">DIN6 – DIN5: U2 pin 8 (16/5) and U2 pin 7 (17/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D5|DIN6" aria-label="done"></td><td class="w">DIN6 – D5: U2 pin 8 (16/5) and U2 pin 13 (16/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D5|D7" aria-label="done"></td><td class="w">D5 – D7: U2 pin 13 (16/8) and U2 pin 11 (14/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D7|bus:A7" aria-label="done"></td><td class="w">D7 – unused finger (Elf A7): finger 34 (strip 16, bottom edge) and finger 36 (strip 17, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN4|DIN5" aria-label="done"></td><td class="w">DIN5 – DIN4: U2 pin 7 (17/5) and U2 pin 6 (18/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D4|DIN5" aria-label="done"></td><td class="w">DIN5 – D4: U2 pin 7 (17/5) and U2 pin 14 (17/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D6|GND" aria-label="done"></td><td class="w">GND – D6: C7 − lead (2/15) and R17 lead 2 (4/13)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|bus:A7" aria-label="done"></td><td class="w">GND – unused finger (Elf A7): R32 lead 2 (17/29) and finger 36 (strip 17, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D6|bus:A7" aria-label="done"></td><td class="w">unused finger (Elf A7) – D6: finger 36 (strip 17, bottom edge) and finger 38 (strip 18, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN3|DIN4" aria-label="done"></td><td class="w">DIN4 – DIN3: U2 pin 6 (18/5) and U2 pin 5 (19/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D3|DIN4" aria-label="done"></td><td class="w">DIN4 – D3: U2 pin 6 (18/5) and U2 pin 15 (18/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D3|D6" aria-label="done"></td><td class="w">D3 – D6: U2 pin 15 (18/8) and U2 pin 12 (15/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|D6" aria-label="done"></td><td class="w">D6 – D2: U2 pin 12 (15/8) and U2 pin 16 (19/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D6|bus:A6" aria-label="done"></td><td class="w">D6 – unused finger (Elf A6): finger 38 (strip 18, bottom edge) and finger 40 (strip 19, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN2|DIN3" aria-label="done"></td><td class="w">DIN3 – DIN2: U2 pin 5 (19/5) and U2 pin 4 (20/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|DIN3" aria-label="done"></td><td class="w">DIN3 – D2: U2 pin 5 (19/5) and U2 pin 16 (19/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|D5" aria-label="done"></td><td class="w">D2 – D5: U2 pin 16 (19/8) and U2 pin 13 (16/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|bus:A6" aria-label="done"></td><td class="w">D2 – unused finger (Elf A6): finger 54 (strip 26, bottom edge) and finger 40 (strip 19, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D5|bus:A6" aria-label="done"></td><td class="w">unused finger (Elf A6) – D5: finger 40 (strip 19, bottom edge) and finger 42 (strip 20, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN1|DIN2" aria-label="done"></td><td class="w">DIN2 – DIN1: U2 pin 4 (20/5) and U2 pin 3 (21/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D1|DIN2" aria-label="done"></td><td class="w">DIN2 – D1: U2 pin 4 (20/5) and U2 pin 17 (20/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D1|D5" aria-label="done"></td><td class="w">D1 – D5: U2 pin 17 (20/8) and U2 pin 13 (16/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|D5" aria-label="done"></td><td class="w">D5 – D0: U2 pin 13 (16/8) and U2 pin 18 (21/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D5|bus:A5" aria-label="done"></td><td class="w">D5 – unused finger (Elf A5): finger 42 (strip 20, bottom edge) and finger 44 (strip 21, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN0|DIN1" aria-label="done"></td><td class="w">DIN1 – DIN0: U2 pin 3 (21/5) and U2 pin 2 (22/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|DIN1" aria-label="done"></td><td class="w">DIN1 – D0: U2 pin 3 (21/5) and U2 pin 18 (21/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|GND" aria-label="done"></td><td class="w">D0 – GND: U2 pin 18 (21/8) and U2 pin 19 (22/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|D4" aria-label="done"></td><td class="w">D0 – D4: U2 pin 18 (21/8) and U2 pin 14 (17/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|bus:A5" aria-label="done"></td><td class="w">D0 – unused finger (Elf A5): finger 62 (strip 30, bottom edge) and finger 44 (strip 21, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D4|bus:A5" aria-label="done"></td><td class="w">unused finger (Elf A5) – D4: finger 44 (strip 21, bottom edge) and finger 46 (strip 22, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DIN0|GND" aria-label="done"></td><td class="w">DIN0 – GND: U2 pin 2 (22/5) and U2 pin 1 (23/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+3V3|GND" aria-label="done"></td><td class="w">GND – +3V3: U2 pin 19 (22/8) and U2 pin 20 (23/8)</td><td class="e">open: climbs to OL as the capacitors charge</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+3V3|D4" aria-label="done"></td><td class="w">D4 – +3V3: U2 pin 14 (17/8) and U2 pin 20 (23/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D4|bus:A4" aria-label="done"></td><td class="w">D4 – unused finger (Elf A4): finger 46 (strip 22, bottom edge) and finger 48 (strip 23, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+3V3|D3" aria-label="done"></td><td class="w">+3V3 – D3: U2 pin 20 (23/8) and U2 pin 15 (18/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+3V3|bus:A4" aria-label="done"></td><td class="w">+3V3 – unused finger (Elf A4): R22 lead 1 (34/13) and finger 48 (strip 23, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D3|bus:A4" aria-label="done"></td><td class="w">unused finger (Elf A4) – D3: finger 48 (strip 23, bottom edge) and finger 50 (strip 24, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|D3" aria-label="done"></td><td class="w">D3 – +5V_BUS: R14 lead 2 (7/13) and U6 pin 14 (3/17)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D3|bus:A3" aria-label="done"></td><td class="w">D3 – unused finger (Elf A3): finger 50 (strip 24, bottom edge) and finger 52 (strip 25, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|HOSTPWR_3V" aria-label="done"></td><td class="w">GND – HOSTPWR_3V: U3 pin 10 (25/5) and U3 pin 9 (26/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|Q" aria-label="done"></td><td class="w">+5V_BUS – Q: U3 pin 11 (25/8) and U3 pin 12 (26/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|Q" aria-label="done"></td><td class="w">GND – Q: U3 pin 10 (25/5) and U3 pin 12 (26/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|bus:A3" aria-label="done"></td><td class="w">GND – unused finger (Elf A3): R32 lead 2 (17/29) and finger 52 (strip 25, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|bus:A3" aria-label="done"></td><td class="w">unused finger (Elf A3) – D2: finger 52 (strip 25, bottom edge) and finger 54 (strip 26, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|HOSTPWR_3V|Q_3V" aria-label="done"></td><td class="w">HOSTPWR_3V – Q_3V: U3 pin 9 (26/5) and U3 pin 8 (27/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|HOSTPWR_3V|Q" aria-label="done"></td><td class="w">HOSTPWR_3V – Q: U3 pin 9 (26/5) and U3 pin 12 (26/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|CLEAR_IN|Q" aria-label="done"></td><td class="w">Q – CLEAR_IN: U3 pin 12 (26/8) and U3 pin 13 (27/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|Q" aria-label="done"></td><td class="w">Q – /CLEAR: finger 18 (strip 8, bottom edge) and finger 14 (strip 6, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|Q" aria-label="done"></td><td class="w">Q – D2: U3 pin 12 (26/8) and U2 pin 16 (19/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|D2" aria-label="done"></td><td class="w">D2 – /CLEAR: U2 pin 16 (19/8) and JP5 pin 1 (27/15)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D2|bus:A2" aria-label="done"></td><td class="w">D2 – unused finger (Elf A2): finger 54 (strip 26, bottom edge) and finger 56 (strip 27, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|CLEAR_3V|Q_3V" aria-label="done"></td><td class="w">Q_3V – CLEAR_3V: U3 pin 8 (27/5) and U3 pin 7 (28/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|CLEAR_IN|Q_3V" aria-label="done"></td><td class="w">Q_3V – CLEAR_IN: U3 pin 8 (27/5) and U3 pin 13 (27/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|CLEAR_IN|TPB" aria-label="done"></td><td class="w">CLEAR_IN – TPB: U3 pin 13 (27/8) and U3 pin 14 (28/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|CLEAR_IN" aria-label="done"></td><td class="w">CLEAR_IN – /CLEAR: JP5 pin 2 (27/14) and JP5 pin 1 (27/15)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|TPB" aria-label="done"></td><td class="w">/CLEAR – TPB: JP5 pin 1 (27/15) and U3 pin 14 (28/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|D1" aria-label="done"></td><td class="w">/CLEAR – D1: JP5 pin 1 (27/15) and U2 pin 17 (20/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/CLEAR|bus:A2" aria-label="done"></td><td class="w">/CLEAR – unused finger (Elf A2): JP5 pin 1 (27/15) and finger 56 (strip 27, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D1|bus:A2" aria-label="done"></td><td class="w">unused finger (Elf A2) – D1: finger 56 (strip 27, bottom edge) and finger 58 (strip 28, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|CLEAR_3V|TPB_3V" aria-label="done"></td><td class="w">CLEAR_3V – TPB_3V: U3 pin 7 (28/5) and U3 pin 6 (29/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|CLEAR_3V|TPB" aria-label="done"></td><td class="w">CLEAR_3V – TPB: U3 pin 7 (28/5) and U3 pin 14 (28/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|TPB" aria-label="done"></td><td class="w">TPB – +5V_BUS: U3 pin 14 (28/8) and U3 pin 11 (25/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D1|TPB" aria-label="done"></td><td class="w">TPB – D1: U3 pin 14 (28/8) and U2 pin 17 (20/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|D1" aria-label="done"></td><td class="w">D1 – +5V_BUS: R12 lead 2 (9/13) and D2 anode (13/13)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D1|bus:A1" aria-label="done"></td><td class="w">D1 – unused finger (Elf A1): finger 58 (strip 28, bottom edge) and finger 60 (strip 29, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|MRD_3V|TPB_3V" aria-label="done"></td><td class="w">TPB_3V – MRD_3V: U3 pin 6 (29/5) and U3 pin 5 (30/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|MRD|TPB_3V" aria-label="done"></td><td class="w">TPB_3V – MRD: U3 pin 6 (29/5) and U3 pin 15 (29/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|MRD|N2" aria-label="done"></td><td class="w">MRD – N2: U3 pin 15 (29/8) and U3 pin 16 (30/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|D0" aria-label="done"></td><td class="w">+5V_BUS – D0: D2 anode (13/13) and R11 lead 2 (10/13)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+5V_BUS|bus:A1" aria-label="done"></td><td class="w">+5V_BUS – unused finger (Elf A1): R21 lead 1 (29/18) and finger 60 (strip 29, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|bus:A1" aria-label="done"></td><td class="w">unused finger (Elf A1) – D0: finger 60 (strip 29, bottom edge) and finger 62 (strip 30, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|MRD_3V|N2_3V" aria-label="done"></td><td class="w">MRD_3V – N2_3V: U3 pin 5 (30/5) and U3 pin 4 (31/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|MRD_3V|N2" aria-label="done"></td><td class="w">MRD_3V – N2: U3 pin 5 (30/5) and U3 pin 16 (30/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N1|N2" aria-label="done"></td><td class="w">N2 – N1: U3 pin 16 (30/8) and U3 pin 17 (31/8)</td><td class="e">≈ 200 kΩ (two pull-downs in series through GND)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|N2" aria-label="done"></td><td class="w">N2 – D0: finger 68 (strip 33, bottom edge) and finger 62 (strip 30, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|D0" aria-label="done"></td><td class="w">D0 – /DMA_IN: U2 pin 18 (21/8) and JP9 pin 2 (31/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|D0|bus:A0" aria-label="done"></td><td class="w">D0 – unused finger (Elf A0): finger 62 (strip 30, bottom edge) and finger 64 (strip 31, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N1_3V|N2_3V" aria-label="done"></td><td class="w">N2_3V – N1_3V: U3 pin 4 (31/5) and U3 pin 3 (32/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N1|N2_3V" aria-label="done"></td><td class="w">N2_3V – N1: U3 pin 4 (31/5) and U3 pin 17 (31/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|N1" aria-label="done"></td><td class="w">N1 – /DMA_IN: U3 pin 17 (31/8) and JP9 pin 2 (31/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|DMA_OD" aria-label="done"></td><td class="w">/DMA_IN – DMA_OD: JP9 pin 2 (31/11) and JP9 pin 1 (32/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|GND" aria-label="done"></td><td class="w">/DMA_IN – GND: JP9 pin 2 (31/11) and C2 lead 2 (33/10)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|/EF1" aria-label="done"></td><td class="w">/DMA_IN – /EF1: JP9 pin 2 (31/11) and JP8 pin 2 (38/18)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/DMA_IN|bus:A0" aria-label="done"></td><td class="w">/DMA_IN – unused finger (Elf A0): JP9 pin 2 (31/11) and finger 64 (strip 31, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF1|bus:A0" aria-label="done"></td><td class="w">unused finger (Elf A0) – /EF1: finger 64 (strip 31, bottom edge) and finger 66 (strip 32, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N0_3V|N1_3V" aria-label="done"></td><td class="w">N1_3V – N0_3V: U3 pin 3 (32/5) and U3 pin 2 (33/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N0|N1_3V" aria-label="done"></td><td class="w">N1_3V – N0: U3 pin 3 (32/5) and U3 pin 18 (32/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|N0" aria-label="done"></td><td class="w">N0 – GND: U3 pin 18 (32/8) and U3 pin 19 (33/8)</td><td class="e">≈ 100 kΩ (through R29)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DMA_OD|N0" aria-label="done"></td><td class="w">N0 – DMA_OD: U3 pin 18 (32/8) and JP9 pin 1 (32/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DMA_OD|GND" aria-label="done"></td><td class="w">DMA_OD – GND: JP9 pin 1 (32/11) and C2 lead 2 (33/10)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF1|GND" aria-label="done"></td><td class="w">GND – /EF1: R27 lead 2 (39/15) and JP8 pin 2 (38/18)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF1|N2" aria-label="done"></td><td class="w">/EF1 – N2: finger 66 (strip 32, bottom edge) and finger 68 (strip 33, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|N0_3V" aria-label="done"></td><td class="w">N0_3V – GND: U3 pin 2 (33/5) and U3 pin 1 (34/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|PU_FLAG" aria-label="done"></td><td class="w">GND – PU_FLAG: R26 lead 2 (32/14) and R21 lead 2 (34/18)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/FLAG|GND" aria-label="done"></td><td class="w">GND – /FLAG: header S29 (35/3) and JP2 pin 2 (36/3)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/FLAG|N2" aria-label="done"></td><td class="w">N2 – /FLAG: finger 68 (strip 33, bottom edge) and finger 70 (strip 34, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+3V3|LDR_CLK_OD" aria-label="done"></td><td class="w">+3V3 – LDR_CLK_OD: C2 lead 1 (34/10) and U5 pin 8 (35/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+3V3|PU_FLAG" aria-label="done"></td><td class="w">+3V3 – PU_FLAG: R22 lead 1 (34/13) and R21 lead 2 (34/18)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|LDR_CLK_OD|PU_FLAG" aria-label="done"></td><td class="w">PU_FLAG – LDR_CLK_OD: R21 lead 2 (34/18) and JP7 pin 1 (35/16)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/FLAG|PU_FLAG" aria-label="done"></td><td class="w">PU_FLAG – /FLAG: JP4 pin 1 (34/19) and JP4 pin 2 (34/20)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/FLAG|LDR_CLK_OD" aria-label="done"></td><td class="w">/FLAG – LDR_CLK_OD: JP4 pin 2 (34/20) and JP7 pin 1 (35/16)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/FLAG|N1" aria-label="done"></td><td class="w">/FLAG – N1: finger 70 (strip 34, bottom edge) and finger 72 (strip 35, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|FLAG_OD|GND" aria-label="done"></td><td class="w">GND – FLAG_OD: U5 pin 7 (35/5) and U5 pin 6 (36/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|LDR_CLK_3V" aria-label="done"></td><td class="w">GND – LDR_CLK_3V: R28 lead 2 (39/14) and R26 lead 1 (36/14)</td><td class="e">≈ 10 kΩ (through R26)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|LDR_CLK_OD" aria-label="done"></td><td class="w">GND – LDR_CLK_OD: C2 lead 2 (33/10) and U5 pin 8 (35/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|LDR_CLK_3V|LDR_CLK_OD" aria-label="done"></td><td class="w">LDR_CLK_OD – LDR_CLK_3V: U5 pin 8 (35/11) and U5 pin 9 (36/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF3|LDR_CLK_OD" aria-label="done"></td><td class="w">LDR_CLK_OD – /EF3: JP7 pin 1 (35/16) and JP7 pin 2 (36/16)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|LDR_CLK_OD|N1" aria-label="done"></td><td class="w">LDR_CLK_OD – N1: U5 pin 8 (35/11) and U3 pin 17 (31/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF3|N1" aria-label="done"></td><td class="w">N1 – /EF3: finger 72 (strip 35, bottom edge) and finger 74 (strip 36, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/FLAG|FLAG_3V" aria-label="done"></td><td class="w">/FLAG – FLAG_3V: JP2 pin 2 (36/3) and header S30 (37/3)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/FLAG|FLAG_OD" aria-label="done"></td><td class="w">/FLAG – FLAG_OD: JP2 pin 2 (36/3) and JP2 pin 1 (36/4)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|FLAG_3V|FLAG_OD" aria-label="done"></td><td class="w">FLAG_OD – FLAG_3V: U5 pin 6 (36/5) and U5 pin 5 (37/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|FLAG_OD|LDR_CLK_3V" aria-label="done"></td><td class="w">FLAG_OD – LDR_CLK_3V: U5 pin 6 (36/5) and U5 pin 9 (36/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|LDR_CLK_3V|LDR_DAT_OD" aria-label="done"></td><td class="w">LDR_CLK_3V – LDR_DAT_OD: U5 pin 9 (36/11) and U5 pin 10 (37/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF3|LDR_CLK_3V" aria-label="done"></td><td class="w">LDR_CLK_3V – /EF3: R26 lead 1 (36/14) and JP7 pin 2 (36/16)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF3|LDR_DAT_OD" aria-label="done"></td><td class="w">/EF3 – LDR_DAT_OD: JP7 pin 2 (36/16) and JP8 pin 1 (37/18)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF3|N0" aria-label="done"></td><td class="w">/EF3 – N0: finger 74 (strip 36, bottom edge) and finger 76 (strip 37, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/INT|FLAG_3V" aria-label="done"></td><td class="w">FLAG_3V – /INT: header S30 (37/3) and JP1 pin 2 (38/3)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|FLAG_3V|INT_OD" aria-label="done"></td><td class="w">FLAG_3V – INT_OD: U5 pin 5 (37/5) and U5 pin 4 (38/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|FLAG_3V|LDR_DAT_OD" aria-label="done"></td><td class="w">FLAG_3V – LDR_DAT_OD: U5 pin 5 (37/5) and U5 pin 10 (37/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|LDR_DAT_3V|LDR_DAT_OD" aria-label="done"></td><td class="w">LDR_DAT_OD – LDR_DAT_3V: U5 pin 10 (37/11) and U5 pin 11 (38/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF1|LDR_DAT_OD" aria-label="done"></td><td class="w">LDR_DAT_OD – /EF1: JP8 pin 1 (37/18) and JP8 pin 2 (38/18)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|LDR_DAT_OD|N0" aria-label="done"></td><td class="w">LDR_DAT_OD – N0: U5 pin 10 (37/11) and U3 pin 18 (32/8)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF1|N0" aria-label="done"></td><td class="w">N0 – /EF1: finger 76 (strip 37, bottom edge) and finger 66 (strip 32, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|N0|bus:/EF4" aria-label="done"></td><td class="w">N0 – unused finger (Elf /EF4): finger 76 (strip 37, bottom edge) and finger 78 (strip 38, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/INT|INT_3V" aria-label="done"></td><td class="w">/INT – INT_3V: JP1 pin 2 (38/3) and header S31 (39/3)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/INT|INT_OD" aria-label="done"></td><td class="w">/INT – INT_OD: JP1 pin 2 (38/3) and JP1 pin 1 (38/4)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|INT_3V|INT_OD" aria-label="done"></td><td class="w">INT_OD – INT_3V: U5 pin 4 (38/5) and U5 pin 3 (39/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|INT_OD|LDR_DAT_3V" aria-label="done"></td><td class="w">INT_OD – LDR_DAT_3V: U5 pin 4 (38/5) and U5 pin 11 (38/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|INT_3V|LDR_DAT_3V" aria-label="done"></td><td class="w">LDR_DAT_3V – INT_3V: U5 pin 11 (38/11) and R24 lead 1 (39/8)</td><td class="e">≈ 20 kΩ (two pull-downs in series through GND)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DMA_OD|LDR_DAT_3V" aria-label="done"></td><td class="w">LDR_DAT_3V – DMA_OD: U5 pin 11 (38/11) and U5 pin 12 (39/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|LDR_DAT_3V" aria-label="done"></td><td class="w">LDR_DAT_3V – GND: R27 lead 1 (38/15) and R27 lead 2 (39/15)</td><td class="e">≈ 10 kΩ (through R27)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF1|LDR_DAT_3V" aria-label="done"></td><td class="w">LDR_DAT_3V – /EF1: R27 lead 1 (38/15) and JP8 pin 2 (38/18)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|/EF1|bus:/EF4" aria-label="done"></td><td class="w">/EF1 – unused finger (Elf /EF4): finger 66 (strip 32, bottom edge) and finger 78 (strip 38, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|GND|bus:/EF4" aria-label="done"></td><td class="w">unused finger (Elf /EF4) – GND: finger 78 (strip 38, bottom edge) and finger 80 (strip 39, bottom edge)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|INT_3V|OE5_N" aria-label="done"></td><td class="w">INT_3V – OE5_N: U5 pin 3 (39/5) and U5 pin 2 (40/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DMA_3V|INT_3V" aria-label="done"></td><td class="w">INT_3V – DMA_3V: R24 lead 1 (39/8) and U5 pin 13 (40/11)</td><td class="e">≈ 20 kΩ (two pull-downs in series through GND)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DMA_OD|INT_3V" aria-label="done"></td><td class="w">INT_3V – DMA_OD: R24 lead 1 (39/8) and U5 pin 12 (39/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DMA_3V|DMA_OD" aria-label="done"></td><td class="w">DMA_OD – DMA_3V: U5 pin 12 (39/11) and U5 pin 13 (40/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DMA_3V|GND" aria-label="done"></td><td class="w">GND – DMA_3V: R28 lead 2 (39/14) and R28 lead 1 (40/14)</td><td class="e">≈ 10 kΩ (through R28)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DOE|OE5_N" aria-label="done"></td><td class="w">OE5_N – DOE: U5 pin 2 (40/5) and U5 pin 1 (41/5)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|DMA_3V|OE5_N" aria-label="done"></td><td class="w">OE5_N – DMA_3V: U5 pin 2 (40/5) and U5 pin 13 (40/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+3V3|DMA_3V" aria-label="done"></td><td class="w">DMA_3V – +3V3: U5 pin 13 (40/11) and U5 pin 14 (41/11)</td><td class="e">open (OL)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="pair|+3V3|DOE" aria-label="done"></td><td class="w">DOE – +3V3: R23 lead 1 (41/6) and U5 pin 14 (41/11)</td><td class="e">open (OL)</td></tr>
+</table>
+<p class="stop">Every beep where it says open is a bridge or a missed cut: fix it before any power.</p>
+</section>
+<section data-s="res" id="res"><h2>Resistors and diodes <small></small></h2>
+<p class="lead">Right value in the right place: a 10 kΩ where a 100 kΩ should be reads 10 times low. Readings within 5 % are fine.</p>
+<table>
+<tr><th></th><th>Check</th><th>Expect</th></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R11" aria-label="done"></td><td class="w">R11 (220 Ω series, U4 to the bus): R11 lead 1 (10/9) to R11 lead 2 (10/13)</td><td class="e">≈ 220 Ω</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R12" aria-label="done"></td><td class="w">R12 (220 Ω series, U4 to the bus): R12 lead 1 (9/9) to R12 lead 2 (9/13)</td><td class="e">≈ 220 Ω</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R13" aria-label="done"></td><td class="w">R13 (220 Ω series, U4 to the bus): R13 lead 1 (8/9) to R13 lead 2 (8/13)</td><td class="e">≈ 220 Ω</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R14" aria-label="done"></td><td class="w">R14 (220 Ω series, U4 to the bus): R14 lead 1 (7/9) to R14 lead 2 (7/13)</td><td class="e">≈ 220 Ω</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R15" aria-label="done"></td><td class="w">R15 (220 Ω series, U4 to the bus): R15 lead 1 (6/9) to R15 lead 2 (6/13)</td><td class="e">≈ 220 Ω</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R16" aria-label="done"></td><td class="w">R16 (220 Ω series, U4 to the bus): R16 lead 1 (5/9) to R16 lead 2 (5/13)</td><td class="e">≈ 220 Ω</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R17" aria-label="done"></td><td class="w">R17 (220 Ω series, U4 to the bus): R17 lead 1 (4/9) to R17 lead 2 (4/13)</td><td class="e">≈ 220 Ω</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R18" aria-label="done"></td><td class="w">R18 (220 Ω series, U4 to the bus): R18 lead 1 (3/9) to R18 lead 2 (3/13)</td><td class="e">≈ 220 Ω</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R19" aria-label="done"></td><td class="w">R19 (2.2 kΩ): R19 lead 1 (12/10) to R19 lead 2 (11/10)</td><td class="e">≈ 2.2 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R20" aria-label="done"></td><td class="w">R20 (10 kΩ): R20 lead 1 (11/28) to R20 lead 2 (10/28)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R21" aria-label="done"></td><td class="w">R21 (10 kΩ): R21 lead 1 (29/18) to R21 lead 2 (34/18)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R22" aria-label="done"></td><td class="w">R22 (10 kΩ): R22 lead 1 (34/13) to R22 lead 2 (27/13)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R23" aria-label="done"></td><td class="w">R23 (10 kΩ): R23 lead 1 (41/6) to R23 lead 2 (35/6)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R24" aria-label="done"></td><td class="w">R24 (10 kΩ): R24 lead 1 (39/8) to R24 lead 2 (35/8)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R25" aria-label="done"></td><td class="w">R25 (10 kΩ): R25 lead 1 (37/2) to R25 lead 2 (35/2)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R26" aria-label="done"></td><td class="w">R26 (10 kΩ): R26 lead 1 (36/14) to R26 lead 2 (32/14)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R27" aria-label="done"></td><td class="w">R27 (10 kΩ): R27 lead 1 (38/15) to R27 lead 2 (39/15)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R28" aria-label="done"></td><td class="w">R28 (10 kΩ): R28 lead 1 (40/14) to R28 lead 2 (39/14)</td><td class="e">≈ 10 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R29" aria-label="done"></td><td class="w">R29 (100 kΩ): R29 lead 1 (37/26) to R29 lead 2 (39/26)</td><td class="e">≈ 100 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R30" aria-label="done"></td><td class="w">R30 (100 kΩ): R30 lead 1 (6/22) to R30 lead 2 (2/22)</td><td class="e">≈ 100 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R31" aria-label="done"></td><td class="w">R31 (100 kΩ): R31 lead 1 (30/17) to R31 lead 2 (25/17)</td><td class="e">≈ 100 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="res|R32" aria-label="done"></td><td class="w">R32 (100 kΩ): R32 lead 1 (15/29) to R32 lead 2 (17/29)</td><td class="e">≈ 100 kΩ</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="dio|D2" aria-label="done"></td><td class="w">D2 on diode test: red on the anode (13/13), black on the cathode (13/9); then reversed</td><td class="e">about 0.2 V one way, OL the other</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="dio|D3" aria-label="done"></td><td class="w">D3 on diode test: red on the anode (8/22), black on the cathode (12/22); then reversed</td><td class="e">about 0.6 V one way, OL the other</td></tr>
+</table>
+</section>
+<section data-s="v5" id="v5"><h2>Voltages on the bench <small></small></h2>
+<p class="lead">Meter on DC volts. Chips out, shunts off.</p>
+<table>
+<tr><th></th><th>Check</th><th>Expect</th></tr>
+<tr><td class="c"><input type="checkbox" data-id="v5|feed" aria-label="done"></td><td class="w">Board out of the slot. 5 V into PWR: +5 V on 1/5, ground on 2/5. A bench supply limited to 100 mA, or a USB breakout's 5 V and GND.</td><td class="e">with chips out it draws nothing once C7 has charged</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v5|5v" aria-label="done"></td><td class="w">Black on PWR GND. U4 pins 20 and 1, U6 pin 14, U3 pin 11</td><td class="e">5 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v5|pu" aria-label="done"></td><td class="w">U4 pin 19 and U5 pin 2 (OE5_N, through R19); JP3 pin 1 (PU_INT, R20); JP4 pin 1 (PU_FLAG, R21)</td><td class="e">5 V (no load on them yet)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v5|mod" aria-label="done"></td><td class="w">Header S10 (+5V_MOD, through D2)</td><td class="e">a little under 5 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v5|33" aria-label="done"></td><td class="w">Header T4 (+3V3); U2 and U3 pin 20; U5 pin 14</td><td class="e">0 V: nothing of the 5 V reaches the 3.3 V side</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v5|st" aria-label="done"></td><td class="w">Every S and T header pin but S10, and every finger</td><td class="e">0 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v3|feed" aria-label="done"></td><td class="w">Optional, if you have a 3.3 V supply (or two AA cells, about 3 V): 5 V off, 3.3 V on header T4, ground on PWR GND</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v3|33" aria-label="done"></td><td class="w">U2 and U3 pin 20, U5 pin 14</td><td class="e">3.3 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v3|clr" aria-label="done"></td><td class="w">U3 pin 13 and JP5 pin 2 (CLEAR_IN, through R22)</td><td class="e">3.3 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="v3|5v" aria-label="done"></td><td class="w">PWR +5 V pin, U4 pin 20</td><td class="e">0 V: the 3.3 V doesn&#x27;t leak back</td></tr>
+</table>
+<p class="stop">Only on to the Elf when these all read right.</p>
+</section>
+<section data-s="elf" id="elf"><h2>Voltages in the Elf II <small></small></h2>
+<p class="lead">Chips still out, module not connected. This proves the fingers meet the slot and the Elf's signals reach the sockets.</p>
+<table>
+<tr><th></th><th>Check</th><th>Expect</th></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|prep" aria-label="done"></td><td class="w">Elf II off. Its CDP1861 out (it must come out anyway: it answers the card's port 3 and drives /EF1). Main-board J4 on N2; J+8V and J−8V open.</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|jp" aria-label="done"></td><td class="w">Shunts for this test: JP1, JP2, JP7, JP8 on; JP3, JP4, JP5, JP6, JP9 off (the table below)</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|wires" aria-label="done"></td><td class="w">Find the 5 V and ground pins of Slot 5's header before wiring them. Slot 5's right-hand row is the even pins: its top pin is pin 2 (silkscreen “&gt; +5V”), and the pin after EF4 near its bottom is pin 80 (“&gt;GND”). Elf off: pin 80 to a known ground beeps (the 7805 regulator's metal tab, if yours is a TO-220 7805: its tab is ground). Elf on, meter on DC volts: black on pin 80, red on pin 2. Then Elf off. Make the two power wires red (+5 V, pin 2) and black (GND, pin 80), so they can't be swapped.</td><td class="e">beeps; then 4.9–5.1 V. About 8 V means a +8V pin: wrong pin. Minus anything: probes or pins swapped. Don&#x27;t wire anything until it reads 5 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|in" aria-label="done"></td><td class="w">Elf off. Card into Slot 1 or 2, copper toward the even contacts (the right-hand row, as Slot 5's labels show: the way bus.html's first checks proved). Red wire from PWR +5 V to Slot 5 pin 2, black wire from PWR GND to Slot 5 pin 80.</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|short" aria-label="done"></td><td class="w">Still off: Slot 5 pin 2 to pin 80 on resistance</td><td class="e">climbs to OL as before. A low reading: card out, back to the neighbour checks</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|on" aria-label="done"></td><td class="w">Elf on, a finger on the card's C7 and D2 for the first seconds</td><td class="e">it starts as it does without the card; nothing warms. If it doesn&#x27;t start or anything warms: off at once</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|5v" aria-label="done"></td><td class="w">Black on PWR GND. PWR +5 V pin, U4 pin 20, U6 pin 14</td><td class="e">5 V (the Elf&#x27;s rail)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|st" aria-label="done"></td><td class="w">Header T4 (+3V3) and every S and T pin but S10</td><td class="e">about 0 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|pullup" aria-label="done"></td><td class="w">The Elf's pull-ups through the fingers and shunts: JP1 pin 2 and U5 pin 4 (/INT); JP2 pin 2 and U5 pin 6 (/EF2, /FLAG); JP7 pin 2 and U5 pin 8 (/EF3); JP8 pin 2 and U5 pin 10 (/EF1); JP9 pin 2 (/DMA_IN)</td><td class="e">5 V each</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|clear" aria-label="done"></td><td class="w">JP5 pin 1 (/CLEAR, slot pin 14, RUN): the Elf running, then held in reset</td><td class="e">5 V, then 0 V. (JP5 stays off here: with it on and no module, RUN would charge the 3.3 V rail to 5 V through R22.)</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|n" aria-label="done"></td><td class="w">U3 pins 18, 17, 16 (N0, N1, N2), U6 pins 1, 3, 4</td><td class="e">0 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|q" aria-label="done"></td><td class="w">U3 pin 12 (Q). Then key in 7B 00 at address 0 (SEQ, IDL) and run it</td><td class="e">0 V, then 5 V with the Elf&#x27;s Q LED lit; reset: 0 V</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|prog" aria-label="done"></td><td class="w">The Elf works normally with the card in: key in and run 90 B1 F8 0F A1 E1 6C 64 21 30 06 at address 0 (switches to the display, INP 4 / OUT 4)</td><td class="e">the display follows the switches</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="elf|off" aria-label="done"></td><td class="w">Elf off, then the card out. Never plug or unplug it with the Elf on.</td><td class="e"></td></tr>
+</table>
+<p class="stop">Only on to the chips when the Elf ran normally with the card in.</p>
+</section>
+<section data-s="chip" id="chip"><h2>Then: the chips <small></small></h2>
+<p class="lead">After the perfboard is joined to it. The points that protect the boards and the Elf; BUSCARD.md has the full steps.</p>
+<table>
+<tr><th></th><th>Check</th><th>Expect</th></tr>
+<tr><td class="c"><input type="checkbox" data-id="chip|fw" aria-label="done"></td><td class="w">Module: the interim breakout's wires off pads 4, 5, 6, 11; cosmac_vdp.uf2 flashed (not cosmac_vdp_txb.uf2, which would hold /EF3 and /EF1 low)</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="chip|d1" aria-label="done"></td><td class="w">D1 fitted on the perfboard (USB 5 V to the module only: the Elf's 5 V can't reach the USB port)</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="chip|wires" aria-label="done"></td><td class="w">Header P and the jumper wires fitted (bus.html, Jumpers). Then, chips still out and everything off: every S and T pin to its P pin</td><td class="e">each beeps</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="chip|vcc" aria-label="done"></td><td class="w">bus.html's last "Before power" check: module on USB, Elf on, chips out: at each socket VCC to GND</td><td class="e">5 V at U4 and U6, 3.3 V at U2, U3, U5</td></tr>
+<tr><td class="c"><input type="checkbox" data-id="chip|in" aria-label="done"></td><td class="w">Everything off. Chips in, pin 1 as bus.html rings it: U2–U5 notch to the right, U6 to the left; U5's adapter the way its step shows. Each chip's legs all in their contacts.</td><td class="e"></td></tr>
+<tr><td class="c"><input type="checkbox" data-id="chip|steps" aria-label="done"></td><td class="w">BUSCARD.md's bring-up steps, in order: stage 1 from USB alone (the power-on screen), then the Elf on with INP answers off (the firmware's default), the switches-to-display program unchanged, then the loader, the bus monitor, and only then INP answers on (d)</td><td class="e"></td></tr>
+</table>
+</section>
+<section id="jumpers"><h2>Jumper shunts <small></small></h2>
+<p class="lead">Every shunt off for the meter checks above. "Elf test" is the in-slot voltage test; "first power-up" is for when the chips go in, with the card on ports 2 and 3: SW3 on the perfboard set to 2 (switch 2 closed, 1 and 3 open), main-board J4 on N2, the Elf's 1861 out. For ports 6 and 7 later: SW3 to 6, J4 to X23, JP6 on (BUSCARD.md).</p>
+<table class="jp">
+<tr><th>Jumper</th><th>Holes</th><th>Elf test</th><th>First power-up</th><th>What it does</th></tr>
+<tr><td><b>JP1</b></td><td>38/4 and 38/3</td><td>on</td><td>on</td><td>/INT to the bus</td></tr>
+<tr><td><b>JP2</b></td><td>36/4 and 36/3</td><td>on</td><td>on</td><td>/FLAG to /EF2</td></tr>
+<tr><td><b>JP3</b></td><td>10/25 and 9/25</td><td>off</td><td>off</td><td>/INT pull-up: the Elf II has its own (22 kΩ)</td></tr>
+<tr><td><b>JP4</b></td><td>34/19 and 34/20</td><td>off</td><td>off</td><td>/FLAG pull-up: the Elf II has its own</td></tr>
+<tr><td><b>JP5</b></td><td>27/15 and 27/14</td><td>off</td><td>on</td><td>card resets with the host (RUN). Your choice later: off keeps the picture through a host reset</td></tr>
+<tr><td><b>JP6</b></td><td>12/24 and 11/24</td><td>off</td><td>off</td><td>drives X23: only for ports 6/7, with J4 on X23 and no other card driving it</td></tr>
+<tr><td><b>JP7</b></td><td>35/16 and 36/16</td><td>on</td><td>on</td><td>loader clock on /EF3</td></tr>
+<tr><td><b>JP8</b></td><td>37/18 and 38/18</td><td>on</td><td>on</td><td>loader data on /EF1</td></tr>
+<tr><td><b>JP9</b></td><td>32/11 and 31/11</td><td>off</td><td>off</td><td>/DMA_IN: off until DMA loading is tried</td></tr>
+</table></section>
+<p><button id="clear">Clear all ticks</button> <span id="confirm" hidden>Clear every tick? <button id="yes">Clear</button> <button id="no">Keep</button></span></p>
+</div></main>
+<footer class="band" style="padding-top:0;color:var(--mute);font-size:15px"><div class="in">Generated from the bus card netlist and the stripboard layout by <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/bringup/bustest.py"><code>bringup/bustest.py</code></a>. Ticks are kept in this browser.</div></footer>
+<script>
+const KEY='cosmac-vdp-bustest';let t={};try{t=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){}
+const boxes=[...document.querySelectorAll('input[data-id]')];
+function show(){let n=0;for(const b of boxes){b.checked=!!t[b.dataset.id];b.closest('tr').classList.toggle('done',b.checked);n+=b.checked}
+document.getElementById('n').textContent=n;document.getElementById('tot').textContent=boxes.length;
+for(const s of document.querySelectorAll('section[data-s]')){const bs=[...s.querySelectorAll('input[data-id]')];s.querySelector('h2 small').textContent=bs.filter(b=>b.checked).length+' / '+bs.length}}
+for(const b of boxes)b.addEventListener('change',()=>{if(b.checked)t[b.dataset.id]=1;else delete t[b.dataset.id];try{localStorage.setItem(KEY,JSON.stringify(t))}catch(e){}show()});
+const cf=document.getElementById('confirm');document.getElementById('clear').addEventListener('click',()=>cf.hidden=false);
+document.getElementById('no').addEventListener('click',()=>cf.hidden=true);
+document.getElementById('yes').addEventListener('click',()=>{t={};try{localStorage.removeItem(KEY)}catch(e){}cf.hidden=true;show()});
+show();
+</script>
+</body>
+</html>

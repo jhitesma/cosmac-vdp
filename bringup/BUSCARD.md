@@ -18,7 +18,9 @@ cut, link and part of the stripboard, and the jumpers, generated and
 checked against this netlist by `busguide.py`. The stripboard is also the
 slot card: its strips' ends are edge fingers on the slot's even contacts
 (Q-20), which carry every signal the card uses, so there is no harness;
-+5 V and GND come in on two jumper wires to DM2. The parts were ordered
++5 V and GND come in on two jumper wires from another slot's pins 2
+and 80 (one fitted with pin headers: the DM headers may be taken, as by
+a matrix board). The parts were ordered
 for the design tagged `stage2-strip-v1`; the current design ("v2") adds
 pull-down resistors and host-power sense and moves the GPIO (Q-15), with
 no new chips. `checklist.html` is the older single-perfboard plan, wired
@@ -54,7 +56,8 @@ the card uses: D0-D7, N0-N2, /MRD, TPB, RUN (/CLEAR), Q, /INT, /EF1-/EF3,
 /DMA_IN and GND, so there is no harness and /INT is connected. Every finger
 the card doesn't use is cut at hole row 31, and hole rows 32-34 stay bare.
 Two things are out of reach: +5 V (pins 2 and 4, past the corner cut-outs)
-comes in on two jumper wires from the PWR header to DM2, and **X23** (pin
+comes in on two jumper wires from the PWR header to another slot's
+pins 2 (+5 V) and 80 (GND), checked with a meter first (`bustest.html`), and **X23** (pin
 23, odd side) needs a flying wire from J5 if the card is to drive it (ports
 6/7). Before cutting anything, `bus.html`'s first steps check the board's
 orientation with a meter, both ends and both faces. Leave the main board's
@@ -208,7 +211,10 @@ card, the bus, both loaders. Its console is the module's first USB serial
 port (115200 on UART0 too): `h` help, `s` status, `m` bus monitor, `d`
 INP answers on/off, `r` reset the card's registers.
 
-0. **Before power** (bus.html lists these too): the interim breakout's
+0. **Before power** (bus.html lists these too; `bustest.html`
+   ([live](https://jhitesma.github.io/cosmac-vdp/bringup/bustest.html)) is
+   the full meter and voltage test of the stripboard with its chips out,
+   generated from the layout by `bustest.py`): the interim breakout's
    wires off module pads 4, 5, 6 and 11, and **`cosmac_vdp.uf2`** flashed,
    not `cosmac_vdp_txb.uf2` (that build inverts the loader pins, which
    would hold /EF3 and /EF1 low through the 74LVC06A). D1 fitted on the

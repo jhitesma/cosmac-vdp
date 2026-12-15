@@ -692,6 +692,10 @@ at row 31, +5 V and GND in on a 2-pin PWR header (jumper wires to DM2), J1,
 J7 and the DM harness gone from this build, X23 left on J5 for a flying
 wire. 103 cuts, 52 links. bom-strip.csv follows. The guide's first step
 beeps strip 39 to ground before any cut, to confirm the orientation.
+**2026-12-15 (user):** the DM headers are taken (a matrix board uses
+DM1-DM4), so the PWR wires go to Slot 5's pin headers, pins 2 and 80; the
+card goes in Slot 1 or 2. bustest.html checks those pins with a meter
+before they are wired.
 **2026-12-07 (design review):** that check passes face-reversed too
 (strip 39 then lands on odd pin 7, also GND), and reversed the N0 and N1
 strips would sit on the ±8 V pins. Added a second check: strip 5 (written

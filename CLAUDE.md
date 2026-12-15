@@ -64,11 +64,11 @@ module); the spec is the contract and hardware conforms to it.
 - `tools/vdp-dmaload.py PROGRAM.hex` loads a program by DMA through the
   card (SPEC §3.4; `--ram-size`, `--stream OUT.bin` without a card).
 - `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,
-  `bringup/checklist.html`, `bringup/hdmi.html`, `bringup/bus.html`, `bringup/bom-tht.csv`,
+  `bringup/checklist.html`, `bringup/hdmi.html`, `bringup/bus.html`, `bringup/bustest.html`, `bringup/bom-tht.csv`,
   `bringup/pcb/bom.csv` and
   `bringup/testpattern.png`. It runs `make test` first, so after a netlist
   or template change run the generators (`python3 bringup/buscard.py`,
-  `checklist.py`, `hdmiguide.py`, `bom.py`) by hand.
+  `checklist.py`, `hdmiguide.py`, `busguide.py`, `bustest.py`, `bom.py`) by hand.
 - `make flash` loads the firmware with picotool (board in BOOTSEL mode and
   visible inside the container; on macOS/Windows copy the .uf2 from the host).
 - `make tools` prints toolchain versions.
@@ -101,6 +101,10 @@ module); the spec is the contract and hardware conforms to it.
   by jumper wires; the stripboard's cuts and links are computed
   from the placement and every net checked. One tick-off step per wire,
   cut, link, part and jumper; deployed at `/bringup/bus.html`.
+  `bustest.py` generates `bustest.html` from the same layout: the
+  stripboard's test plan with its chips out (every net, every pair of
+  neighbouring nets with the reading the resistors give, voltages on the
+  bench and in the Elf, the jumper settings); deployed beside it.
 - `bringup/pcb/` the through-hole bring-up board (Q-18): stages 1 and 2 on a
   2-layer PCB, to order or etch at home. `netlist.py` (from `wiring.py` and
   `buscard.py`, checked in `make test`), `board.py` makes the board (once;

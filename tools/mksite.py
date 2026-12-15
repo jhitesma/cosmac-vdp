@@ -11,7 +11,7 @@ The site:
                       then conformance/*.asm (the suite), with
                       examples/index.json for the page's menu, titled from
                       each program's first comment line
-  bringup/            the build guides, hdmi.html and bus.html
+  bringup/            the build guides, hdmi.html, bus.html and bustest.html
 
 web/img/ holds the landing page's photos, a KiCad render of the elf2-card
 branch's board and emulator screenshots: static files, replaced by hand.
@@ -35,6 +35,7 @@ shutil.copy(root / 'web' / 'index.html', emu / 'index.html')
 (out / 'bringup').mkdir()
 shutil.copy(root / 'bringup' / 'hdmi.html', out / 'bringup' / 'hdmi.html')
 shutil.copy(root / 'bringup' / 'bus.html', out / 'bringup' / 'bus.html')
+shutil.copy(root / 'bringup' / 'bustest.html', out / 'bringup' / 'bustest.html')
 for f in sorted((root / 'model').glob('*.js')):
     shutil.copy(f, emu / 'model' / f.name)
 
