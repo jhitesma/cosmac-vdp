@@ -385,6 +385,19 @@ links that now route round them could run straighter on the copper side
 sockets, then links (copper-side ones over the socket pins allowed),
 then standing parts and the rest. Also on the page: net highlighting
 (pick a net; its strips, links and pins light up, with a beep list).
+**2026-12-15 (user): the stripboard is built** (sockets, parts, headers,
+links, wires; no chips yet). Its test plan is `bringup/bustest.html`
+(from `bustest.py`, on the site): cuts by eye, rails, every net in one
+piece, all 258 neighbouring net pairs with the reading the resistors
+give, resistors and diodes, bench volts (5 V at 100 mA limit), then volts
+in the Elf (PWR wires to Slot 5 pins 2/80, card in Slot 1 or 2), stop
+points, and a jumper table (Elf test: JP1, JP2, JP7, JP8 on, rest off;
+first power-up also JP5, SW3 = 2, J4 on N2, 1861 out). **Next:** the
+user works through it, then fits the chips. The user's Elf (an AVI
+Elf II, newer than the manual's photo) has C16-C20 near the slots
+unfitted; the user plans C16 (Slot 5) and C19/C20 (Slots 1/2). Their
+values and rails are unconfirmed (no Rev D schematic found): check the
+AVI manual's parts list.
 **Lead (2026-12-11, Claude and a Fable review agent):** `on_edge`
 (`qterm_rp.c`) drops an interrupt that has both RISE and FALL latched,
 taking it for a short pulse; but fall-rise-fall (a bounce on the falling
@@ -1080,6 +1093,10 @@ stripboard bodies, and above all automatic placement. Look at VeroRoute,
 DIYLC, Fritzing's stripboard view and LochMaster first, to see what they
 already do. After the first build, with the fitting-order lessons (Q-15,
 2026-12-14).
+**2026-12-15:** an exploration of automatic placement is committed on
+the local branch `stripboard-placer` (f1cada0, not pushed: rails, a
+checker, Tango netlists, benchmarks in its README). The user wants it
+spun off into its own repo with a Rust dev container, later.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
