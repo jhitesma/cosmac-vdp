@@ -13,7 +13,7 @@ Parts: `BOM.md` and `bom-strip.csv` (upload it to DigiKey or Mouser).
 header (P) below it, the chips go on a 41 × 34 stripboard, and jumper wires
 join the two. `bus.html`
 ([live](https://jhitesma.github.io/cosmac-vdp/bringup/bus.html)) is the
-step-by-step guide: the perfboard wires (inner ring first), every track
+step-by-step guide: the perfboard wires (module bottom row first, working up), every track
 cut, link and part of the stripboard, and the jumpers, generated and
 checked against this netlist by `busguide.py`. The stripboard is also the
 slot card: its strips' ends are edge fingers on the slot's even contacts

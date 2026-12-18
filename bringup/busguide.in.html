@@ -169,15 +169,14 @@ IT.filter(c => c.group === 'Cuts').forEach((c, i) => { CUTNO[c.id] = i + 1; });
 for (const p of D.parts) PARTS[p.ref] = p;
 for (const p of D.P) P[p.name] = p;
 const NOTE = {
-  'Inner ring': 'A module pad on the inner ring: do these while the outer pads are bare. Leave slack.',
-  'Outer ring': 'A module pad on the outer ring, to its P pin.',
-  'Module power': 'Ground, 3.3 V out and the 5 V feed to the module, and the ground pins of P chained together.',
   'Port switch': 'SW3 sets the card\'s ports: each switch from a module pad to ground.',
   'Cuts': 'Cut the strip on the copper side so its two parts carry different signals.',
   'Parts': 'Fit and solder the part in the holes shown.',
   'Jumpers': 'A jumper wire from the perfboard\'s P pin to the stripboard pin of the same signal.',
   'Slot edge': 'The stripboard\'s bottom edge is the card\'s edge connector: its strips meet the Elf II slot\'s even contacts.',
   'Power wires': 'The slot\'s +5 V contacts (pins 2 and 4) are beyond the strips, so +5 V comes in on a wire.'};
+const ROWNOTE = 'Module pads in this row, each to its P pin. Work from the module\'s bottom row up: every wire then lies over the ones before it, and P fills from its row nearest the module outward. Leave slack.';
+const noteOf = g => NOTE[g] || (g.startsWith('Module row 1 ') ? ROWNOTE + ' The ground pins of P go first, chained from the module\'s G pad.' : g.startsWith('Module row') ? ROWNOTE : '');
 const U = 26;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
 const lc = it => 'var(--' + (D.lanes[it.group] || 'g') + ')';
@@ -460,7 +459,7 @@ function draw(scroll) {
 
 function card() {
   const it = IT[cur], done = !!ticks[it.id], rows = [];
-  let note = NOTE[it.group] || '';
+  let note = noteOf(it.group);
   if (it.board === 'perf') {
     const nameA = it.a === 'G' ? 'module G pad' : it.a === 'SW3' ? 'SW3' : /^P\d/.test(it.a) ? it.a : `module pad <b>${esc(it.a)}</b> (${esc(coreLabel(it.a))})`;
     rows.push(['From', `${nameA} · ${ph(it.ah)}`], ['To', `<b>${esc(it.b)}</b> · ${ph(it.bh)}`], ['Signal', esc(it.net)], ['Length', `about ${it.mm} mm straight; cut ${Math.ceil((it.mm + 25) / 5) * 5} mm for slack`]);
@@ -535,7 +534,7 @@ function list() {
       g = it.group;
       const gs = IT.filter(x => x.group === g), n = gs.filter(x => ticks[x.id]).length;
       html += `<h3><span style="color:${lc(it)}">${esc(g)}</span><small>${n} / ${gs.length}</small></h3>`;
-      if (NOTE[g]) html += `<p class="sub">${esc(NOTE[g])}</p>`;
+      if (noteOf(g)) html += `<p class="sub">${esc(noteOf(g))}</p>`;
     }
     const done = !!ticks[it.id];
     html += `<div class="row${i === cur ? ' sel' : ''}${done ? ' done' : ''}${hiNet && it.group !== 'Parts' && itemNets(it).includes(hiNet) ? ' innet' : ''}">
@@ -547,7 +546,7 @@ function list() {
 function stats() {
   const st = D.stats;
   document.getElementById('nums').innerHTML = [
-    [st.perf, `perfboard wires (${st.inner} inner ring)`], [st.jumpers, 'jumper wires'], [st.cuts, `track cuts (${st.knife} by knife)`],
+    [st.perf, 'perfboard wires'], [st.jumpers, 'jumper wires'], [st.cuts, `track cuts (${st.knife} by knife)`],
     [st.links, 'stripboard links'], [(st.linkmm / 1000).toFixed(1) + ' m', 'of link wire']]
     .map(([b, t]) => `<div><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
 }

@@ -8,7 +8,9 @@ the parts' places, and every net is checked.
 Perfboard: the stage 1 build fixes the frame (module top-left pad is hole
 (0, 0); HDMI on the left, USB-C above). Below the module go header P (three
 rows of 12) and the port switch SW3. Each module pad stage 2 uses is wired
-to its P pin; wires may cross pins (leave slack), inner ring first.
+to its P pin; wires may cross pins (leave slack). They go on from the
+module's bottom row up, filling P from its row nearest the module outward,
+so each wire lies over the ones before it and no pad is buried; SW3 last.
 
 Stripboard: 41 strips running top to bottom, 34 holes each, the corner
 2 x 2 holes missing (the mounting pads). It is also the slot card: the
@@ -170,10 +172,20 @@ for g, ns in [('Data bus', ['D%d' % i for i in range(8)] + ['DB%d' % i for i in 
               ('Ground', ['GND']), ('+3.3 V', ['+3V3']), ('+5 V', ['+5V_BUS', '+5V_MOD'])]:
     for n in ns:
         GROUP_OF[n] = g
-LANE = {'Inner ring': 'in', 'Outer ring': 'out', 'Module power': 'v5', 'Port switch': 'x',
+
+
+def row_group(pad):
+    """The step group of a module wire: its pad's row, counted from the bottom."""
+    n = len(CORE) - pad[1]
+    return 'Module row %d%s' % (n, ' (bottom)' if n == 1 else ' (top)' if n == len(CORE) else '')
+
+
+LANE = {'Port switch': 'x',
         'Data bus': 'd', 'Control': 'c', 'Interrupt, flag': 'o', 'Loader': 'l', 'X23': 'x',
         'Ground': 'g', '+3.3 V': 'v3', '+5 V': 'v5', 'Cuts': 'cut', 'Jumpers': 'j', 'Parts': 'part',
         'Slot edge': 'part', 'Power wires': 'v5'}
+for _r in range(len(CORE)):
+    LANE[row_group((0, _r))] = ('in', 'out')[_r % 2]
 for _g in list(LANE):
     if _g in ('Data bus', 'Control', 'Interrupt, flag', 'Loader', 'X23', 'Ground', '+3.3 V', '+5 V'):
         LANE['Links: ' + _g] = LANE[_g]
@@ -668,38 +680,46 @@ def perfboard():
     u1 = {}
     for _, label, net in B.PARTS['U1'][1]:
         u1[net] = SILK.get(net, {'GND': 'G'}.get(net, label.replace('GPIO', '')))
-    gnd_pads = PAD['G']
-    # Each S/T signal gets the P pin nearest its module pad: the jumpers are
-    # loose, so P's order needn't follow S's, and a minimum-length matching
-    # has no crossing wires.
+    gnd_pad = min(PAD['G'], key=lambda q: (-q[1], q[0]))      # bottom-left: P's ground pins go in first
+    # The wires go on from the module's bottom row up, each lying over the
+    # ones before it, and fill P from its row nearest the module outward:
+    # a module row takes what is left of the P row being filled, then the
+    # next. Within that, the shortest wires (a minimum-length matching does
+    # not cross). The jumpers to S and T are loose, so P's order is free.
     slots = [[P_X + i // P_ROWS, P_Y + i % P_ROWS] for i in range(len(HEAD))]
-    def pad_of(net, slot):
-        if net == 'GND':
-            return min(gnd_pads, key=lambda q: math.dist(q, slot))
-        return PAD[u1[net]][0] if net in u1 else slot
-    cost = [[math.dist(pad_of(n, sl), sl) for sl in slots] for _, _, n in HEAD]
+    def pad_of(net):
+        return gnd_pad if net == 'GND' else PAD[u1[net]][0]
+    level = {h: len(CORE) - 1 - pad_of(n)[1] for h, (_, _, n) in enumerate(HEAD)}
+    free, slot_of = set(range(len(slots))), {}
+    for lv in sorted(set(level.values())):
+        hs = [h for h in level if level[h] == lv]
+        row0 = min(slots[j][1] for j in free)
+        cand = sorted(free)
+        cost = [[math.dist(pad_of(HEAD[h][2]), slots[j]) + 1000 * (slots[j][1] - row0) for j in cand]
+                for h in hs] + [[0] * len(cand) for _ in range(len(cand) - len(hs))]
+        for h, k in zip(hs, assign(cost)):
+            slot_of[h] = cand[k]
+            free.discard(cand[k])
     P = [None] * len(slots)
-    for h, sl in enumerate(assign(cost)):
+    for h, sl in slot_of.items():
         name, _, net = HEAD[h]
         P[sl] = {'name': 'P%d' % (sl + 1), 'at': slots[sl], 'net': net, 'to': name}
     wires, errors = [], []
     prev = None
     for p in P:
         net = p['net']
-        if net == 'GND':                           # chain the ground pins, first one to a module G pad
+        if net == 'GND':                           # chain the ground pins, first one to the module's G pad
             if prev is None:
-                pad = min(gnd_pads, key=lambda q: math.dist(q, p['at']))
-                wires.append(('Module power', 'G', pad, p))
+                wires.append((row_group(gnd_pad), 'G', gnd_pad, p))
             else:
-                wires.append(('Module power', prev['name'], prev['at'], p))
+                wires.append((row_group(gnd_pad), prev['name'], prev['at'], p))
             prev = p
             continue
         if net not in u1:
             errors.append('P pin net %s is not a module pad' % net)
             continue
         pad = PAD[u1[net]][0]
-        grp = 'Module power' if net in ('+3V3', '+5V_MOD') else 'Inner ring' if pad in INNER else 'Outer ring'
-        wires.append((grp, u1[net], pad, p))
+        wires.append((row_group(pad), u1[net], pad, p))
     out = []
     for grp, a, at, p in wires:
         out.append({'board': 'perf', 'group': grp, 'net': p['net'], 'a': a, 'ah': list(at), 'b': p['name'],
@@ -741,8 +761,13 @@ def build():
             if pin not in p:
                 errors.append('%s pin %s (%s) has no hole' % (ref, pin, net))
     items = []
-    order = {'Inner ring': 0, 'Outer ring': 1, 'Module power': 2, 'Port switch': 3}
-    pwires.sort(key=lambda w: (order[w['group']], w['ah'][1] if w['group'] != 'Module power' else 0, w['ah'][0]))
+    # bottom module row first, then up; in a row the ground chain, then left to right; SW3 last
+    def step(w):
+        if w['group'] == 'Port switch':
+            return (99,)
+        gnd = w['net'] == 'GND'
+        return (int(w['group'].split()[2]), not gnd, 0 if gnd else w['ah'][0])
+    pwires.sort(key=step)
     for w in pwires:
         w['id'] = 'p|%s|%s' % (w['a'], w['b']) if w['a'] != 'SW3' else 'p|%s|%s' % (w['ah'], w['bh'])
         items.append(w)
@@ -800,7 +825,7 @@ def build():
         if ref in CHIPS:
             part['orient'], part['rows'] = CHIPS[ref][3], CHIPS[ref][4]
         parts.append(part)
-    stats = {'perf': len(pwires), 'inner': sum(1 for w in pwires if w['group'] == 'Inner ring'),
+    stats = {'perf': len(pwires),
              'cuts': len(cuts), 'knife': sum(1 for c in cuts if c['gap']), 'links': len(links),
              'jumpers': len(P), 'linkmm': sum(l['mm'] for l in links)}
     core = [{'l': v, 'at': [c, r], 'inner': (c, r) in INNER} for r, row in enumerate(CORE)
@@ -829,8 +854,8 @@ def main():
         f.write(tpl.replace('__DATA__', blob))
     st = data['stats']
     if not errors:
-        print('ok   stage 2 build guide: perfboard %d wires (%d inner ring), %d jumpers, stripboard %d cuts '
-              '(%d with a knife), %d links (%.1f m)' % (st['perf'], st['inner'], st['jumpers'], st['cuts'],
+        print('ok   stage 2 build guide: perfboard %d wires, %d jumpers, stripboard %d cuts '
+              '(%d with a knife), %d links (%.1f m)' % (st['perf'], st['jumpers'], st['cuts'],
                                                          st['knife'], st['links'], st['linkmm'] / 1000))
     sys.exit(1 if errors else 0)
 
