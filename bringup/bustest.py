@@ -31,8 +31,17 @@ DIODES = {'D2': ('+5V_BUS', '+5V_MOD'), 'D3': ('X23_DRV', 'X23_D')}     # anode 
 RAILS = ('GND', '+5V_BUS', '+3V3')
 
 
+def ordinal(n):
+    return '%d%s' % (n, 'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th'))
+
+
 def hole(xy):
-    return '%d/%d' % (xy[0] + 1, xy[1] + 1)
+    """Where to probe, copper side up with the fingers towards you: the
+    strip as bus.html numbers it (from the left on the parts side, so from
+    the right here), counted from the nearer edge, and the hole from the top."""
+    x, y, w = xy[0] + 1, xy[1] + 1, G.SB_W
+    edge = '%s from the right' % ordinal(x) if x <= (w + 1) // 2 else '%s from the left' % ordinal(w + 1 - x)
+    return 'strip %d, hole %d: %s' % (x, y, edge)
 
 
 def name(ref, pin, xy, net):
@@ -358,7 +367,10 @@ def render(sections, jp):
            '<a href="https://jhitesma.github.io/cosmac-vdp/" style="font-size:14px;opacity:.75;text-decoration:none">&larr; COSMAC VDP: project home and other guides</a>\n'
            '<h1>Testing the stripboard, chips out</h1>\n'
            '<p>Everything that can be checked before the chips go in and before the perfboard is joined to it: the copper with a meter, then the voltages on the bench and in the Elf II. '
-           'Points are named as in <a href="https://jhitesma.github.io/cosmac-vdp/bringup/bus.html">bus.html</a> (strip/hole, from the top-left on the parts side); its "Pick net" lights up any net to find them.</p>\n'
+           'Points are named as in <a href="https://jhitesma.github.io/cosmac-vdp/bringup/bus.html">bus.html</a> and placed for probing on the copper side: hold the board copper side up, fingers towards you. '
+           'Strips keep bus.html\'s numbers (counted from the left on the parts side, so from the right on the copper), '
+           'each also counted from the nearer edge; holes count from the top, the end away from the fingers. '
+           'Any hole on the same piece of strip will do; bus.html\'s "Pick net" lights up a net to find it.</p>\n'
            '<p>Work down the page in order. Each stage must pass before the next: the meter checks before any power, the bench before the Elf, the Elf before the chips.</p>\n'
            '<div class="prog"><span id="n">0</span> / <span id="tot">0</span> checks done</div>\n'
            '<div class="nav">' + ''.join('<a href="#%s" style="color:inherit">%s</a>' % (s[0], s[1]) for s in sections) + '<a href="#jumpers" style="color:inherit">Jumper shunts</a></div>\n'
