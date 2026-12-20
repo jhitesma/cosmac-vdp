@@ -84,9 +84,24 @@ static void status(void) {
     printf("COSMAC VDP v%d.%d, %u KB VRAM, clk_sys %lu MHz, frame %lu\n", VDP_VERSION >> 4,
            VDP_VERSION & 15, VRAM_SIZE / 1024, (unsigned long)(clock_get_hz(clk_sys) / 1000000),
            (unsigned long)card.frames);
-    printf("  video: %lu lines sent, %lu late, %lu drawn by core 0, slowest line %lu us (of 31.7)\n",
-           (unsigned long)vs.lines, (unsigned long)vs.late, (unsigned long)vs.core0,
-           (unsigned long)(vs.max_cycles / (clock_get_hz(clk_sys) / 1000000)));
+    // (Q-27) the longest times are since the last s; c clears the bus counters
+    uint32_t mhz = clock_get_hz(clk_sys) / 1000000;
+    if (video_burn()) printf("  load test (b): every line drawn %lu more times\n", (unsigned long)video_burn());
+    printf("  video: %lu lines sent, %lu late (claimed by core 0: %lu, by core 1: %lu, by neither: %lu);"
+           " drawn by core 0 / 1: %lu / %lu, a line %lu / %lu us on average, the slowest %lu / %lu (of 31.7)\n",
+           (unsigned long)vs.lines, (unsigned long)(vs.late[0] + vs.late[1] + vs.late[2]),
+           (unsigned long)vs.late[0], (unsigned long)vs.late[1], (unsigned long)vs.late[2],
+           (unsigned long)vs.drawn[0], (unsigned long)vs.drawn[1],
+           (unsigned long)(vs.sum_cycles[0] / mhz / (vs.drawn[0] ? vs.drawn[0] : 1)),
+           (unsigned long)(vs.sum_cycles[1] / mhz / (vs.drawn[1] ? vs.drawn[1] : 1)),
+           (unsigned long)(vs.max_cycles[0] / mhz), (unsigned long)(vs.max_cycles[1] / mhz));
+    printf("  core 0: longest service %lu.%lu us, line tick waited %lu us at most, cycles waited %lu us behind"
+           " a blit; %lu blits, %lu KB in %lu ms of CPU, longest %lu us, longest step %lu.%lu us\n",
+           (unsigned long)(b.service_max / mhz), (unsigned long)(b.service_max * 10 / mhz % 10),
+           (unsigned long)b.tick_lag_max, (unsigned long)b.hold_max_us, (unsigned long)b.blits,
+           (unsigned long)(b.blit_bytes / 1024), (unsigned long)(b.blit_cycles / mhz / 1000),
+           (unsigned long)b.blit_max_us, (unsigned long)(b.blit_step_max / mhz),
+           (unsigned long)(b.blit_step_max * 10 / mhz % 10));
     if (b.port) printf("  bus: ports %u/%u", b.port, b.port + 1);
     else printf("  bus: off (port switch reads 0 or 7)");
     printf(", host %s, INP answers %s%s, %lu I/O cycles, %lu ours, %lu resets, ring peak %lu\n",
@@ -98,6 +113,13 @@ static void status(void) {
                (unsigned long)b.inp_wrong, b.inp_wrong ? "" : "\n");
     if (b.inp_wrong)
         printf(" (last: bus %02X, meant %02X, staged %02X)\n", b.wrong_got, b.wrong_want, b.wrong_staged);
+    static const char *const rel[] = {"at once", "after 31 PIO cycles", "never"};
+    printf("  /CLEAR and host power: filter %s (f), %lu and %lu blips under 100 us, host off %lu times;"
+           " DOUT zeroed %s after an INP (z)\n"
+           "  INP answered after N and /MRD hold %s (w)\n",
+           bus_filter() ? "on" : "off", (unsigned long)b.clear_blips, (unsigned long)b.pwr_blips,
+           (unsigned long)b.host_offs, rel[bus_release()],
+           bus_confirm_long() ? "1300 ns" : "80 ns (the first firmware)");
     printf("  DMA loader: %s\n", dl);
     uint32_t qb, qbaud, qerr, qpeak;
     qterm_rp_stats(&qb, &qbaud, &qerr, &qpeak);
@@ -107,7 +129,10 @@ static void status(void) {
 
 static void help(void) {
     printf("COSMAC VDP console: s status, m bus monitor on/off, d answer INP (drive D0-D7) on/off,\n"
-           "  r reset the card's registers, p power-on state (clears VRAM; Elf idle), h help\n");
+           "  r reset the card's registers, p power-on state (clears VRAM; Elf idle),\n"
+           "  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,\n"
+           "  w INP confirm 1300 ns / 80 ns, b load test (lines drawn 0-3 more times),\n"
+           "  c clear the counters, h help\n");
 }
 
 static void print_cycle(uint32_t w) {
@@ -139,6 +164,28 @@ static void console_task(void) {
         printf("power-on state: VRAM cleared, registers reset (§5)\n");
         break;
     }
+    case 'f':
+        bus_set_filter(!bus_filter());
+        printf("/CLEAR and host power: filter %s\n",
+               bus_filter() ? "on (changes under 100 us are ignored and counted)" : "off (acted on at once)");
+        break;
+    case 'z':
+        bus_set_release((uint8_t)((bus_release() + 1) % 3));
+        printf("after an INP: DOE off, then DOUT zeroed %s\n",
+               bus_release() == BUS_RELEASE_AT_ONCE ? "at once (the first firmware)"
+               : bus_release() == BUS_RELEASE_HOLD ? "31 PIO cycles later (the default)" : "never (the byte stays)");
+        break;
+    case 'w':
+        bus_set_confirm_long(!bus_confirm_long());
+        printf("INP answered after N and /MRD hold %s\n",
+               bus_confirm_long() ? "1300 ns (the default)" : "80 ns (the first firmware)");
+        break;
+    case 'b':
+        video_set_burn((video_burn() + 1) % 4);
+        printf("load test: every line drawn %lu more times%s\n", (unsigned long)video_burn(),
+               video_burn() ? "" : " (off)");
+        break;
+    case 'c': bus_clear_stats(); video_clear_stats(); printf("counters cleared\n"); break;
     case 'h': case '?': help(); break;
     default: break;
     }
@@ -173,7 +220,10 @@ int main(void) {
     bool led = false;
     bool greeted = false;
     while (true) {
-        for (int i = 0; i < 4 && video_render_one(); i++) {}
+        // A blit comes first and runs to its end (the host's next cycles
+        // wait behind it); otherwise core 0 draws lines, any core 1 hasn't
+        // taken (VIDEO_CORE0_AHEAD, Q-27)
+        for (int i = 0; i < 4 && !bus_blit_task() && video_render_one(VIDEO_CORE0_AHEAD); i++) {}
         tud_task();
         loader_rp_task();
         qterm_rp_task();

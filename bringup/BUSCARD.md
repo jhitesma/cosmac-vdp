@@ -211,7 +211,13 @@ card, the bus, both loaders. Its console is the module's first USB serial
 port (115200 on UART0 too): `h` help, `s` status (with a check of every
 `INP P` answer against the byte on the bus at TPB), `m` bus monitor, `d`
 INP answers on/off, `r` reset the card's registers, `p` the power-on state
-without a power cycle (VRAM cleared; an Elf reset keeps VRAM, SPEC §5).
+without a power cycle (VRAM cleared; an Elf reset keeps VRAM, SPEC §5),
+`c` clear the counters; and three bus settings to compare against the
+first firmware (Q-15): `w` INP confirm 1300/80 ns, `z` when DOUT is
+zeroed after an INP, `f` the 100 us filter on /CLEAR and host power.
+`tools/console-log.ps1 NAME` records the console to `build/console/`
+(typing keys at the start and end, `m` by default) for when the monitor
+scrolls too fast to copy.
 To load the module without a BOOTSEL button, open either of its serial
 ports at 1200 baud (PowerShell: `$p = New-Object System.IO.Ports.SerialPort
 COM6,1200; $p.Open(); $p.Close()`) and copy the .uf2 to the drive.
@@ -255,10 +261,15 @@ COM6,1200; $p.Open(); $p.Close()`) and copy the .uf2 to the drive.
 5. **The card:** the conformance programs, then the OUT 2 demo, from
    cosmac-loader (Q-11). `s` reports the slowest line's render time;
    "late" lines mean the renderer fell behind (a stale line showed).
-6. **DMA loading** (SPEC §3.4, Q-19): `tools/vdp-dmaload.py PROGRAM.hex
-   --port /dev/ttyACM1 --ram-size 32`, then RUN down, LOAD down, RUN up.
-   `S` (the tool polls it) reports whether the 1802's initialization cycle
-   showed a TPB; record it in Q-19.
+6. **DMA loading** (SPEC §3.4, Q-19; proven 2026-12-20): JP9 on, M/P
+   (memory protect) down, RUN down, then `tools/vdp-dmaload.py PROGRAM.hex
+   --port /dev/ttyACM1 --ram-size 32` (Linux, macOS) or
+   `powershell -ExecutionPolicy Bypass -File tools\vdp-dmaload.ps1
+   PROGRAM.hex -Port COM7` (Windows), and RUN up when it says armed. The
+   program starts at once. Check a load with `build/dmacheck.hex`
+   (`make demo`): CC while it checks 0100-7FFF, then 00, or the count
+   and the first wrong byte's address, found and expected bytes in turn.
+   No bootstrap is keyed in.
 
 ## What this build can test
 

@@ -5,6 +5,7 @@
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/pio.h"
+#include "hardware/structs/m33.h"
 #include "hardware/clocks.h"
 #include "pico/multicore.h"
 #include "pico.h"
@@ -25,8 +26,29 @@
 #ifndef VDP_BLIT_ASYNC
 #define VDP_BLIT_ASYNC 1
 #endif
-#define CONFIRM_NS 80                           // bus_inp's re-check of N and /MRD (Q-15)
-#define BLIT_SLICE 2048                         // blit bytes per service() while BUSY
+// bus_inp's re-check of N and /MRD (Q-15). An OUT cycle has N set and /MRD
+// still high for its first ~740 ns (CDP1802 data sheet Fig. 4: N valid
+// after 0.0, /MRD low only after 1.5), so a short confirm drives U4 at the
+// start of every OUT to the card's ports. 1300 ns is past that, and the
+// byte is still on the bus long before the INP's /MWR rises at 7.0 (3.9 us).
+// PIO0 runs at clk_sys / 12 for it (one delay is at most 31 cycles); the
+// console's w key goes back to the first firmware's 80 ns at full speed.
+#define CONFIRM_NS_LONG 1300
+#define CONFIRM_DIV_LONG 12
+#define CONFIRM_NS_SHORT 80
+// Blits run in core 0's main loop (bus_blit_task), ahead of everything else
+// there, a step at a time with interrupts off: BLIT_STEP bytes one by one
+// or eight times as many by memset/memcpy (vdp_blit_step). At 96 the
+// host measured 1-2 us a step, the card 20 us on out2, long enough with
+// interrupts off to make INP answers stale; 24 until we know why. service() only does the first step, when BLT_OP is written (a small
+// blit is then done at once): a long service held off core 0's rendering
+// and the INP staging (Q-27). bus_blit_task gives up after BLIT_TASK_US, so
+// the main loop's other work is never held for long.
+#define BLIT_STEP 24
+#define BLIT_TASK_US 1000
+// /CLEAR and the host's +5 V are acted on once a change has lasted this long
+// (the filter, console f): a shorter one is a blip, counted (Q-15)
+#define BLIP_US 100
 // GPIO 45 (free until card memory, Q-21) is high while service() runs: scope
 // it against TPB to see the INP staging time (Q-15). -DVDP_SERVICE_PIN=-1: off.
 #ifndef VDP_SERVICE_PIN
@@ -54,6 +76,34 @@ static uint32_t mon[MON_N];
 static volatile uint32_t mon_head;
 static uint32_t mon_tail;
 static volatile bus_stats_t st;
+static volatile bool filter = true;
+static volatile uint8_t release = BUS_RELEASE_HOLD;
+static volatile bool confirm_long = true;
+// Q-27 diagnostics (bus_stats): where core 0's time goes
+static volatile uint32_t tick_us;       // when core 1 rang for tick_line
+static uint32_t seen_line = 0xFFFFFFFF; // the tick_line service() last saw
+static uint32_t hold_since;             // when cycles began to wait behind a blit (0: none do)
+static uint32_t blit_since;             // when the blit in progress began
+
+// A pin's level as the card acts on it: with the filter on, a change counts
+// once it has lasted BLIP_US, and a shorter one is counted as a blip.
+typedef struct {
+    bool level;                 // the level acted on
+    bool raw;                   // the last sample
+    uint32_t since;             // when the samples left `level`
+} debounce_t;
+static debounce_t pwr_pin, clear_pin;
+
+static bool __not_in_flash_func(debounce)(debounce_t *d, bool raw, uint32_t now, volatile uint32_t *blips) {
+    if (raw != d->level) {
+        if (d->raw == d->level) d->since = now;     // just left it
+        if (!filter || now - d->since >= BLIP_US) d->level = raw;
+    } else if (d->raw != d->level) {
+        (*blips)++;                                 // back before BLIP_US
+    }
+    d->raw = raw;
+    return d->level;
+}
 
 // ---- PIO0 bus_inp: the jump table and the confirm delay ----
 
@@ -64,13 +114,29 @@ static void patch_table(uint8_t p) {
 }
 
 static void patch_delay(void) {
-    uint32_t cycles = (uint32_t)((uint64_t)clock_get_hz(clk_sys) * CONFIRM_NS / 1000000000u);
+    uint32_t div = confirm_long ? CONFIRM_DIV_LONG : 1;
+    uint32_t ns = confirm_long ? CONFIRM_NS_LONG : CONFIRM_NS_SHORT;
+    pio_sm_set_clkdiv_int_frac(PIO_INP, SM, (uint16_t)div, 0);
+    uint32_t cycles = (uint32_t)((uint64_t)clock_get_hz(clk_sys) / div * ns / 1000000000u);
     if (cycles > 31) cycles = 31;
     uint16_t a = bus_inp_program_instructions[bus_inp_offset_port_data_delay] & ~(0x1Fu << 8);
     uint16_t b = bus_inp_program_instructions[bus_inp_offset_port_status_delay] & ~(0x1Fu << 8);
     // jmp targets were relocated by 0 (the program is at offset 0)
     PIO_INP->instr_mem[bus_inp_offset_port_data_delay] = (uint16_t)(a | cycles << 8);
     PIO_INP->instr_mem[bus_inp_offset_port_status_delay] = (uint16_t)(b | cycles << 8);
+}
+
+// How bus_inp lets go of D0-D7 (Q-15): DOE off, then DOUT to 0. U4's /OE
+// rises through R19 (2.2 kΩ) after U5 lets go, so with DOUT zeroed at once
+// U4 can put 00 on the bus for tens of ns while the host may still be
+// storing the byte. HOLD zeroes DOUT 31 PIO cycles (123 ns) after DOE;
+// KEEP leaves the byte there (zeroed when the host goes off, inp_run).
+static void patch_release(void) {
+    uint16_t d = bus_inp_program_instructions[bus_inp_offset_done] & ~(0x1Fu << 8);
+    PIO_INP->instr_mem[bus_inp_offset_done] =
+        (uint16_t)(d | (release == BUS_RELEASE_AT_ONCE ? 0u : 31u << 8));
+    PIO_INP->instr_mem[bus_inp_offset_unset] = release == BUS_RELEASE_KEEP
+        ? (uint16_t)pio_encode_nop() : bus_inp_program_instructions[bus_inp_offset_unset];
 }
 
 // D0-D7 low and DOE off, from the CPU (bus_inp stopped or not)
@@ -103,11 +169,12 @@ static void inp_init(void) {
     sm_config_set_jmp_pin(&c, PIN_MRD);
     pio_sm_init(PIO_INP, SM, 0, &c);
     data_pins_quiet();
+    patch_delay();
     pio_sm_set_pindirs_with_mask64(PIO_INP, SM, 0xFFull << PIN_DOUT_BASE | 1ull << PIN_DOE,
                                    0xFFull << PIN_DOUT_BASE | 1ull << PIN_DOE);
     for (int i = 0; i < 8; i++) pio_gpio_init(PIO_INP, PIN_DOUT_BASE + i);
     pio_gpio_init(PIO_INP, PIN_DOE);
-    patch_delay();
+    patch_release();
     patch_table(0);
 }
 
@@ -120,6 +187,7 @@ static void mon_init(void) {
     pio_sm_config c = bus_mon_program_get_default_config(off);
     sm_config_set_in_pin_base(&c, PIN_DIN_BASE);
     sm_config_set_in_shift(&c, false, true, 32);
+    sm_config_set_jmp_pin(&c, PIN_TPB);
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
     pio_sm_init(PIO_MON, SM, off, &c);
     dma_ch = dma_claim_unused_channel(true);
@@ -145,6 +213,21 @@ static inline uint32_t ring_wr(void) {
     return (uint32_t)((dma_hw->ch[dma_ch].write_addr - (uintptr_t)ring) / 4) % RING_N;
 }
 
+// One step of the blit in progress (interrupts off, or in service()); false
+// when that finished it.
+static bool __not_in_flash_func(blit_step)(vdp_t *v) {
+    uint32_t c0 = m33_hw->dwt_cyccnt;
+    bool more = vdp_blit_step(v, BLIT_STEP);
+    uint32_t c = m33_hw->dwt_cyccnt - c0;
+    st.blit_cycles += c;
+    if (c > st.blit_step_max) st.blit_step_max = c;
+    if (!more) {
+        uint32_t us = time_us_32() - blit_since;
+        if (us > st.blit_max_us) st.blit_max_us = us;
+    }
+    return more;
+}
+
 // Apply the waiting cycles in order; true if one has to wait behind a blit.
 static bool __not_in_flash_func(drain)(vdp_t *v) {
     uint32_t wr = ring_wr();
@@ -155,7 +238,8 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         if (v->busy && !bus_event_now(v, w)) return true;
         rd = (rd + 1) % RING_N;
         st.cycles++;
-        if (inp_on && bus_starts_blit(v, w)) stage(bus_stage(v) | (uint32_t)BUS_ST_BUSY << 8);
+        bool starts = bus_starts_blit(v, w);
+        if (starts && inp_on) stage(bus_stage(v) | (uint32_t)BUS_ST_BUSY << 8);
         if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !v->busy) {
             uint8_t want = vdp_peek_data(v);
             st.inp_checked++;
@@ -167,9 +251,14 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
             }
         }
         if (bus_event(v, w)) st.ours++;
+        if (starts) {                                   // its first step: a small one is done here
+            st.blits++;
+            st.blit_bytes += (uint64_t)v->blt.w * v->blt.h;
+            blit_since = time_us_32();
+            blit_step(v);
+        }
         mon[mon_head % MON_N] = w;
         mon_head++;
-        if (v->busy) vdp_blit_step(v, BLIT_SLICE);      // BLT_OP: the first slice at once
     }
     return false;
 }
@@ -179,12 +268,25 @@ static void __not_in_flash_func(service)(void) {
 #if VDP_SERVICE_PIN >= 0
     gpio_put(VDP_SERVICE_PIN, 1);
 #endif
-    // the raster first: line events (IRQ latches, the commit at 480)
+    uint32_t c0 = m33_hw->dwt_cyccnt;
+    uint32_t now = time_us_32();
+    // The cycles that are waiting were answered from the state staged
+    // before this call, so they go first; then the raster: line events (IRQ
+    // latches, the commit at 480). The other way round, an INP that crossed
+    // a line start in here was applied to a state it never saw.
+    bool held = drain(v);
     uint32_t target = tick_line;
+    if (target != seen_line) {                  // how long this line's doorbell waited
+        seen_line = target;
+        uint32_t lag = now - tick_us;
+        if (lag < 0x80000000u && lag > st.tick_lag_max) st.tick_lag_max = lag;
+    }
     while (vdp_line(v) != target) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
 
-    bool on = gpio_get(PIN_HOSTPWR) && port != 0;
+    bool pwr = debounce(&pwr_pin, gpio_get(PIN_HOSTPWR), now, &st.pwr_blips);
+    bool on = pwr && port != 0;
     if (on != host_on) {
+        if (host_on) st.host_offs++;
         host_on = on;
         pio_sm_set_enabled(PIO_MON, SM, on);
         clear_was_low = false;
@@ -192,7 +294,7 @@ static void __not_in_flash_func(service)(void) {
     bool answer = on && drive && !lent;
     if (answer != inp_on) inp_run(answer);
     if (on) {
-        bool low = !gpio_get(PIN_CLEAR);
+        bool low = !debounce(&clear_pin, gpio_get(PIN_CLEAR), now, &st.clear_blips);
         if (low && !clear_was_low) {            // the host went into reset (§5)
             vdp_reset(v);
             st.clears++;
@@ -200,18 +302,24 @@ static void __not_in_flash_func(service)(void) {
         clear_was_low = low;
     }
 
-    if (lent && !gpio_get(PIN_HOSTPWR)) dmaload_halt();    // never drive an unpowered host
+    if (lent && !pwr) dmaload_halt();    // never drive an unpowered host
 
-    // a blit in steps: a slice now; cycles behind it wait in the ring
-    if (v->busy) vdp_blit_step(v, BLIT_SLICE);
-    // drain the ring; a word can be on its way from the PIO's FIFO, so look
-    // again for a moment before leaving (or it would wait a whole line)
-    for (int tries = 0; tries < 4;) {
-        if (drain(v)) break;                            // held behind a blit
-        if (pio_sm_is_rx_fifo_empty(PIO_MON, SM) && ring_wr() == rd) {
+    // drain the ring again (cycles behind a blit wait there: bus_blit_task);
+    // a word can be on its way from the PIO's FIFO, so look again for a
+    // moment before leaving (or it would wait a whole line)
+    for (int tries = 0; tries < 4 && !held;) {
+        held = drain(v);
+        if (!held && pio_sm_is_rx_fifo_empty(PIO_MON, SM) && ring_wr() == rd) {
             busy_wait_at_least_cycles(16);
             tries++;
         }
+    }
+    if (held) {
+        if (!hold_since) hold_since = now | 1;
+    } else if (hold_since) {                    // how long cycles waited behind a blit
+        uint32_t waited = time_us_32() - hold_since;
+        if (waited > st.hold_max_us) st.hold_max_us = waited;
+        hold_since = 0;
     }
 
     if (inp_on) stage(bus_stage(v));
@@ -220,6 +328,8 @@ static void __not_in_flash_func(service)(void) {
 #if VDP_SERVICE_PIN >= 0
     gpio_put(VDP_SERVICE_PIN, 0);
 #endif
+    uint32_t c = m33_hw->dwt_cyccnt - c0;
+    if (c > st.service_max) st.service_max = c;
 }
 
 static void __not_in_flash_func(on_pio)(void) {
@@ -233,6 +343,7 @@ static void __not_in_flash_func(on_bell)(void) {
 }
 
 void __not_in_flash_func(bus_tick)(uint32_t line) {
+    tick_us = time_us_32();
     tick_line = line;
     multicore_doorbell_set_other_core((uint)doorbell);
 }
@@ -259,7 +370,7 @@ void bus_init(vdp_t *v) {
     gpio_init(VDP_SERVICE_PIN);
     gpio_set_dir(VDP_SERVICE_PIN, GPIO_OUT);
 #endif
-    // blits in slices (drain, service); -DVDP_BLIT_ASYNC=0 runs each to the
+    // blits in steps (blit_step, bus_blit_task); -DVDP_BLIT_ASYNC=0 runs each to the
     // end when BLT_OP is written, as the host tests do (a diagnostic build)
     card->blit_async = VDP_BLIT_ASYNC;
     gpio_init(PIN_HOSTPWR);
@@ -267,6 +378,8 @@ void bus_init(vdp_t *v) {
     inp_init();
     mon_init();
     busy_wait_us(1);                            // the pulls settle
+    pwr_pin.level = pwr_pin.raw = gpio_get(PIN_HOSTPWR);
+    clear_pin.level = clear_pin.raw = gpio_get(PIN_CLEAR);
     port = read_switch();
     v->port = port;
     patch_table(port);
@@ -279,6 +392,19 @@ void bus_init(vdp_t *v) {
     irq_set_exclusive_handler(PIO1_IRQ_0, on_pio);
     irq_set_priority(PIO1_IRQ_0, PICO_HIGHEST_IRQ_PRIORITY);
     irq_set_enabled(PIO1_IRQ_0, true);
+}
+
+bool __not_in_flash_func(bus_blit_task)(void) {
+    if (!card->busy) return false;
+    uint32_t t0 = time_us_32();
+    while (card->busy) {
+        // interrupts get in between the steps; a reset there ends the blit
+        uint32_t save = save_and_disable_interrupts();
+        if (card->busy && !blit_step(card)) service();  // done: the held cycles, BUSY off
+        restore_interrupts(save);
+        if (time_us_32() - t0 >= BLIT_TASK_US) break;
+    }
+    return card->busy;
 }
 
 void bus_task(void) {
@@ -301,6 +427,7 @@ void bus_stats(bus_stats_t *s) {
     s->host_on = host_on;
     s->answering = inp_on;
     st.ring_max = 0;
+    st.service_max = st.tick_lag_max = st.hold_max_us = st.blit_max_us = st.blit_step_max = 0;
 }
 
 bool bus_monitor_next(uint32_t *w, uint32_t *lost) {
@@ -327,6 +454,43 @@ void bus_lend_data_pins(bool lend) {
         inp_run(host_on && drive);
         service();                              // stage the answers now, not a line later
     }
+    restore_interrupts(save);
+}
+
+void bus_set_release(uint8_t r) {
+    uint32_t save = save_and_disable_interrupts();
+    release = r;
+    bool was = inp_on;
+    inp_run(false);
+    patch_release();
+    inp_run(was);
+    if (was) service();
+    restore_interrupts(save);
+}
+uint8_t bus_release(void) { return release; }
+
+void bus_set_confirm_long(bool on) {
+    uint32_t save = save_and_disable_interrupts();
+    confirm_long = on;
+    bool was = inp_on;
+    inp_run(false);
+    patch_delay();
+    inp_run(was);
+    if (was) service();
+    restore_interrupts(save);
+}
+bool bus_confirm_long(void) { return confirm_long; }
+void bus_set_filter(bool on) { filter = on; }
+bool bus_filter(void) { return filter; }
+
+void bus_clear_stats(void) {
+    uint32_t save = save_and_disable_interrupts();
+    st.cycles = st.ours = st.clears = st.ring_max = 0;
+    st.inp_checked = st.inp_wrong = 0;
+    st.clear_blips = st.pwr_blips = st.host_offs = 0;
+    st.blits = 0;
+    st.blit_bytes = st.blit_cycles = 0;
+    st.service_max = st.tick_lag_max = st.hold_max_us = st.blit_max_us = st.blit_step_max = 0;
     restore_interrupts(save);
 }
 

@@ -28,7 +28,16 @@ static volatile uint32_t shown;             // the ticket being sent (starts at 
 static uint32_t next;                       // the next ticket to claim (under the lock)
 static spin_lock_t *lock;
 static vdp_t *card;
-static volatile uint32_t n_lines, n_late, n_core0, max_cycles;
+static volatile uint32_t claimed[NBUF];     // the ticket last claimed for each slot,
+static volatile uint8_t who[NBUF];          // and the core that did
+// video_stats: [0], [1] by the rendering core; late[2]: lines nobody had claimed
+static volatile uint32_t n_lines, n_drawn[2], n_late[3], max_cycles[2];
+static volatile uint64_t sum_cycles[2];
+// A load test (the console's b): each line drawn `burn` more times into a
+// spare buffer, so both cores work as hard as a heavy picture whatever the
+// host shows, and the bus can be checked under that load (Q-15)
+static volatile uint32_t burn;
+static uint16_t spare[2][DVI_WIDTH] __attribute__((aligned(4)));
 
 static const void *__not_in_flash_func(line_src)(uint32_t y) {
     uint32_t t = shown + 1;
@@ -36,26 +45,36 @@ static const void *__not_in_flash_func(line_src)(uint32_t y) {
         t += (y + DVI_HEIGHT - t % DVI_HEIGHT) % DVI_HEIGHT;
     shown = t;
     n_lines++;
-    if (done[t % NBUF] != t) n_late++;
+    if (done[t % NBUF] != t) {
+        n_late[claimed[t % NBUF] == t ? who[t % NBUF] : 2]++;
+        // Late: send the line above again if it was drawn (its slot is the
+        // one renderers may not claim yet), not this slot's line of 8 ago
+        if (done[(t - 1) % NBUF] == t - 1) return ring[(t - 1) % NBUF];
+    }
     return ring[t % NBUF];
 }
 
-bool __not_in_flash_func(video_render_one)(void) {
+bool __not_in_flash_func(video_render_one)(uint32_t ahead) {
     uint32_t save = spin_lock_blocking(lock);
     uint32_t s = shown, t = next;
     if ((int32_t)(t - (s + 1)) < 0) t = s + 1;              // fell behind: skip to the beam
-    if ((int32_t)(t - (s + NBUF - 1)) >= 0 || (int32_t)(t - DVI_HEIGHT * card->frames) >= 0) {
+    if ((int32_t)(t - (s + NBUF - 1)) >= 0 || (int32_t)(t - (s + ahead)) < 0 || (int32_t)(t - DVI_HEIGHT * card->frames) >= 0) {
         spin_unlock(lock, save);
         return false;
     }
     next = t + 1;
+    uint core = get_core_num();
+    who[t % NBUF] = (uint8_t)core;
+    claimed[t % NBUF] = t;
     spin_unlock(lock, save);
     uint32_t c0 = m33_hw->dwt_cyccnt;
     vdp_render_565(card, t % DVI_HEIGHT, ring[t % NBUF]);
-    uint32_t c = m33_hw->dwt_cyccnt - c0;
+    uint32_t c = m33_hw->dwt_cyccnt - c0;                   // (with core 0's interrupts in it)
     done[t % NBUF] = t;
-    if (c > max_cycles) max_cycles = c;                     // a race between cores only loses a sample
-    if (get_core_num() == 0) n_core0++;
+    for (uint32_t k = burn; k; k--) vdp_render_565(card, t % DVI_HEIGHT, spare[core]);
+    if (c > max_cycles[core]) max_cycles[core] = c;
+    sum_cycles[core] += c;
+    n_drawn[core]++;
     return true;
 }
 
@@ -68,7 +87,7 @@ void video_core1_main(void (*tick)(uint32_t line)) {
     cycle_counter_on();
     dvi_start(line_src, tick);
     while (true)
-        if (!video_render_one())
+        if (!video_render_one(0))
             __wfe();                        // the next DVI interrupt wakes us
 }
 
@@ -76,15 +95,30 @@ void video_init(vdp_t *v) {
     card = v;
     shown = (uint32_t)-1;
     next = 0;
-    for (int i = 0; i < NBUF; i++) done[i] = (uint32_t)-1;
+    for (int i = 0; i < NBUF; i++) done[i] = claimed[i] = (uint32_t)-1;
     lock = spin_lock_init((uint)spin_lock_claim_unused(true));
     cycle_counter_on();
 }
 
 void video_stats(video_stats_t *s) {
     s->lines = n_lines;
-    s->late = n_late;
-    s->core0 = n_core0;
-    s->max_cycles = max_cycles;
-    max_cycles = 0;
+    for (int i = 0; i < 2; i++) {
+        s->drawn[i] = n_drawn[i];
+        s->sum_cycles[i] = sum_cycles[i];
+        s->max_cycles[i] = max_cycles[i];
+        max_cycles[i] = 0;
+    }
+    for (int i = 0; i < 3; i++) s->late[i] = n_late[i];
 }
+
+void video_clear_stats(void) {
+    n_lines = 0;
+    for (int i = 0; i < 2; i++) {
+        n_drawn[i] = max_cycles[i] = 0;
+        sum_cycles[i] = 0;
+    }
+    for (int i = 0; i < 3; i++) n_late[i] = 0;
+}
+
+void video_set_burn(uint32_t n) { burn = n; }
+uint32_t video_burn(void) { return burn; }

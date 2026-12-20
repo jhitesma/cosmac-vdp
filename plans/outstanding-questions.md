@@ -497,6 +497,66 @@ scope OE5_N (U4 pin 19) against /MRD, then TPB and the Elf's clock,
 during `vdatatest`; try a second short ground. A fabbed card (ground
 plane, module beside the fingers) may not show it: note it, don't
 redesign the test build around it.
+**Resolved 2026-12-20 (bench, scope, two Fable reviews): the upset is gone.**
+`vdatatest` (DMA-loaded) ran 60 s clean: 656,841 INP reads, 0 wrong at the
+card and 0 at the Elf; `out2` ran start to finish (to THE END) with 0
+resets and 0 blips. What changed, all at once (which one mattered is the
+A/B still to run, below):
+- **The card drove the bus at the start of every OUT to its ports.**
+  CDP1802 data sheet (Intersil CDP1802A/AC/BC, 1997, Fig. 4, Fig. 11): in
+  an OUT execute cycle N is valid from 0.0 + 300 ns but /MRD falls only
+  after 1.5, so "N set and /MRD high" holds ~740 ns; the 80 ns confirm
+  passed and U4 drove ~650 ns, then fought the RAM as /MRD fell. Now the
+  confirm is 1300 ns (PIO0 at clk_sys / 12): the INP byte is still on the
+  bus long before /MWR rises at 7.0 (~3.9 us). Console `w` toggles back to
+  80 ns.
+- **The release edge:** DOUT went to 00 4 ns after DOE off while U4's /OE
+  rose slowly through R19, putting 00 on all eight lines at every release
+  (after the store, so logically harmless, but an eight-line edge). Now
+  DOUT is zeroed 31 PIO cycles later (`z`: at once / later / never).
+- **TPB qualification** in bus_mon (and the DMA loader): a TPB counts only
+  if still high 123 ns after rising and low 123 ns after falling. Noise
+  on TPB_3V was counted as extra pulses (seen as a DMA load shifted by
+  three bytes, Q-19).
+- **/CLEAR and host power** are acted on after 100 us (`f`), shorter blips
+  counted in `s`: 0 counted all day, so not a cause here.
+- Jumpers JP1, JP2, JP7, JP8 off (only JP5, JP9 on), removing /INT,
+  /FLAG and the EF lines as noise victims (Fable's first hypothesis).
+- Not the cause, found on the way: the stripboard's PWR ground Dupont wire
+  broke mid-morning (pin snapped in its housing; replaced). It was intact
+  the night before, so it doesn't explain Q-15, but loads during the break
+  were garbage.
+Also measured (DS Fig. 4): /MWR is low 5.0-7.0, TPB 6.5-7.5, /DMA-IN and
+/INT sampled at 7.0, D latched at 7.5, N cleared after 0.0 of the next
+cycle; releasing on N = 0 is safe. **Still to do:** the A/B (with
+`vdatatest` running: `w`, then `z` twice, then `f`, then JP1, JP7, JP8,
+JP2 back one at a time) to learn which fix the fabbed card needs; the
+remaining INP mismatches in out2 ("bus 06, meant 07, staged 06": a stale
+staged answer) are the service timing of Q-27, not the bus.
+**A/B done 2026-12-20 (evening, `vdatatest`, 120 s a step, ~1.31M INP
+reads each, `build/console/ab0`-`ab9`): 0 wrong in every step.** Baseline;
+80 ns confirm (`w`); DOUT zeroed at once (`z`); filter off (`f`); all
+three at once (the first firmware's bus); then JP1, JP7, JP8, JP2 back on
+one at a time (all on now); then a load test (`b`: each line drawn 3 more
+times, both cores busy): still 0. So none of the console-switchable fixes
+nor the jumpers was the cure. What was: the replaced PWR ground wire (it
+may have been failing before it broke) or the TPB qualification (phantom
+cycles), neither switchable; the defaults stay (cheap, and Fig. 4 backs
+the 1300 ns confirm). **The out2 mismatches are not bus errors:** out2
+reads port 2 only for `IRQ_STATUS` ($0A, its vertical-blank poll), and
+every mismatch is 06 vs 07, bit 0, the vertical-blank latch. A poll that
+lands as line 480 is applied gets the value from before it, and the
+checker compares with the value after; the bit stays latched, so the next
+poll sees it. The checker needs to compare with the state the read was
+answered from. **New, general (from the same logs): the service can start
+22-24 us late** ("line tick waited", "longest service"), even under
+vdatatest with no blits. SPEC §3.2 requires an INP to reflect an OUT two
+machine cycles earlier (8.9 us at 1.79 MHz, 2.5 us at 6.4 MHz), so a
+select-then-read at full speed can return stale data. vdatatest reads
+once per 8 instructions and can't see it; the host tests check results,
+not timing. **Action:** a worst-case bus test program from the spec
+(back-to-back OUT/INP), then find what delays the service (the service
+pin on the scope).
 
 ### Q-16 · cosmac-loader on the card, and the chip-down PCB
 **Decided 2026-12-04 (user):** the card carries
@@ -716,6 +776,19 @@ service() (the scratch copy in slices too, a time budget instead of 2048
 bytes, or the blitter on core 0's main loop), and measure slices on the
 board (GPIO 45 is high while service() runs). **Until resolved:** demos
 that blit heavily tear.
+**2026-12-20 (evening, three out2 runs on the Elf):** with Fable's rework
+(blits on core 0's main loop in steps, service without blits, renderer
+fast paths) late lines fell from 2.94M of 4.47M to 357k of 4.33M; the
+picture breaks partway down the screen in heavy scenes (the 3-D floor,
+vector balls): the ring's head start from vertical blank runs out. A late
+line now repeats the line above instead of the slot's line of 8 ago.
+`VIDEO_CORE0_AHEAD` 3 -> 1 (core 0 sat out when core 1 fell behind:
+167k lines nobody claimed) gave 262k late. `BLIT_STEP` 96 -> 24 cut the
+longest step only from 20 to 15 us, so steps are not what holds core 0
+off (the service waits 22-24 us without blits too, Q-15). The host
+measured the renderer, the card disagrees: **Action:** measure render
+time per line on the card for fixed worst-case screens (no Elf), and put
+the guaranteed load in the spec, rather than tuning to out2.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
@@ -875,6 +948,27 @@ protocol (no faster than the Arduino bridge); DMA loading is
 build it drives D0-D7 continuously, so it also tests the Q-15 upset. To
 check a load without reading memory by hand: a self-checking image (code
 plus known data; it shows 00 on the hex display if every byte is right).
+**Resolved 2026-12-20: DMA loading works on the Elf II.** Three loads of
+`build/dmacheck.hex` in a row checked 0100-7FFF byte for byte (00), then
+vdatatest and out2 were loaded the same way: no bootstrap keyed in. From
+Windows: `tools/vdp-dmaload.ps1` (PowerShell, nothing to install). Found
+on the way:
+- **The initialization cycle has a TPB** (scope, 4 channels on Slot 5:
+  RUN, TPB, /DMA_IN, /MWR): ~4.5 us after RUN a TPB with no /MWR, then one
+  /MWR + TPB per 4.5 us. The PIO's window skips it. `S` still reports
+  "had a / had no TPB" inconsistently between good loads: the report is
+  unreliable, the loads are not; to fix.
+- **Spikes on RUN** (narrow, near full height, while the Elf is in reset)
+  started a load early, before the real RUN; with the TPB noise that
+  shifted one load by three bytes. bus_dmaload now needs /CLEAR still high
+  123 ns after it rises, and asserts only /DMA_IN at RUN, turning U4 on
+  after the initialization cycle (the 1802 drives 00 through it, DS Table
+  2 note 2).
+- The Elf II's RUN switch is latch-debounced (4049, AVIELF2v1-Sch.pdf), so
+  switch bounce is not a risk; the dmaload abort checks now re-read
+  /CLEAR and power after 100 us.
+- Q-19's open timing question is closed by DS Fig. 4: /MWR rises ~half a
+  clock before TPB falls, so changing the byte after TPB falls is safe.
 
 ## 🟡 Open decisions
 

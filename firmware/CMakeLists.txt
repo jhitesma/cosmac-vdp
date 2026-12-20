@@ -64,6 +64,13 @@ target_compile_definitions(${name} PRIVATE
     PICO_STACK_SIZE=0x1000          # all of SCRATCH_Y: line rendering puts 1.3 KB on the stack
     PICO_CORE1_STACK_SIZE=0x400     # unused: core 1 gets its own 4 KB (main.c)
 )
+# No %f, %e or %lld anywhere: printf without them (2-3 KB less code, and it
+# all sits in RAM beside the 256 KB of VRAM, with a few KB to spare).
+target_compile_definitions(${name} PRIVATE
+    PICO_PRINTF_SUPPORT_FLOAT=0
+    PICO_PRINTF_SUPPORT_EXPONENTIAL=0
+    PICO_PRINTF_SUPPORT_LONG_LONG=0
+)
 target_compile_definitions(${name} PRIVATE VDP_TXB_BREAKOUT=${txb})
 # -DVDP_SYNC_BLIT=ON: blits run to the end when BLT_OP is written, as in the
 # host tests, instead of in slices between bus cycles (a diagnostic build)

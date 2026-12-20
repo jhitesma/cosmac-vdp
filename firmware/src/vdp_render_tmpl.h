@@ -2,8 +2,23 @@
 // type: PIX the pixel type, PAIR two of them, COLOUR(v, i) palette index i as a PIX, NAME the
 // function. No include guard on purpose.
 
-static void FAST(NAME(expand))(PIX *o, const uint16_t *t, uint32_t n, uint32_t sh, uint32_t phase,
-                         const vdp_t *v) {
+#define NB (8 * sizeof(PIX))                    // bits in a pixel
+static inline PAIR NAME(pair)(PIX a, PIX b) { return (PAIR)(a | (PAIR)b << NB); }
+static inline void NAME(put2)(PIX *o, PAIR p) { memcpy(o, &p, sizeof p); }
+
+// n fetched layer pixels, each S screen pixels wide (S even), as pairs
+#define EXPAND_RUNS(S)                                                      \
+    for (uint32_t i = 0; i < full; i++, o += (S)) {                         \
+        uint16_t p = t[i];                                                  \
+        if (p & TRANSPARENT) continue;                                      \
+        PIX c = COLOUR(v, p);                                               \
+        PAIR pp = NAME(pair)(c, c);                                         \
+        for (uint32_t j = 0; j < (S); j += 2) NAME(put2)(o + j, pp);        \
+    }
+
+// n screen pixels from the fetched layer pixels t, each sh wide (the first
+// one whole: the window starts on a layer pixel).
+static void FAST(NAME(expand))(PIX *o, const uint16_t *t, uint32_t n, uint32_t sh, const vdp_t *v) {
     (void)v;
     if (sh == 1) {
         for (uint32_t i = 0; i < n; i++) {
@@ -12,30 +27,27 @@ static void FAST(NAME(expand))(PIX *o, const uint16_t *t, uint32_t n, uint32_t s
         }
         return;
     }
-    uint32_t run = sh - phase;
-    while (n) {
-        uint32_t r = run < n ? run : n;
-        uint16_t p = *t++;
-        if (!(p & TRANSPARENT)) {
-            PIX c = COLOUR(v, p);
-            for (uint32_t j = 0; j < r; j++) o[j] = c;
-        }
-        o += r;
-        n -= r;
-        run = sh;
+    const uint32_t full = n / sh;
+    switch (sh) {                               // 2, 4, 8 or 16 (SCALE, 4.2)
+    case 2: EXPAND_RUNS(2) break;
+    case 4: EXPAND_RUNS(4) break;
+    case 8: EXPAND_RUNS(8) break;
+    default: EXPAND_RUNS(16) break;
+    }
+    uint32_t r = n - full * sh;                 // the last one, cut by the window's edge
+    if (r && !(t[full] & TRANSPARENT)) {
+        PIX c = COLOUR(v, t[full]);
+        for (uint32_t j = 0; j < r; j++) o[j] = c;
     }
 }
+#undef EXPAND_RUNS
 
 // Direct paths: layer pixels straight into the line, no buffer between,
 // two pixels a store where they can. They cover the modes the card spends
-// its time in (text at scale 1, bitmaps); tiles and scaled text or sub-byte
-// bitmaps go through fetch and expand. Each splits the span into stretches
+// its time in (text and 1 bpp tiles at scale 1, bitmaps); other tiles and
+// scaled text or sub-byte bitmaps go through fetch and expand. Each splits the span into stretches
 // that neither wrap at the layer's width nor at the end of VRAM, so the
 // inner loops are pointer runs.
-
-#define NB (8 * sizeof(PIX))                    // bits in a pixel
-static inline PAIR NAME(pair)(PIX a, PIX b) { return (PAIR)(a | (PAIR)b << NB); }
-static inline void NAME(put2)(PIX *o, PAIR p) { memcpy(o, &p, sizeof p); }
 
 // n pixels of colour c
 static void FAST(NAME(fill))(PIX *o, uint32_t n, PIX c) {
@@ -52,6 +64,11 @@ static void FAST(NAME(bm8))(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, u
     const uint8_t *vr = v->vram;
     const uint32_t m = v->mask, w = ly->width_px, row = ly->base + y * ly->stride;
     const bool tr = ly->trans;
+    if (w == 1) {                               // one byte across the line (out2's copper bars)
+        uint32_t c = vr[row & m];
+        if (!tr || c) NAME(fill)(o, n, COLOUR(v, c));
+        return;
+    }
     if (sh == 1) {
         while (n) {
             uint32_t len = w - x < n ? w - x : n, a = (row + x) & m;
@@ -97,12 +114,86 @@ static void FAST(NAME(bm8))(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, u
         }
         return;
     }
-    while (n) {                                 // each layer pixel sh wide (the window starts at 0)
-        uint32_t r = sh < n ? sh : n, c = vr[(row + x) & m];
-        if (!tr || c) NAME(fill)(o, r, COLOUR(v, c));
-        o += r;
-        n -= r;
-        if (++x == w) x = 0;
+    // each layer pixel sh wide (4, 8 or 16): sh / 2 doubled stores
+#define BM8_RUNS(S)                                                         \
+    for (uint32_t i = 0; i < len; i++) {                                    \
+        uint32_t c = p[i];                                                  \
+        if (tr && !c) continue;                                             \
+        PIX k = COLOUR(v, c);                                               \
+        PAIR pp = NAME(pair)(k, k);                                         \
+        for (uint32_t j = 0; j < (S); j += 2) NAME(put2)(o + (S) * i + j, pp); \
+    }
+    while (n >= sh) {
+        uint32_t len = w - x < n / sh ? w - x : n / sh, a = (row + x) & m;
+        if (len > m + 1 - a) len = m + 1 - a;
+        const uint8_t *p = vr + a;
+        switch (sh) {
+        case 4: BM8_RUNS(4) break;
+        case 8: BM8_RUNS(8) break;
+        default: BM8_RUNS(16) break;
+        }
+        o += sh * len;
+        n -= sh * len;
+        if ((x += len) == w) x = 0;
+    }
+#undef BM8_RUNS
+    if (n) {                                    // the last one, cut by the window's edge
+        uint32_t c = vr[(row + x) & m];
+        if (!tr || c) NAME(fill)(o, n, COLOUR(v, c));
+    }
+}
+
+// 1, 2 or 4 bpp bitmap, each layer pixel S screen pixels wide (S = 2, 4, 8
+// or 16): a byte at a time, each pixel S / 2 doubled stores from a table
+// (out2's ship and starfield). One compact loop for all of them: the card's
+// code runs from RAM, and there is little of it left.
+static void FAST(NAME(bms))(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, uint32_t y, PIX *o,
+                            uint32_t n, const uint32_t S) {
+    const uint8_t *vr = v->vram;
+    const uint32_t m = v->mask, w = ly->width_px, row = ly->base + y * ly->stride;
+    const uint32_t bpp = (uint32_t)ly->bpp, ppb = 8 / bpp, vmask = (1u << bpp) - 1;
+    const bool tr = ly->trans;
+    PAIR dbl[16];
+    for (uint32_t i = 0; i <= vmask; i++) {
+        PIX c = COLOUR(v, (i + ly->off) & 0xFF);
+        dbl[i] = NAME(pair)(c, c);
+    }
+    while (n) {
+        uint32_t need = (n + S - 1) / S;                        // layer pixels to the line's end
+        uint32_t len = w - x < need ? w - x : need, a = (row + x / ppb) & m;
+        uint32_t room = (m + 1 - a) * ppb - x % ppb;            // pixels before VRAM wraps
+        if (len > room) len = room;
+        const uint8_t *p = vr + a;
+        uint32_t i = 0, k = x % ppb;                            // pixel within the byte
+        while (i < len) {
+            uint32_t b = *p++;
+            if (k == 0 && i + ppb <= len && n >= ppb * S) {     // a whole byte
+                if (!tr || b) {
+                    PIX *q = o;
+                    for (uint32_t sft = 8; sft; q += S) {
+                        sft -= bpp;
+                        uint32_t val = (b >> sft) & vmask;
+                        if (tr && !val) continue;
+                        PAIR pp = dbl[val];
+                        uint32_t j = 0;
+                        do NAME(put2)(q + j, pp); while ((j += 2) < S);
+                    }
+                }
+                i += ppb;
+                o += ppb * S;
+                n -= ppb * S;
+                continue;
+            }
+            for (; k < ppb && i < len; k++, i++) {              // pixel by pixel, cut at the line's end
+                uint32_t val = (b >> (8 - bpp - k * bpp)) & vmask, r = S < n ? S : n;
+                if (!tr || val)
+                    for (uint32_t j = 0; j < r; j++) o[j] = (PIX)dbl[val];
+                o += r;
+                n -= r;
+            }
+            k = 0;
+        }
+        if ((x += len) == w) x = 0;
     }
 }
 
@@ -292,6 +383,54 @@ static void FAST(NAME(text))(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, 
     }
 }
 
+// 1 bpp tiles at scale 1: per tile a row byte and its two colours, 8 pixels.
+static void FAST(NAME(tile1))(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, uint32_t y, PIX *o,
+                              uint32_t n) {
+    const uint8_t *vr = v->vram;
+    const uint32_t m = v->mask, cols = ly->width_px >> 3;
+    const uint32_t erow = ly->base + (y >> 3) * ly->stride, ty0 = y & 7;
+    const bool tr = ly->trans;
+    uint32_t c = x >> 3, b = x & 7;
+    uint32_t last = 0x10000;                                    // the colours tbl is for
+    PAIR tbl[4] = {0, 0, 0, 0};
+    while (n) {
+        uint32_t e = erow + c * 2;
+        uint32_t tw = vr[e & m] | (uint32_t)vr[(e + 1) & m] << 8;
+        uint32_t g = vr[(ly->pattern + (tw & 0x3FF) * 8 + (tw & 0x800 ? 7 - ty0 : ty0)) & m];
+        if (tw & 0x400) g = rev8(g);
+        uint32_t add = (ly->off + (tw >> 12) * 2) & 0xFF;
+        uint32_t k = 8 - b < n ? 8 - b : n;
+        g = (g << b) & 0xFF;                                    // bit 7: the first pixel drawn
+        if (tr) {
+            if (g) {                                            // an empty row costs only this test
+                PIX fg = COLOUR(v, (add + 1) & 0xFF);
+                for (uint32_t j = 0; j < k; j++)
+                    if ((g << j) & 0x80) o[j] = fg;
+            }
+        } else if (k == 8) {
+            if (add != last) {
+                PIX fg = COLOUR(v, (add + 1) & 0xFF), bg = COLOUR(v, add);
+                tbl[0] = NAME(pair)(bg, bg);
+                tbl[1] = NAME(pair)(bg, fg);
+                tbl[2] = NAME(pair)(fg, bg);
+                tbl[3] = NAME(pair)(fg, fg);
+                last = add;
+            }
+            NAME(put2)(o, tbl[(g >> 6) & 3]);
+            NAME(put2)(o + 2, tbl[(g >> 4) & 3]);
+            NAME(put2)(o + 4, tbl[(g >> 2) & 3]);
+            NAME(put2)(o + 6, tbl[g & 3]);
+        } else {
+            PIX fg = COLOUR(v, (add + 1) & 0xFF), bg = COLOUR(v, add);
+            for (uint32_t j = 0; j < k; j++) o[j] = (g << j) & 0x80 ? fg : bg;
+        }
+        o += k;
+        n -= k;
+        b = 0;
+        if (++c == cols) c = 0;
+    }
+}
+
 static void FAST(NAME(render))(const vdp_t *v, uint32_t sy, PIX *out) {
     const uint8_t *a = v->active;
     PIX back = COLOUR(v, a[R_BACKDROP]);
@@ -325,10 +464,12 @@ static void FAST(NAME(render))(const vdp_t *v, uint32_t sy, PIX *out) {
         if (ly->kind == 1 && ly->bpp == 8) NAME(bm8)(v, ly, x, y, o, n, sh);
         else if (ly->kind == 1 && sh == 1 && ly->bpp == 4) NAME(bm4)(v, ly, x, y, o, n);
         else if (ly->kind == 1 && sh == 1) NAME(bmlow)(v, ly, x, y, o, n);
+        else if (ly->kind == 1) NAME(bms)(v, ly, x, y, o, n, sh);
         else if (ly->kind == 2 && sh == 1) NAME(text)(v, ly, x, y, o, n);
+        else if (ly->kind == 3 && sh == 1 && ly->bpp == 1) NAME(tile1)(v, ly, x, y, o, n);
         else {
             fetch(v, ly, x, y, (n + sh - 1) / sh, tmp);
-            NAME(expand)(o, tmp, n, sh, 0, v);
+            NAME(expand)(o, tmp, n, sh, v);
         }
     }
 }

@@ -28,40 +28,33 @@ static inline uint16_t colour_of(uint32_t val, int bpp, bool trans, uint32_t add
     return bpp == 8 ? (uint16_t)val : (uint16_t)((val + add) & 0xFF);
 }
 
-// Fetch n layer pixels of row y from column x on (wrapping at the layer's
-// width) into t, as palette indices or TRANSPARENT.
+// A byte with its bits in reverse order (a tile flipped horizontally).
+static inline uint32_t rev8(uint32_t g) {
+    return (((g * 0x0802u) & 0x22110u) | ((g * 0x8020u) & 0x88440u)) * 0x10101u >> 16 & 0xFF;
+}
+
+// Eight pixels of a 1-bit row byte g (bit 7 first): fg where set, else bg.
+static inline void cell8(uint16_t *t, uint32_t g, uint16_t fg, uint16_t bg) {
+    t[0] = g & 0x80 ? fg : bg;
+    t[1] = g & 0x40 ? fg : bg;
+    t[2] = g & 0x20 ? fg : bg;
+    t[3] = g & 0x10 ? fg : bg;
+    t[4] = g & 0x08 ? fg : bg;
+    t[5] = g & 0x04 ? fg : bg;
+    t[6] = g & 0x02 ? fg : bg;
+    t[7] = g & 0x01 ? fg : bg;
+}
+
+// Fetch n layer pixels of row y of a text or tile layer from column x on
+// (wrapping at the layer's width) into t, as palette indices or
+// TRANSPARENT: scaled text and all tiles but 1 bpp at scale 1 come through
+// here (bitmaps have direct paths), whole cells at a time where they can.
 static void FAST(fetch)(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, uint32_t y, uint32_t n,
                         uint16_t *t) {
     const uint8_t *vr = v->vram;
     const uint32_t m = v->mask, w = ly->width_px;
     const int bpp = ly->bpp;
-    const uint32_t vmask = (1u << bpp) - 1;
-    if (ly->kind == 1) {                                    // bitmap
-        uint32_t row = ly->base + y * ly->stride;
-        if (bpp == 8) {
-            for (uint32_t i = 0; i < n; i++) {
-                uint32_t val = vr[(row + x) & m];
-                t[i] = ly->trans && val == 0 ? TRANSPARENT : (uint16_t)val;
-                if (++x == w) x = 0;
-            }
-            return;
-        }
-        // a 16-entry table: value -> index or TRANSPARENT
-        uint16_t c[16];
-        for (uint32_t i = 0; i <= vmask; i++) c[i] = colour_of(i, bpp, ly->trans, ly->off);
-        uint32_t bits = x * (uint32_t)bpp;
-        uint32_t byte = vr[(row + (bits >> 3)) & m];
-        for (uint32_t i = 0; i < n; i++) {
-            t[i] = c[(byte >> (8 - bpp - (bits & 7))) & vmask];
-            if (++x == w) {
-                x = 0;
-                bits = 0;
-                byte = vr[row & m];
-            } else if (((bits += (uint32_t)bpp) & 7) == 0)
-                byte = vr[(row + (bits >> 3)) & m];
-        }
-        return;
-    }
+    const uint32_t vmask = (1u << bpp) - 1;                 // (tiles)
     const uint32_t ch = (uint32_t)ly->cell_h, cols = w >> 3;
     const uint32_t erow = ly->base + y / ch * ly->stride;
     uint32_t c = x >> 3, b = x & 7, i = 0;
@@ -74,8 +67,13 @@ static void FAST(fetch)(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, uint3
             uint32_t fn = attr & 15, bn = attr >> 4;
             uint16_t fg = ly->trans && fn == 0 ? TRANSPARENT : (uint16_t)((ly->off + fn) & 0xFF);
             uint16_t bg = ly->trans && bn == 0 ? TRANSPARENT : (uint16_t)((ly->off + bn) & 0xFF);
-            for (; b < 8 && i < n; b++) t[i++] = (g >> (7 - b)) & 1 ? fg : bg;
-            b = 0;
+            if (b == 0 && i + 8 <= n) {
+                cell8(t + i, g, fg, bg);
+                i += 8;
+            } else {
+                for (; b < 8 && i < n; b++) t[i++] = (g >> (7 - b)) & 1 ? fg : bg;
+                b = 0;
+            }
             if (++c == cols) c = 0;
         }
         return;
@@ -89,13 +87,19 @@ static void FAST(fetch)(const vdp_t *v, const vdp_layer_t *ly, uint32_t x, uint3
         uint32_t rowa = ly->pattern + (tw & 0x3FF) * 8 * (uint32_t)bpp + ty * (uint32_t)bpp;
         uint32_t add = ly->off + (tw >> 12) * mult;
         bool hf = (tw & 0x400) != 0;
-        for (; b < 8 && i < n; b++) {
-            uint32_t tx = hf ? 7 - b : b;
-            uint32_t bits = tx * (uint32_t)bpp;
-            uint32_t val = (vr[(rowa + (bits >> 3)) & m] >> (8 - bpp - (bits & 7))) & vmask;
-            t[i++] = colour_of(val, bpp, ly->trans, add);
+        if (bpp == 1 && b == 0 && i + 8 <= n) {             // a whole 1-bit cell
+            uint32_t g = vr[rowa & m];
+            cell8(t + i, hf ? rev8(g) : g, colour_of(1, 1, ly->trans, add), colour_of(0, 1, ly->trans, add));
+            i += 8;
+        } else {
+            for (; b < 8 && i < n; b++) {
+                uint32_t tx = hf ? 7 - b : b;
+                uint32_t bits = tx * (uint32_t)bpp;
+                uint32_t val = (vr[(rowa + (bits >> 3)) & m] >> (8 - bpp - (bits & 7))) & vmask;
+                t[i++] = colour_of(val, bpp, ly->trans, add);
+            }
+            b = 0;
         }
-        b = 0;
         if (++c == cols) c = 0;
     }
 }

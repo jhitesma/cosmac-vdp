@@ -1,6 +1,8 @@
 ; VDATA0 stream test: write 00..FF to VRAM 030000, stream it back with
 ; INP DATA (one read per 8 instructions, like out2.asm's title zoom) and count
-; bytes that differ. The Elf's display shows the running error count: 00 = ok.
+; bytes that differ. The Elf's display, every 16 passes (about 0.4 s): the
+; left digit counts up (the test is running), the right one is the number of
+; bytes wrong in those 16 passes (F = 15 or more). x0 = ok.
 DATA = 2
 CTRL = 3
         .org 0
@@ -10,8 +12,9 @@ CTRL = 3
         PLO  R2                 ; R2 = 0200, scratch
         SEX  R2
         LDI  0
-        PLO  R9                 ; R9 = errors
+        PLO  R9                 ; R9.0 = errors in this block of 16 passes
         PHI  R9
+        PLO  R8                 ; R8.0 = passes
 again:
         LDI  $10                ; select ADDR0
         STR  R2
@@ -76,14 +79,32 @@ rd:     INP  DATA               ; M(R2) = D = the next byte
         GLO  RC
         XOR
         BZ   good
+        GLO  R9
+        XRI  $FF
+        BZ   good               ; stays at FF
         INC  R9
 good:   INC  RC
         GLO  RC
         BNZ  rd
+        INC  R8
+        GLO  R8
+        ANI  $0F
+        BNZ  again              ; not the end of a block
         GLO  R9
+        SMI  $10
+        BNF  few                ; under 16
+        LDI  $0F
+        PLO  R9
+few:    GLO  R8
+        ANI  $F0
         STR  R2
-        OUT  4                  ; errors so far
+        GLO  R9
+        OR                      ; passes / 16 in the left digit, errors right
+        STR  R2
+        OUT  4
         DEC  R2
+        LDI  0
+        PLO  R9
         BR   again
 
         .org $100

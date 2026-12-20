@@ -42,8 +42,15 @@ module); the spec is the contract and hardware conforms to it.
   `--preview DIR` writes PNGs); a test fails if they are stale.
   It also assembles the bench tests in `bringup/hwtest/`, which report on
   the Elf's hex display: `vdatatest.asm` (VDATA0 streamed back with
-  `INP`, running error count, 00 = ok) and `irqshow.asm` (`irq.asm`'s
-  counts, 44 = /INT and /FLAG ok).
+  `INP`; left digit counts blocks of 16 passes, right digit the errors in
+  each, x0 = ok), `irqshow.asm` (`irq.asm`'s counts, 44 = /INT and /FLAG
+  ok) and `dmacheck.hex` (`dmacheck.asm` + a pattern from `dmacheck.py`:
+  load it by DMA; 00 = every byte of 0100-7FFF right).
+- Bench tools for Windows (PowerShell, nothing to install):
+  `tools/vdp-dmaload.ps1` (DMA load, as `vdp-dmaload.py`),
+  `tools/console-log.ps1` (record the card's console to `build/console/`),
+  `tools/scope-shot.ps1` (Rigol DS1000Z screenshot over the LAN to
+  `build/scope/`). Run from the repo folder on the Windows side.
 - The Q-terminal showpieces `web/examples/regisscene.asm` (ReGIS: tunnel,
   bitplane flipping, copper bars, animated by macrographs and the colour
   map) and `tekscene.asm` (Tek 4014 plates: epicycloids, a moiré, a

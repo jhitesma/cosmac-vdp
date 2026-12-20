@@ -16,6 +16,10 @@
 void bus_init(vdp_t *v);        // core 0, before the video starts
 void bus_tick(uint32_t line);   // core 1, from the DVI interrupt: a line began
 void bus_task(void);            // core 0's main loop: the port switch
+// Core 0's main loop, before anything else it does: the blit in progress,
+// to its end or for 1 ms; true if it isn't done yet (then don't start
+// anything long: the host's cycles are waiting behind it).
+bool bus_blit_task(void);
 
 typedef struct {
     uint32_t cycles;            // I/O cycles seen (any port)
@@ -30,8 +34,40 @@ typedef struct {
     // mismatch with the word bus_inp had staged then (Q-15 diagnostics)
     uint32_t inp_checked, inp_wrong;
     uint8_t wrong_got, wrong_want, wrong_staged;
+    // /CLEAR and host-power changes shorter than 100 us (with the filter on,
+    // not acted on), and the times the host's power went off (Q-15)
+    uint32_t clear_blips, pwr_blips, host_offs;
+    // Where core 0's time goes (Q-27). The longest ones are since the last
+    // bus_stats call; cycles are clk_sys cycles.
+    uint32_t service_max;       // the longest service() call, in cycles
+    uint32_t tick_lag_max;      // the longest a line's doorbell waited for service(), us
+    uint32_t hold_max_us;       // the longest that cycles waited in the ring behind a blit
+    uint32_t blits;             // blits started
+    uint64_t blit_bytes;        // their W x H
+    uint64_t blit_cycles;       // CPU time spent on them, in cycles
+    uint32_t blit_max_us;       // the longest blit, from BLT_OP to done
+    uint32_t blit_step_max;     // the longest step (interrupts off), in cycles
 } bus_stats_t;
-void bus_stats(bus_stats_t *s);
+void bus_stats(bus_stats_t *s);     // (the longest ones start again)
+void bus_clear_stats(void);     // the counters back to 0
+
+// The filter on /CLEAR and the host's +5 V (on at power-on): a change is
+// acted on once it has lasted 100 us. Off: at once (the first firmware).
+void bus_set_filter(bool on);
+bool bus_filter(void);
+
+// How the card lets go of D0-D7 after its INP (Q-15): DOE off, then DOUT to
+// 0 at once (the first firmware), 31 PIO cycles later (the default; 1.5 us
+// with the long confirm, 123 ns with the short), or never
+// (the byte stays on U4's inputs, zeroed when the host goes off).
+enum { BUS_RELEASE_AT_ONCE, BUS_RELEASE_HOLD, BUS_RELEASE_KEEP };
+void bus_set_release(uint8_t r);
+uint8_t bus_release(void);
+
+// How long N and /MRD must hold before the card answers an INP: 1300 ns
+// (the default, past the start of an OUT cycle) or the first firmware's 80 ns.
+void bus_set_confirm_long(bool on);
+bool bus_confirm_long(void);
 
 // The bus monitor: the latest I/O cycles (bus_mon words, bus_core.h), oldest
 // first; false when there is none new. Lost ones are counted in *lost.

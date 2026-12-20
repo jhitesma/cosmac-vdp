@@ -215,7 +215,10 @@ static void pal_step(vdp_t *v) {
 // scratch buffer reads its whole source at setup ("as if the whole source
 // were read before anything was written"); a larger one copies away from
 // the overlap, the same unless source and destination overlap with
-// different strides.
+// different strides. A copy whose source and destination don't share a
+// byte goes direct (no scratch: the same result), and the scratch is
+// filled in steps too, before anything is written, so no step is long
+// (Q-27: the card's bus service once spent ~300 us filling 16 KB at once).
 
 enum { B_FILL, B_SCRATCH, B_DIRECT };
 
@@ -231,14 +234,16 @@ static void blit(vdp_t *v, uint8_t op) {
     b->ss = get16(g, R_BLT_SSTRIDE);
     b->ds = get16(g, R_BLT_DSTRIDE);
     b->value = g[R_BLT_VALUE];
-    b->i = b->j = 0;
+    b->i = b->j = b->fi = b->fj = 0;
     b->back = false;
+    // the bytes each side spans (rows can overlap their neighbours)
+    uint64_t ls = b->h ? (uint64_t)(b->h - 1) * b->ss + b->w : 0;
+    uint64_t ld = b->h ? (uint64_t)(b->h - 1) * b->ds + b->w : 0;
+    bool apart = ls + ld <= v->vram_size && ((b->dst - b->src) & v->mask) >= ls &&
+                 ((b->src - b->dst) & v->mask) >= ld;
     if (op == 0) b->mode = B_FILL;
-    else if ((uint64_t)b->w * b->h <= v->scratch_size) {
-        b->mode = B_SCRATCH;
-        for (uint32_t y = 0; y < b->h; y++)
-            for (uint32_t x = 0; x < b->w; x++)
-                v->scratch[y * b->w + x] = v->vram[(b->src + y * b->ss + x) & v->mask];
+    else if (!apart && (uint64_t)b->w * b->h <= v->scratch_size) {
+        b->mode = B_SCRATCH;                            // filled by vdp_blit_step
     } else {
         b->mode = B_DIRECT;
         b->back = ((b->dst - b->src) & v->mask) < ((b->src - b->dst) & v->mask);
@@ -247,49 +252,92 @@ static void blit(vdp_t *v, uint8_t op) {
     if (!v->blit_async) vdp_blit_step(v, 0xFFFFFFFF);
 }
 
+// A step's budget counts bytes done one at a time; a run that memset or
+// memcpy can do (a fill, an opaque copy between stretches that don't wrap
+// or overlap) gets BLIT_FAST bytes for each, so a step takes about the same
+// time whatever the operation.
+#define BLIT_FAST 8
+
 bool vdp_blit_step(vdp_t *v, uint32_t budget) {
     vdp_blit_t *b = &v->blt;
     uint8_t *vr = v->vram;
     const uint32_t m = v->mask;
+    const uint64_t fast = (uint64_t)budget * BLIT_FAST;
+    // a copy through scratch reads all its source first
+    while (v->busy && budget && b->mode == B_SCRATCH && b->fi < b->h && b->w) {
+        uint32_t r = b->w - b->fj;
+        uint32_t sa = (b->src + b->fi * b->ss + b->fj) & m;
+        uint8_t *sp = v->scratch + b->fi * b->w + b->fj;
+        if (sa + (r < fast ? r : fast) <= v->vram_size) {
+            if (r > fast) r = (uint32_t)fast;
+            memcpy(sp, vr + sa, r);
+            budget -= (r + BLIT_FAST - 1) / BLIT_FAST;         // r <= budget * BLIT_FAST
+        } else {
+            if (r > budget) r = budget;
+            for (uint32_t k = 0; k < r; k++) sp[k] = vr[(sa + k) & m];
+            budget -= r;
+        }
+        b->fj += r;
+        if (b->fj == b->w) { b->fj = 0; b->fi++; }
+    }
     while (v->busy && budget) {
         if (b->i >= b->h || b->w == 0) {
             v->busy = false;
             v->regs[R_IRQ_STATUS] |= IRQ_BLIT;
             break;
         }
-        // a run of the current row
-        uint32_t r = b->w - b->j;
-        if (r > budget) r = budget;
-        uint32_t y = b->back ? b->h - 1 - b->i : b->i;
-        uint32_t x0 = b->back ? b->w - b->j - r : b->j;    // the run is x0 .. x0 + r - 1
-        uint32_t d = (b->dst + y * b->ds + x0) & m;
-        bool d_flat = d + r <= v->vram_size;
-        if (b->mode == B_FILL) {
-            if (d_flat) memset(vr + d, b->value, r);
-            else for (uint32_t k = 0; k < r; k++) vr[(d + k) & m] = b->value;
-        } else if (b->mode == B_SCRATCH) {
-            const uint8_t *sp = v->scratch + y * b->w + x0;
-            if (b->op == 1 && d_flat) memcpy(vr + d, sp, r);
-            else for (uint32_t k = 0; k < r; k++)
-                if (b->op == 1 || sp[k] != b->value) vr[(d + k) & m] = sp[k];
+        // a run of the current row: x0 .. x0 + r - 1, the long kind if it
+        // can go fast, else the short kind
+        const uint32_t y = b->back ? b->h - 1 - b->i : b->i;
+        const uint32_t rest = b->w - b->j;
+        const uint8_t *src = NULL;                      // the run's source, if it is flat
+        uint32_t r = 0, x0 = 0, d = 0, sa = 0;
+        bool flat = false;                              // neither side wraps, and they are apart
+        for (int quick = 1; quick >= 0; quick--) {
+            if (quick && b->op == 2) continue;          // skipping copies go a byte at a time
+            r = quick ? (rest < fast ? rest : (uint32_t)fast) : rest < budget ? rest : budget;
+            x0 = b->back ? b->w - b->j - r : b->j;
+            d = (b->dst + y * b->ds + x0) & m;
+            flat = d + r <= v->vram_size;
+            if (b->mode == B_SCRATCH) src = v->scratch + y * b->w + x0;
+            else if (b->mode == B_DIRECT) {
+                sa = (b->src + y * b->ss + x0) & m;
+                flat = flat && sa + r <= v->vram_size && (sa + r <= d || d + r <= sa);
+                src = vr + sa;
+            }
+            if (flat) break;                            // (and a run that isn't: the short kind)
+        }
+        if (flat && b->op != 2) {
+            if (b->mode == B_FILL) memset(vr + d, b->value, r);
+            else memcpy(vr + d, src, r);
+            budget -= (r + BLIT_FAST - 1) / BLIT_FAST;         // r <= budget * BLIT_FAST
         } else {
-            uint32_t sa = (b->src + y * b->ss + x0) & m;
-            // byte by byte in the chosen direction, so steps can't change the
-            // result; memcpy only where the run's source and destination are apart
-            if (b->op == 1 && d_flat && sa + r <= v->vram_size && (sa + r <= d || d + r <= sa))
-                memcpy(vr + d, vr + sa, r);
-            else if (b->back)
+            if (flat) {                                 // skipping, between flat stretches
+                uint8_t *dp = vr + d;
+                const uint8_t skip = b->value;
+                for (uint32_t k = 0; k < r; k++) {
+                    uint8_t c = src[k];
+                    if (c != skip) dp[k] = c;
+                }
+            } else if (b->mode == B_FILL) {
+                for (uint32_t k = 0; k < r; k++) vr[(d + k) & m] = b->value;
+            } else if (b->mode == B_SCRATCH) {
+                for (uint32_t k = 0; k < r; k++)
+                    if (b->op == 1 || src[k] != b->value) vr[(d + k) & m] = src[k];
+            } else if (b->back) {
+                // byte by byte in the chosen direction, so steps can't change the result
                 for (uint32_t k = r; k-- > 0;) {
                     uint8_t c = vr[(sa + k) & m];
                     if (b->op == 1 || c != b->value) vr[(d + k) & m] = c;
                 }
-            else
+            } else {
                 for (uint32_t k = 0; k < r; k++) {
                     uint8_t c = vr[(sa + k) & m];
                     if (b->op == 1 || c != b->value) vr[(d + k) & m] = c;
                 }
+            }
+            budget -= r;
         }
-        budget -= r;
         b->j += r;
         if (b->j == b->w) { b->j = 0; b->i++; }
     }

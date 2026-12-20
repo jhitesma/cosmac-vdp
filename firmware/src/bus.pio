@@ -56,8 +56,9 @@ hold:                           ; until N returns to 0 or /MRD falls
     out y, 3
     jmp !y, done
     jmp pin, hold
-done:
+public done:                    ; (delay patched by bus.c: the release hold)
     set pins, 0                 ; DOE off
+public unset:                    ; (bus.c may patch this to a nop: keep the byte)
     mov pins, null              ; DOUT back to 0 (Q-15: low except in our INP)
 .wrap
 
@@ -66,10 +67,17 @@ done:
 ; valid and the INP has been answered: the pins from GPIO 20 (D0-D7 bits
 ; 0-7, N bits 8-10, /MRD bit 20, /CLEAR bit 22) into the RX FIFO, which a
 ; DMA channel empties into a ring; IRQ 0 wakes the CPU. Cycles with N = 0
-; (memory, DMA) are skipped.
+; (memory, DMA) are skipped. TPB counts only when it is still high 31
+; cycles (123 ns) after rising and still low 123 ns after falling: a real
+; TPB is a clock wide (560 ns at 1.79 MHz), and on the bring-up wiring
+; noise on TPB_3V was counted as extra pulses (Q-15, Q-19). jmp pin: TPB.
 .program bus_mon
 .wrap_target
-    wait 1 pin 21               ; TPB (GPIO 41)
+top:
+    wait 1 pin 21 [31]          ; TPB (GPIO 41) rose
+    jmp pin, tpb                ; still high: a real one
+    jmp top
+tpb:
     mov osr, pins
     out null, 8
     out y, 3
@@ -77,35 +85,48 @@ done:
     in pins, 32                 ; autopush
     irq set 0
 skip:
-    wait 0 pin 21
+    wait 0 pin 21 [31]
+    jmp pin, skip               ; high again: a dropout within TPB
 .wrap
 
 ; ---------------------------------------------------------------------------
 ; bus_dmaload (PIO2): one DMA load (SPEC §3.4). in base 20 (TPB pin 21,
 ; /CLEAR pin 22), jmp pin 41 (TPB), out base 31 (DOUT0-7), set base 43
-; (bit 0 DOE, bit 1 /DMA_IN asserted). The CPU sends: the init-cycle
-; window (loop counts), the byte count - 2, then the 65,536 bytes for
-; 0000-FFFF (a DMA channel). It drives nothing until the host leaves RESET.
+; (bit 0 DOE, bit 1 /DMA_IN asserted), autopush. Before it starts, the CPU
+; puts the init-cycle window (loop counts) in X by exec and queues the byte
+; count - 2; a DMA channel then queues the 65,536 bytes for 0000-FFFF. It
+; drives nothing until the host leaves RESET.
 .program bus_dmaload
-    pull block
-    mov x, osr                  ; X: about 1.5 machine cycles of 2-instruction loops
+reset:
+    wait 0 pin 22               ; the host in RESET
+    wait 1 pin 22 [31]          ; RUN? It counts if /CLEAR is still high
+    mov osr, pins               ; 123 ns later (bit 22): on the bring-up
+    out null, 22                ; wiring a spike on RUN started a load
+    out y, 1                    ; early, with the host still in reset (Q-19)
+    jmp !y, reset
     pull block
     mov y, osr                  ; Y: 65,534
-    pull block
-    out pins, 8                 ; byte 0 waits on DOUT (U4 still off)
-    wait 0 pin 22               ; the host in RESET
-    wait 1 pin 22               ; RUN
-    set pins, 3                 ; /DMA_IN low, U4 drives byte 0
-early:                          ; a TPB within 1.5 cycles of RUN belongs to the
-    jmp pin, init_tpb           ; 9-clock initialization cycle, which takes no
-    jmp x--, early              ; DMA; the first DMA cycle's TPB comes ~16
-    mov x, null                 ; clocks after RUN (X = 0: none in the window)
-    jmp cycle
+    set pins, 2                 ; /DMA_IN low; U4 waits, as the 1802 drives 00
+                                ; through its initialization cycle (CDP1802
+                                ; data sheet Table 2 note 2). A TPB within 1.5
+early:                          ; cycles of RUN belongs to that 9-clock cycle,
+    jmp pin, init_tpb           ; which takes no DMA; the first DMA cycle's
+    jmp x--, early              ; TPB comes ~16 clocks after RUN
+    mov x, null                 ; (X = 0: none in the window)
+    jmp on
 init_tpb:
     wait 0 pin 21
+on:
+    pull block
+    out pins, 8                 ; byte 0
+    set pins, 3                 ; U4 drives it
 cycle:                          ; one S2 cycle per byte; the store is done
-    wait 1 pin 21               ; when its TPB ends
-    wait 0 pin 21
+    wait 1 pin 21 [31]          ; when its TPB ends. A TPB counts when it is
+    jmp pin, tpb_high           ; still high 123 ns after rising and low 123
+    jmp cycle                   ; ns after falling (as in bus_mon): noise on
+tpb_high:                       ; TPB_3V once shifted a load by three bytes
+    wait 0 pin 21 [31]
+    jmp pin, tpb_high
     pull block
     out pins, 8
     jmp y--, cycle
@@ -113,9 +134,7 @@ cycle:                          ; one S2 cycle per byte; the store is done
     wait 1 pin 21
     wait 0 pin 21
     set pins, 0                 ; DOE off
-    mov osr, null
-    out pins, 8
-    mov isr, x                  ; report what was left of the window (0: no
-    push                        ; TPB in the initialization cycle)
-end:
-    jmp end
+    mov pins, null              ; DOUT low
+    in x, 32                    ; report what was left of the window (0: no
+                                ; TPB in the initialization cycle); then it
+                                ; waits at `pull` for a count that never comes

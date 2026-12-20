@@ -75,13 +75,16 @@ bool dmaload_arm(uint16_t host_khz, uint8_t timeout_s) {
     sm_config_set_jmp_pin(&c, PIN_TPB);
     sm_config_set_out_pins(&c, PIN_DOUT_BASE, 8);
     sm_config_set_out_shift(&c, true, false, 32);
+    sm_config_set_in_shift(&c, false, true, 32);            // in x, 32 pushes the report
     sm_config_set_set_pins(&c, PIN_DOE, 2);                 // DOE, then /DMA_IN
     pio_sm_init(PIO_DL, SM, off, &c);
     pio_sm_set_pins_with_mask64(PIO_DL, SM, 0, pins);
     pio_sm_set_pindirs_with_mask64(PIO_DL, SM, pins, pins);
     // the window: 1.5 machine cycles (12 host clocks) of 2-instruction loops
     window = (uint32_t)((uint64_t)clock_get_hz(clk_sys) * 12 / ((uint64_t)host_khz * 1000) / 2);
-    pio_sm_put(PIO_DL, SM, window);
+    pio_sm_put(PIO_DL, SM, window);                         // X = window, by exec
+    pio_sm_exec(PIO_DL, SM, pio_encode_pull(false, true));
+    pio_sm_exec(PIO_DL, SM, pio_encode_mov(pio_x, pio_osr));
     pio_sm_put(PIO_DL, SM, 65534);
     dma_channel_config d = dma_channel_get_default_config((uint)ch);
     channel_config_set_transfer_data_size(&d, DMA_SIZE_8);
@@ -110,22 +113,25 @@ void dmaload_task(void) {
     uint32_t now = time_us_32();
     switch (state) {
     case ARMED:
-        // bus_dmaload has taken its 3 setup words; it starts driving at RUN,
+        // bus_dmaload holds the count and a few bytes; it pulls them at RUN,
         // which shows as fewer bytes left to send
-        if (!gpio_get(PIN_HOSTPWR)) abort_load("host power off");
+        if (!gpio_get(PIN_HOSTPWR) && (busy_wait_us(100), !gpio_get(PIN_HOSTPWR)))
+            abort_load("host power off");
         else if (dma_channel_hw_addr((uint)ch)->transfer_count < 65536 - 8) {
             state = LOADING;
             started_us = now;
         } else if (now - armed_at_us > timeout_us) abort_load("timeout, no RESET/RUN");
         break;
     case LOADING:
-        if (!gpio_get(PIN_HOSTPWR)) abort_load("host power off during the load");
+        if (!gpio_get(PIN_HOSTPWR) && (busy_wait_us(100), !gpio_get(PIN_HOSTPWR)))
+            abort_load("host power off during the load");
         else if (!pio_sm_is_rx_fifo_empty(PIO_DL, SM)) {
             init_left = pio_sm_get(PIO_DL, SM);
             stop();
             state = DONE;
-        } else if (!gpio_get(PIN_CLEAR)) abort_load("host reset during the load");
-        else if (now - started_us > 2000000) abort_load("DMA cycles stopped (LOAD or WAIT?)");
+        } else if (!gpio_get(PIN_CLEAR) && (busy_wait_us(100), !gpio_get(PIN_CLEAR))) {
+            abort_load("host reset during the load");       // not a 100 us blip
+        } else if (now - started_us > 2000000) abort_load("DMA cycles stopped (LOAD or WAIT?)");
         break;
     default:
         break;

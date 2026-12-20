@@ -160,6 +160,7 @@ demo:
 	$(PY) tools/asm1802.py web/examples/life5.asm $(BUILD)/life5.hex
 	$(PY) tools/asm1802.py bringup/hwtest/vdatatest.asm $(BUILD)/vdatatest.hex
 	$(PY) tools/asm1802.py bringup/hwtest/irqshow.asm $(BUILD)/irqshow.hex
+	$(PY) bringup/hwtest/dmacheck.py $(BUILD)/dmacheck.hex
 
 site:
 	$(PY) tools/mksite.py dist
