@@ -65,6 +65,11 @@ target_compile_definitions(${name} PRIVATE
     PICO_CORE1_STACK_SIZE=0x400     # unused: core 1 gets its own 4 KB (main.c)
 )
 target_compile_definitions(${name} PRIVATE VDP_TXB_BREAKOUT=${txb})
+# -DVDP_SYNC_BLIT=ON: blits run to the end when BLT_OP is written, as in the
+# host tests, instead of in slices between bus cycles (a diagnostic build)
+if(VDP_SYNC_BLIT)
+    target_compile_definitions(${name} PRIVATE VDP_BLIT_ASYNC=0)
+endif()
 pico_add_extra_outputs(${name})
 endfunction()
 vdp_firmware(cosmac_vdp 0)

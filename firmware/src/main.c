@@ -93,6 +93,11 @@ static void status(void) {
            b.host_on ? "on" : "off", bus_drive() ? "on" : "off (d to enable)",
            bus_drive() && !b.answering ? " but idle" : "", (unsigned long)b.cycles, (unsigned long)b.ours,
            (unsigned long)b.clears, (unsigned long)b.ring_max);
+    if (b.inp_checked)
+        printf("  INP %u: %lu read, %lu not what the card meant%s", b.port, (unsigned long)b.inp_checked,
+               (unsigned long)b.inp_wrong, b.inp_wrong ? "" : "\n");
+    if (b.inp_wrong)
+        printf(" (last: bus %02X, meant %02X, staged %02X)\n", b.wrong_got, b.wrong_want, b.wrong_staged);
     printf("  DMA loader: %s\n", dl);
     uint32_t qb, qbaud, qerr, qpeak;
     qterm_rp_stats(&qb, &qbaud, &qerr, &qpeak);
@@ -102,7 +107,7 @@ static void status(void) {
 
 static void help(void) {
     printf("COSMAC VDP console: s status, m bus monitor on/off, d answer INP (drive D0-D7) on/off,\n"
-           "  r reset the card's registers, h help\n");
+           "  r reset the card's registers, p power-on state (clears VRAM; Elf idle), h help\n");
 }
 
 static void print_cycle(uint32_t w) {
@@ -125,6 +130,13 @@ static void console_task(void) {
         vdp_reset(&card);
         restore_interrupts(save);
         printf("registers reset (§5)\n");
+        break;
+    }
+    case 'p': {             // a power-on without the power cycle (for testing:
+        uint32_t save = save_and_disable_interrupts();     // ~1 ms with the bus unserved)
+        vdp_power_on(&card);
+        restore_interrupts(save);
+        printf("power-on state: VRAM cleared, registers reset (§5)\n");
         break;
     }
     case 'h': case '?': help(); break;

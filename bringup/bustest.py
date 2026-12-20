@@ -282,7 +282,7 @@ def plan():
         ('chip|wires', 'Header P and the jumper wires fitted (bus.html, Jumpers). Then, chips still out and everything off: every S and T pin to its P pin', 'each beeps'),
         ('chip|vcc', 'bus.html\'s last "Before power" check: module on USB, Elf on, chips out: at each socket VCC to GND', '5 V at U4 and U6, 3.3 V at U2, U3, U5'),
         ('chip|in', 'Everything off. Chips in, pin 1 as bus.html rings it: U2–U5 notch to the right, U6 to the left; U5\'s adapter the way its step shows. Each chip\'s legs all in their contacts.', ''),
-        ('chip|steps', 'BUSCARD.md\'s bring-up steps, in order: stage 1 from USB alone (the power-on screen), then the Elf on with INP answers off (the firmware\'s default), the switches-to-display program unchanged, then the loader, the bus monitor, and only then INP answers on (d)', ''),
+        ('chip|steps', 'BUSCARD.md\'s bring-up steps, in order: stage 1 from USB alone (the power-on screen), then the Elf on with INP answers off (console d: the firmware starts with them on), the switches-to-display program unchanged, then the loader, the bus monitor, and only then INP answers on (d)', ''),
     ]
     sections.append(('chip', 'Then: the chips', 'After the perfboard is joined to it. The points that protect the boards and the Elf; BUSCARD.md has the full steps.', rows))
 

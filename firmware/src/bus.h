@@ -25,6 +25,11 @@ typedef struct {
     uint8_t port;               // P, 0 = off the bus
     bool host_on;
     bool answering;             // bus_inp running: INP cycles get answers
+    // INP P checked: the byte on the bus at TPB against the one the card
+    // should have answered (its data port as the cycle arrives); the last
+    // mismatch with the word bus_inp had staged then (Q-15 diagnostics)
+    uint32_t inp_checked, inp_wrong;
+    uint8_t wrong_got, wrong_want, wrong_staged;
 } bus_stats_t;
 void bus_stats(bus_stats_t *s);
 
@@ -32,8 +37,8 @@ void bus_stats(bus_stats_t *s);
 // first; false when there is none new. Lost ones are counted in *lost.
 bool bus_monitor_next(uint32_t *w, uint32_t *lost);
 
-// Whether the card may drive D0-D7 to answer INP (off at power-on unless
-// built with VDP_BUS_DRIVE=1; Q-15). OUT cycles, /INT and /FLAG work either way.
+// Whether the card may drive D0-D7 to answer INP (on at power-on, off in the
+// breakout build; VDP_BUS_DRIVE, Q-15). OUT cycles, /INT and /FLAG work either way.
 void bus_set_drive(bool on);
 bool bus_drive(void);
 

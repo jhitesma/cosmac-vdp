@@ -208,8 +208,13 @@ frame.
 
 The firmware is complete (`build/fw/cosmac_vdp.uf2`, F1-F4 in Q-11): the
 card, the bus, both loaders. Its console is the module's first USB serial
-port (115200 on UART0 too): `h` help, `s` status, `m` bus monitor, `d`
-INP answers on/off, `r` reset the card's registers.
+port (115200 on UART0 too): `h` help, `s` status (with a check of every
+`INP P` answer against the byte on the bus at TPB), `m` bus monitor, `d`
+INP answers on/off, `r` reset the card's registers, `p` the power-on state
+without a power cycle (VRAM cleared; an Elf reset keeps VRAM, SPEC §5).
+To load the module without a BOOTSEL button, open either of its serial
+ports at 1200 baud (PowerShell: `$p = New-Object System.IO.Ports.SerialPort
+COM6,1200; $p.Open(); $p.Close()`) and copy the .uf2 to the drive.
 
 0. **Before power** (bus.html lists these too; `bustest.html`
    ([live](https://jhitesma.github.io/cosmac-vdp/bringup/bustest.html)) is
@@ -226,8 +231,9 @@ INP answers on/off, `r` reset the card's registers.
    `COSMAC VDP v0.2  256K` at the top. `s` shows 60 frames a second's
    worth of lines sent and none late.
 2. **Plug in with the Elf II off,** fit the 1861 change and the jumpers
-   above, then power the Elf on. The firmware starts with INP answers off,
-   so it never drives D0-D7 until step 4. Check: U4 pin 19 is about 5 V;
+   above, then power the Elf on. The firmware starts with INP answers on;
+   on a first bring-up type `d` in the console before powering the Elf, so
+   it never drives D0-D7 until step 4 (and `d` again there). Check: U4 pin 19 is about 5 V;
    EF2 (slot pin 70) is high; `s` says host on (off with the Elf off); the
    card doesn't load the Elf. Toggle in a short program that copies the
    switches to the display with `INP 4`/`OUT 4`, and run it: it must

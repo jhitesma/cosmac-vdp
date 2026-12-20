@@ -11,3 +11,6 @@ __pycache__/
 
 # discussion material for review only, never committed
 graphics system discussion/
+
+# bench recordings (large; kept locally)
+videos/

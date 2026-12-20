@@ -32,6 +32,19 @@ static inline bool bus_event_now(const vdp_t *v, uint32_t w) {
     return !BUS_MRD(w) && v->sel >= 0x60 && v->sel <= 0x6F;
 }
 
+// STATUS.BUSY (SPEC 4.1): the blitter is running.
+#define BUS_ST_BUSY 0x40
+
+// Whether this cycle starts a blit: an OUT P with BLT_OP selected, an
+// operation 0-2 and the blitter free (4.6). Its setup can take hundreds of
+// microseconds (a copy reads its whole source first), and the 1802 may read
+// STATUS again within a few, so bus.c stages BUSY before applying it: a
+// program waiting for the blitter must never see it free while a blit is
+// starting (it would send the next blit's registers, ignored while busy).
+static inline bool bus_starts_blit(const vdp_t *v, uint32_t w) {
+    return !BUS_MRD(w) && BUS_N(w) == v->port && v->sel == 0x6F && !v->busy && BUS_D(w) <= 2;
+}
+
 // What bus_inp should answer next: bits 0-7 INP P, bits 8-15 INP P+1.
 static inline uint32_t bus_stage(const vdp_t *v) {
     return vdp_peek_data(v) | (uint32_t)vdp_read_status(v) << 8;

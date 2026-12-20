@@ -158,6 +158,8 @@ demo:
 	$(PY) tools/asm1802.py web/examples/regisscene.asm $(BUILD)/regisscene.hex
 	$(PY) tools/asm1802.py web/examples/tekscene.asm $(BUILD)/tekscene.hex
 	$(PY) tools/asm1802.py web/examples/life5.asm $(BUILD)/life5.hex
+	$(PY) tools/asm1802.py bringup/hwtest/vdatatest.asm $(BUILD)/vdatatest.hex
+	$(PY) tools/asm1802.py bringup/hwtest/irqshow.asm $(BUILD)/irqshow.hex
 
 site:
 	$(PY) tools/mksite.py dist

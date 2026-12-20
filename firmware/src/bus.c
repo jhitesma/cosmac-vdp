@@ -22,6 +22,9 @@
 #define RING_BITS 13                            // 8 KB: 2048 cycles
 #define RING_N (1u << (RING_BITS - 2))
 #define MON_N 256
+#ifndef VDP_BLIT_ASYNC
+#define VDP_BLIT_ASYNC 1
+#endif
 #define CONFIRM_NS 80                           // bus_inp's re-check of N and /MRD (Q-15)
 #define BLIT_SLICE 2048                         // blit bytes per service() while BUSY
 // GPIO 45 (free until card memory, Q-21) is high while service() runs: scope
@@ -38,11 +41,12 @@ static vdp_t *card;
 static volatile uint32_t tick_line;
 static uint32_t staged = 0xFFFFFFFF;
 static bool host_on, clear_was_low, lent, inp_on;
-// Whether bus_inp may answer INP cycles (drive D0-D7). Off by default until
-// the bus monitor has shown clean INP decoding on the real host (Q-15);
-// the console's d key turns it on. Build with -DVDP_BUS_DRIVE=1 to start on.
+// Whether bus_inp may answer INP cycles (drive D0-D7). On at power-on since
+// the bus card's INP decoding was proven on an Elf II (2026-12-20, Q-15); the
+// console's d key turns it off (a first bring-up does, until BUSCARD.md's
+// step 4). Off in the breakout build, which has no bus card.
 #ifndef VDP_BUS_DRIVE
-#define VDP_BUS_DRIVE 0
+#define VDP_BUS_DRIVE (!VDP_TXB_BREAKOUT)
 #endif
 static volatile bool drive = VDP_BUS_DRIVE;
 static uint8_t port;
@@ -130,6 +134,13 @@ static void mon_init(void) {
 
 // ---- the service: core 0, highest priority, from either interrupt ----
 
+static void stage(uint32_t s) {
+    if (s == staged) return;
+    if (!pio_sm_is_tx_fifo_empty(PIO_INP, SM)) pio_sm_clear_fifos(PIO_INP, SM);
+    pio_sm_put(PIO_INP, SM, s);
+    staged = s;
+}
+
 static inline uint32_t ring_wr(void) {
     return (uint32_t)((dma_hw->ch[dma_ch].write_addr - (uintptr_t)ring) / 4) % RING_N;
 }
@@ -144,6 +155,17 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         if (v->busy && !bus_event_now(v, w)) return true;
         rd = (rd + 1) % RING_N;
         st.cycles++;
+        if (inp_on && bus_starts_blit(v, w)) stage(bus_stage(v) | (uint32_t)BUS_ST_BUSY << 8);
+        if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !v->busy) {
+            uint8_t want = vdp_peek_data(v);
+            st.inp_checked++;
+            if (BUS_D(w) != want) {
+                st.inp_wrong++;
+                st.wrong_got = BUS_D(w);
+                st.wrong_want = want;
+                st.wrong_staged = (uint8_t)staged;
+            }
+        }
         if (bus_event(v, w)) st.ours++;
         mon[mon_head % MON_N] = w;
         mon_head++;
@@ -192,14 +214,7 @@ static void __not_in_flash_func(service)(void) {
         }
     }
 
-    if (inp_on) {
-        uint32_t s = bus_stage(v);
-        if (s != staged) {
-            if (!pio_sm_is_tx_fifo_empty(PIO_INP, SM)) pio_sm_clear_fifos(PIO_INP, SM);
-            pio_sm_put(PIO_INP, SM, s);
-            staged = s;
-        }
-    }
+    if (inp_on) stage(bus_stage(v));
     gpio_put(PIN_INT, on && vdp_irq(v));
     gpio_put(PIN_FLAG, on && vdp_flag(v));
 #if VDP_SERVICE_PIN >= 0
@@ -244,7 +259,9 @@ void bus_init(vdp_t *v) {
     gpio_init(VDP_SERVICE_PIN);
     gpio_set_dir(VDP_SERVICE_PIN, GPIO_OUT);
 #endif
-    card->blit_async = true;                    // blits in slices (drain, service)
+    // blits in slices (drain, service); -DVDP_BLIT_ASYNC=0 runs each to the
+    // end when BLT_OP is written, as the host tests do (a diagnostic build)
+    card->blit_async = VDP_BLIT_ASYNC;
     gpio_init(PIN_HOSTPWR);
     gpio_pull_down(PIN_HOSTPWR);                // no bus card (the breakout build): host off
     inp_init();

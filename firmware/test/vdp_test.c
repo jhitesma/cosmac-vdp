@@ -33,8 +33,43 @@ static void on_line(void *ctx, int sy, const uint8_t *idx, const uint8_t *pal) {
     }
 }
 
+// The card runs blits in steps (bus.c, v->blit_async), so a blit's setup and
+// the 1802's next STATUS read can overlap: bus.c stages STATUS.BUSY before it
+// applies the OUT that starts one (bus_starts_blit). Check that rule against
+// the core: the word that starts a copy is recognised, BUS_ST_BUSY is the
+// core's BUSY bit, and nothing else starts one (not while busy, not op 3).
+static int blit_start_test(void) {
+    static uint8_t vr[256 * 1024], sc[64 * 1024];
+    vdp_t v;
+    vdp_init(&v, vr, sizeof vr, 2, 0x03, sc, sizeof sc, NULL, NULL);
+    v.blit_async = true;
+    // a 4 KiB copy: SRC 0, DST 0x10000, W 64, H 64, strides 64, value 0, op 1
+    const uint8_t regs[16] = {0, 0, 0, 0, 0, 1, 64, 0, 64, 0, 64, 0, 64, 0, 0, 1};
+    int bad = 0;
+    for (int round = 0; round < 2; round++) {
+        bus_event(&v, bus_word(3, 0x60, false));
+        for (int i = 0; i < 16; i++) {
+            uint32_t w = bus_word(2, regs[i], false);
+            bool starts = bus_starts_blit(&v, w);
+            bool want = i == 15 && round == 0;           // round 1: still busy, ignored
+            if (starts != want && bad++ < 3)
+                printf("FAIL bus blit start: round %d byte %d starts=%d\n", round, i, starts);
+            bus_event(&v, w);
+        }
+        if (!((bus_stage(&v) >> 8) & BUS_ST_BUSY) && bad++ < 3)
+            printf("FAIL bus blit start: STATUS not BUSY after BLT_OP (round %d)\n", round);
+    }
+    bus_event(&v, bus_word(3, 0x6F, false));
+    if (bus_starts_blit(&v, bus_word(2, 3, false)) && bad++ < 3) printf("FAIL bus blit start: op 3 starts\n");
+    while (vdp_blit_step(&v, 2048)) {}
+    if ((bus_stage(&v) >> 8) & BUS_ST_BUSY && bad++ < 3) printf("FAIL bus blit start: BUSY after the end\n");
+    return bad;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
+    if (blit_start_test()) { printf("FAIL bus blit start\n"); return 1; }
+    printf("ok   bus: STATUS.BUSY staged before a blit starts (bus_starts_blit)\n");
     char path[512], name[128];
     snprintf(path, sizeof path, "%s/list.txt", argv[1]);
     FILE *list = fopen(path, "r");
