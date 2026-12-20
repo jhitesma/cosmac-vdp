@@ -461,6 +461,42 @@ starts with INP answers off (console `d` turns them on) so D0-D7 are
 never driven before the bus monitor has been checked (BUSCARD.md step 4);
 `bus_inp` re-checks N and /MRD 80 ns after it first sees an input cycle
 (`CONFIRM_NS`), so the end-of-OUT overlap must be shorter than that.
+**2026-12-19/20: stage 2 on the Elf II (user's stripboard + perfboard).**
+Build faults found and fixed: +3V3 link strip 41/10 to 34/9 fell out when
+U5's headers were soldered (U2/U3 unpowered: "host off"); a copper thread
+left in strip 15's cut at hole 7 (DIN7 to D6: U2 drove D7 onto D6, every
+byte had D6 = D7, the card out of the slot was fine); DOUT3 and DOUT5
+swapped (08 read back as 20). That swap is undone by crossing the S4/S6
+jumper wires; **unchecked whether the swap is the jumpers or the
+perfboard wires from pads 34/36**, so bus.html may be wrong for those two.
+**Proven on hardware:** OUT to the card (text, streams, register bursts),
+single INP answers on all 8 bits (register 6E written and read back),
+the blitter (`blit.asm` = the model's frame), /INT and /FLAG
+(`bringup/hwtest/irqshow.asm` shows 44), tile mode (`tiles.asm` = the
+model), bounce (/FLAG vertical blank, transparent layer), the Q terminal
+(regisscene, LIFE-5) and the EF-line loader from the web loader on COM7.
+**Decided 2026-12-20 (user):** the firmware starts with INP answers on
+(`VDP_BUS_DRIVE`, off only in the breakout build); a first bring-up types
+`d` until step 4 (BUSCARD.md).
+**Open: sustained INP from the card upsets the Elf.** `out2.asm` goes
+wrong at "title zoom", its first stream of reads (font read back, then
+blits): scattered blocks, overwritten glyphs, the next scene never set
+up. `bringup/hwtest/vdatatest.asm` (256 VDATA0 reads per pass) counts
+errors in bursts, the 1802 restarts or runs into its data table, and
+stray characters appear on screen. With INP answers off the same test
+leaves the screen clean (its reads are then junk, expected). The card's
+own check (`s`: each INP P's byte on the bus at TPB against what it
+meant) saw **0 wrong in 116,955 reads**. Not the cause: a stale BUSY at
+blit start (fixed anyway: `bus_starts_blit` stages BUSY before a blit's
+setup), blits in slices (`-DVDP_SYNC_BLIT=ON` fails the same), an 80 ns
+confirm (480 ns, at a quarter PIO clock, fails the same; reverted).
+Suspected: the card's drive disturbs the Elf electrically (U4 switching 8
+lines, ground returning over the loose Dupont bundle, the Slot 5 power
+wires and finger 80) or drives outside the INP window. **Action:**
+scope OE5_N (U4 pin 19) against /MRD, then TPB and the Elf's clock,
+during `vdatatest`; try a second short ground. A fabbed card (ground
+plane, module beside the fingers) may not show it: note it, don't
+redesign the test build around it.
 
 ### Q-16 · cosmac-loader on the card, and the chip-down PCB
 **Decided 2026-12-04 (user):** the card carries
@@ -655,6 +691,32 @@ on its perfboard and build stage 2 on a stripboard (41 strips × 34 holes),
 joined by loose jumper wires; `bus.html` is now that two-board guide
 (41 perfboard wires, 35 jumpers, 75 cuts, 40 links).
 
+**2026-12-16 to 12-18: KiCad trials with the Copper MCP** (untracked,
+`bringup/pcb-copper/` and `bringup/pcb-smd/`, to be committed separately
+after more work, user). pcb-copper: the through-hole board as a KiCad
+schematic, 4 layers 120 × 100 mm, routed clean (0 DRC); quoted $32.40 for
+5 + shipping, too much for hand assembly. pcb-smd: all SMD on one side,
+HDMI and USB-C on one edge, Core2350B in sockets, headers and jumpers DNP
+(fitted by hand), 4 layers 100 × 100 mm, routed clean; quoted $66 for 5
+assembled ($88.33 shipped, before coupons). Parked: the stripboard build
+goes on. The `elf2-card` branch's SW3 footprint (DSIC03LS) has a courtyard
+smaller than its pads (±3.10 against ±5.45 mm): fix before ordering
+(Q-17).
+
+### Q-27 · Late lines during blits (the bus service runs too long)
+Raised 2026-12-20, on hardware: during `out2.asm` the card reports tens of
+thousands of late lines and a slowest line of 230-470 us (budget 31.7),
+with blits either sliced or run at once. `service()` (core 0, highest
+priority) runs the blitter: a copy's whole source into the scratch buffer
+at setup, then 2048-byte slices after each I/O cycle and line tick, so
+line rendering on core 0 and the raster's line events wait behind it.
+Bounce, tiles and the Q demos stay at 0 late (slowest 19-29 us). The host
+tests check what is drawn, not how long it takes. **Action:** bound
+service() (the scratch copy in slices too, a time budget instead of 2048
+bytes, or the blitter on core 0's main loop), and measure slices on the
+board (GPIO 45 is high while service() runs). **Until resolved:** demos
+that blit heavily tear.
+
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
 640 × 480 needs 5 × 25.2 MHz. The full card wants a faster CPU for bus capture,
@@ -806,6 +868,13 @@ after the first load** and then fix the behaviour. The window depends on
 the clock given to `A`: a value far too low would take the first DMA
 cycle's TPB for the initialization cycle's and store every byte one
 address high, so the tool defaults to the Elf II's 1790 kHz.
+
+**2026-12-20:** still untried on hardware. The web loader is the EF-line
+protocol (no faster than the Arduino bridge); DMA loading is
+`tools/vdp-dmaload.py` on the card's second port with JP9 fitted. On this
+build it drives D0-D7 continuously, so it also tests the Q-15 upset. To
+check a load without reading memory by hand: a self-checking image (code
+plus known data; it shows 00 on the hex display if every byte is right).
 
 ## 🟡 Open decisions
 

@@ -5,40 +5,44 @@ Before we do anything else, read these files in order:
 1. CLAUDE.md — commands, layout and the rules that matter
 2. SPEC.md — the card's contract
 3. plans/outstanding-questions.md — concerns ranked by severity; read
-   Q-15's 2026-12-14/15 entries (the stripboard is built; its test plan)
-   and Q-26 (the stripboard placer)
-4. bringup/BUSCARD.md and bringup/bustest.py — the bus card and the
-   stripboard's chips-out test plan (bringup/bustest.html,
-   https://jhitesma.github.io/cosmac-vdp/bringup/bustest.html)
+   Q-15's 2026-12-19/20 entry (stage 2 on the Elf II), Q-27 (late lines
+   during blits), Q-19's 2026-12-20 note (DMA loading) and Q-18's Copper
+   note
+4. bringup/BUSCARD.md (bring-up steps, console keys) and
+   firmware/src/bus.c (the bus service, INP staging)
 
 Then summarize:
 
-- Where we left off (last commit: 81dc669; make test: pass). The user
-  finished building the stripboard (no chips in). bustest.html gives the
-  checks in order: continuity and shorts (75 nets, 258 neighbour pairs
-  with expected ohms), bench voltages, then voltages in the Elf with
-  power from Slot 5 pins 2 (+5 V) and 80 (GND), checked with a meter
-  first; the card goes in Slot 1 or 2. The user's DM1-DM4 headers are
-  taken by a MAX7219 matrix board. Jumpers: JP1, JP2, JP7, JP8 on for
-  the Elf test; add JP5 (user's choice), SW3 = 2, J4 on N2 for first
-  power-up; 1861 stays out.
-- The user's Elf has C16-C20 unfitted near the slots; they plan to fit
-  C16 (Slot 5) and C19/C20 (Slots 1/2). Their values and rails are
-  unconfirmed (no AVI Rev D schematic found); the manual's parts list
-  says. Not needed by the card (it has C7 and per-chip 100 nF).
-- New this restart: the user installed KiCad skills and an MCP server
-  to improve Claude's KiCad work. Find out what they offer before using
-  them; relevant to the parked elf2-card branch (Q-17) and bringup/pcb/
-  (Q-18).
-- Still open: the guide's fitting order (Q-15 2026-12-14, logged only;
-  revise after the build with the user's notes); the stripboard placer
-  on local branch `stripboard-placer` (f1cada0), to spin off into its
-  own Rust repo later (Q-26); the LIFE-5 PR to jhitesma/cosmac-color-life
-  (Q-24); per-core slowest-line timing (Q-11). Offered, not answered:
-  print C1 etc. as "100 nF (0.1 µF, marked 104)" in bus.html (the user
-  misread 100 nF as 1 nF). `.vscode/` is untracked on purpose.
+- Where we left off (last commit: b5daaa9; make test: pass; make fw:
+  builds). Stage 2 runs on the user's Elf II: writes, single INP reads
+  (all 8 bits), blitter, /INT and /FLAG, tiles, bounce, the Q terminal
+  and the web loader (cosmac-loader.hitesman.com on COM7) all proven.
+  The firmware now starts with INP answers on; console `p` clears VRAM
+  (an Elf reset keeps it); `s` checks every INP answer against the bus.
+- The open fault (Q-15): sustained INP from the card upsets the Elf.
+  out2.asm breaks at "title zoom"; bringup/hwtest/vdatatest.asm counts
+  errors in bursts and the 1802 runs astray, yet the card saw 0 wrong
+  bytes on the bus in 116,955 reads, and with INP answers off the 1802
+  runs clean. Ruled out: stale BUSY at blit start (fixed anyway), sliced
+  blits, the 80 ns confirm delay. Suspected: electrical disturbance from
+  U4's drive over this build's loose Dupont bundle and long power/ground
+  wires, or a drive outside the INP window. A Fable review of this was
+  asked for at the end of the session; its findings may be in the
+  conversation or still to be relayed.
+- Next on the bench (user): the multi-channel scope on OE5_N (U4 pin 19)
+  against /MRD, TPB and the Elf's clock during vdatatest; a DMA load
+  (JP9, tools/vdp-dmaload.py) checked by a self-checking image, to be
+  written; life5's dark right-hand edges on colour blocks seen through a
+  USB capture dongle, to check on a real monitor. Also unchecked: whether
+  the DOUT3/DOUT5 swap is in the jumpers (crossed back at S4/S6) or the
+  perfboard wires from pads 34/36.
+- Also open: Q-27, late lines (slowest line 230-470 us of 31.7) while
+  out2 blits: service() runs the blitter on core 0. Copper KiCad trials
+  (bringup/pcb-copper, bringup/pcb-smd) are untracked on purpose, to be
+  committed separately; the elf2-card branch's DSIC03LS courtyard needs
+  fixing (Q-18 note). videos/ (bench recordings) and .vscode/ stay out
+  of git.
 
-First thing to discuss: the readings from bustest.html, and what the
-new KiCad tools can do.
-
-Don't propose code yet. After your summary, ask me how to proceed.
+The first thing to be ready to discuss: the scope plan for the INP
+upset, and how much to chase it on this test build versus the fabbed
+card. Don't propose code yet. After your summary, ask me how to proceed.
