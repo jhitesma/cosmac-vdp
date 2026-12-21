@@ -18,8 +18,13 @@ mkdirSync(out, { recursive: true });
 const names = [];
 // The conformance suite (frames as its header says, hashes in expected.json),
 // then the demos for a while (hashes from the model, written as NAME.sha).
+// life4: its soup (13 s at 1.79 MHz) and first generation, flip and page copy
 // snake: the title, then (left alone) the demo game's first moves
-const DEMOS = { 'out2.asm': 700, 'out2-pe-copper.asm': 120, 'bounce.asm': 120, 'snake.asm': 1100 };
+// gems: the board falling in, then the demo's first moves
+// lander: the ground made, then the autopilot's first seconds
+// artillery: the world made, then the demo's first shot
+const DEMOS = { 'out2.asm': 700, 'out2-pe-copper.asm': 120, 'bounce.asm': 120, 'life4.asm': 2000,
+                'snake.asm': 1100, 'gems.asm': 700, 'lander.asm': 600, 'artillery.asm': 500 };
 const runs = readdirSync(conf).filter(f => f.endsWith('.asm')).sort().map(f => [conf, f, null]);
 for (const [f, n] of Object.entries(DEMOS)) runs.push([join(root, 'web', 'examples'), f, n]);
 for (const [dir, file, demoFrames] of runs) {

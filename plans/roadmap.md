@@ -42,6 +42,14 @@ Elf II slot card (`bringup/bus.html`, Q-15, Q-20).
      card, not EF1.
    It belongs in cosmac-color-life's LIFE-4 unit, as a second build with
    its own tests against the reference Life.
+   **2026-12-21 (user): LIFE-4 runs on the Elf II** (`web/examples/life4.asm`,
+   DMA-loaded): 320 × 232 slow as the model predicts (~18 s a generation,
+   not yet timed on the Elf), 80 × 58 about 1 s as predicted, key 5
+   cycles back to 320 × 232, and the status bar is right. A long run at
+   320 × 232 reached generation 1360 the same afternoon, five times round
+   the 238 birth slots, with the ages' colours right (old still lifes
+   white, nothing stale). OUT 2 ran clean earlier the same day (0 late
+   lines).
 
 ## Next: experiment before the hardware is final
 

@@ -39,13 +39,25 @@ shutil.copy(root / 'bringup' / 'bustest.html', out / 'bringup' / 'bustest.html')
 for f in sorted((root / 'model').glob('*.js')):
     shutil.copy(f, emu / 'model' / f.name)
 
-order = {'out2.asm': 0, 'out2-pe-copper.asm': 1, 'out2-pe.asm': 2, 'bounce.asm': 3, 'elf-panel.asm': 4}
+order = {'out2.asm': 0, 'out2-pe-copper.asm': 1, 'out2-pe.asm': 2, 'bounce.asm': 3, 'elf-panel.asm': 4,
+         'snake.asm': 5, 'gems.asm': 6, 'lander.asm': 7, 'artillery.asm': 8}
 examples = []
 for group, folder in (('Demos', root / 'web' / 'examples'), ('Conformance suite', root / 'conformance')):
     files = sorted(folder.glob('*.asm'), key=lambda f: (order.get(f.name, 9), f.name))
     for f in files:
-        first = next((l for l in f.read_text().splitlines() if l.startswith(';')), '; ' + f.stem)
-        title = re.sub(r'^;\s*(Demo|Conformance):\s*', '', first).split('. ')[0].rstrip('.')
+        # the first sentence of the header comment, past any rule of = or -
+        words = []
+        for line in f.read_text().splitlines():
+            if not line.startswith(';'):
+                break
+            text = line[1:].strip()
+            if not words and not re.search(r'[A-Za-z0-9]', text):
+                continue
+            if not text or not re.search(r'[A-Za-z0-9]', text):
+                break
+            words.append(text)
+        first = ' '.join(' '.join(words).split()) or f.stem
+        title = re.sub(r'^(Demo|Conformance):\s*', '', first).split('. ')[0].rstrip('.')
         title = re.sub(r'\s*\(SPEC\.md[^)]*\)', '', title)
         name = f.name if group == 'Demos' else 'conformance-' + f.name
         shutil.copy(f, emu / 'examples' / name)

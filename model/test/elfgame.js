@@ -65,17 +65,20 @@ export function elfGame(file) {
 
 // Run `frames` frames, watching each wait for vertical blank: a frame whose work
 // (from leaving the wait to entering it again) ran past the next vertical blank
-// is late. Returns the count of late frames whose next wait was called from a
-// routine in `inside` (by the return link in R6).
-export function lateFrames(g, frames, waitLabel, linkFrom, linkTo) {
+// is late. Returns the count of late frames whose next wait was called from
+// between linkFrom and linkTo (by the return link in R6); with steady, only
+// frames whose previous wait was called from there too (an animation's frames,
+// not its first, which follows whatever work came before it).
+export function lateFrames(g, frames, waitLabel, linkFrom, linkTo, steady = false) {
   const { m, syms } = g, W = syms[waitLabel];
-  let f0 = null, inW = false, late = 0, counted = 0;
+  let f0 = null, inW = false, late = 0, counted = 0, prevIn = false;
   const end = m.vdp.frames + frames;
   while (m.vdp.frames < end) {
     if (m.cpu.p === 3 && m.cpu.r[3] === W && !inW) {
       inW = true;
-      const link = m.cpu.r[6];
-      if (f0 !== null && link >= linkFrom && link < linkTo) { counted++; if (m.vdp.frames > f0) late++; }
+      const link = m.cpu.r[6], isIn = link >= linkFrom && link < linkTo;
+      if (f0 !== null && isIn && (!steady || prevIn)) { counted++; if (m.vdp.frames > f0) late++; }
+      prevIn = isIn;
     }
     m.step();
     if (inW && m.cpu.p === 5) { inW = false; f0 = m.vdp.frames; }

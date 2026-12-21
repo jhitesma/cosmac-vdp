@@ -48,9 +48,18 @@ test('life5.asm tables are what tools/life5.py writes', () => {
   execFileSync('python3', [join(root, 'tools', 'life5.py'), '--check'], { stdio: 'pipe' });
 });
 
-for (const g of ['snake']) {
+for (const g of ['snake', 'gems', 'lander', 'artillery']) {
   test(`${g}.asm graphics and tables are what tools/${g}.py writes`, () => {
     execFileSync('python3', [join(root, 'tools', `${g}.py`), '--check'], { stdio: 'pipe' });
+  });
+}
+
+// "LDI LOW(X) + n" builds a pointer in X's page: wrong if X + n is on the next page
+for (const f of readdirSync(examples).filter(f => f.endsWith('.asm'))) {
+  test(`${f}: no LOW(X) + n past the end of X's page`, () => {
+    const src = readFileSync(join(examples, f), 'utf8'), { syms } = load(f);
+    for (const [line, x, n] of src.matchAll(/LOW\((\w+)\)\s*\+\s*(\d+)/g))
+      if (x in syms) assert.ok((syms[x] & 0xFF) + +n < 256, `${line}: ${x} is ${syms[x].toString(16)}`);
   });
 }
 

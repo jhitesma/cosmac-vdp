@@ -78,6 +78,15 @@ module); the spec is the contract and hardware conforms to it.
   tables (setup, macrographs) come from `tools/life5.py`; a test fails if
   stale. `model/test/life5.test.js` checks every generation and every
   cell's colour, and make test replays it through the firmware.
+- `web/examples/life4.asm` is LIFE-4 for a stock 32K Elf II at 1.79 MHz:
+  LIFE-4's ROM from cosmac-color-life (`variants/cosmac-vdp/rom/life.asm`,
+  commit 13c0be9) moved into RAM, keys on INP 4 + IN, no clock register, Q
+  left alone (the card's Q terminal would print into page A), the counter
+  on the hex display. To go back there as a PR once proven on the Elf.
+  `model/test/life4.test.js` is its own test (generations, ages, pictures,
+  keys, every birth slot); make test replays it through the firmware.
+  At 1.79 MHz: ~18 s a generation at 320 x 232, ~4.4 s at 160 x 116, ~1.2 s
+  at 80 x 58 (a third field, this build only; key 5 cycles).
 - `web/examples/snake.asm` is SNAKE for a stock 32K Elf II at 1.79 MHz
   (keypad 9 4 6 1 steer, 5 pauses, IN starts; a demo plays itself when
   left alone). Its graphics and tables come from `tools/snake.py` (a test
@@ -86,6 +95,25 @@ module); the spec is the contract and hardware conforms to it.
   `model/test/elfgame.js` is the Elf II (keypad as the 74C922 + 74C173
   wire it) for the games' tests. The emulator page has the Elf II keypad
   (arrows = 9 4 6 1, Space = IN).
+- `web/examples/gems.asm` is GEMS, match-three for the same Elf II: keys
+  0-7 pick a row, 8-F a column, a neighbour's key swaps, IN hints; gems
+  fall by blitting each column's map down a tile row a frame (columns
+  take turns when four or more fall: eight do not fit in a frame at 1.79
+  MHz). Art and tables from `tools/gems.py`; `model/test/gems.test.js`
+  checks every resolve against a match-three reference in the test.
+- `web/examples/lander.asm` is LANDER for the same Elf II: hold IN for the
+  engine, 4 / 6 turn until 5 (or upright). An 8 bpp bitmap at x2 (the
+  ground drawn by blitter fills, a clean copy kept in VRAM: two blits a
+  frame move the lander), zooming to x4 near the ground; text over it.
+  Sprites and tables from `tools/lander.py`; `model/test/lander.test.js`
+  checks every frame's flight and every touchdown against a reference.
+- `web/examples/artillery.asm` is ARTILLERY for the same Elf II: two
+  tanks, wind, craters (A + two digits the angle, B + two the power, IN
+  fires; IN on the title plays the computer, 2 two people). Three 8 bpp
+  pictures in VRAM (the screen, the world, the sky alone): a crater copies
+  the sky back a column at a time. Art and tables from
+  `tools/artillery.py`; `model/test/artillery.test.js` checks every
+  launch, flight step, crater, hit and fall against a reference.
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
