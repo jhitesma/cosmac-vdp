@@ -125,7 +125,10 @@ if __name__ == '__main__':
     if sys.argv[2].endswith('.hex'):            # for loaders (cosmac-loader): any size, gaps skipped
         open(sys.argv[2], 'w').write(intel_hex(out))
         print('assembled', len(out), 'bytes; top', hex(top)); sys.exit(0)
-    rom = [out.get(i, 0xFF) for i in range(2048)]
+    # gaps are 00, as a DMA load or cleared RAM leaves them: 00 is IDL, so a
+    # program that falls into a gap stops here as it does on the Elf (with
+    # FF, a harmless SMI, the model ran busworst clean while the Elf hung)
+    rom = [out.get(i, 0x00) for i in range(2048)]
     if top > 2048: raise SystemExit('ROM overflow')
     lst = []
     for a, bs, raw in listing:

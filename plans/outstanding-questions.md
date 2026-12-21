@@ -841,6 +841,19 @@ off (the service waits 22-24 us without blits too, Q-15). The host
 measured the renderer, the card disagrees: **Action:** measure render
 time per line on the card for fixed worst-case screens (no Elf), and put
 the guaranteed load in the spec, rather than tuning to out2.
+**2026-12-21 (after the commit and blit-step fixes, Q-28):** out2 looks
+right except the vector balls: the top third is fine, then lines drop
+(`out2d`: 247,725 late, split between the cores; core 0 averages 42 us a
+line against core 1's 24, slowest 139/73). The bus side is clean (longest
+service 12.2 us, no step over 20 us, ring peak 2). So the balls are
+render time alone. **Reproducible glitch:** after `p` in the console
+(power-on state, VRAM cleared) out2's first (pixie) starship misses a
+line and the modern one shows a block of noise; runs straight after a DMA
+load had shown both clean. Something depends on the card's state before
+the run: chase it with `p` then out2 once the render benchmark is in.
+Also: the first blit step runs in the service and its per-run setup isn't
+in the budget (a 16-wide fill: 7.6 us for 192 bytes), adding to the bus
+deadline.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

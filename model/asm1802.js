@@ -175,6 +175,7 @@ export function listingText(listing) {
 export function toRomJson({ out, syms, listing }) {
   const top = Math.max(...out.keys()) + 1;
   if (top > 2048) throw new Error('ROM overflow');
-  const rom = Array.from({ length: 2048 }, (_, i) => (out.has(i) ? out.get(i) : 0xFF));
+  // gaps are 00, as a DMA load or cleared RAM leaves them (asm1802.py)
+  const rom = Array.from({ length: 2048 }, (_, i) => (out.has(i) ? out.get(i) : 0x00));
   return { rom, syms, listing: listingText(listing), used: out.size };
 }
