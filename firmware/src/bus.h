@@ -47,6 +47,15 @@ typedef struct {
     uint64_t blit_cycles;       // CPU time spent on them, in cycles
     uint32_t blit_max_us;       // the longest blit, from BLT_OP to done
     uint32_t blit_step_max;     // the longest step (interrupts off), in cycles
+    // The steps, and what the longest one was doing (Q-28: a few take
+    // ~200 us though the average is ~1 us)
+    uint32_t blit_steps, blit_slow;     // all of them, those over 20 us
+    struct {
+        uint32_t us;                    // its length by the microsecond timer
+        uint32_t at_ms;                 // when (ms since boot)
+        uint8_t in_service, op, mode;   // (mode: B_FILL, B_SCRATCH, B_DIRECT)
+        uint32_t w, h, row, col, bytes; // the blit; its row, column before; bytes done
+    } slow;
 } bus_stats_t;
 void bus_stats(bus_stats_t *s);     // (the longest ones start again)
 void bus_clear_stats(void);     // the counters back to 0

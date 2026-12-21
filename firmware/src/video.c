@@ -33,11 +33,11 @@ static volatile uint8_t who[NBUF];          // and the core that did
 // video_stats: [0], [1] by the rendering core; late[2]: lines nobody had claimed
 static volatile uint32_t n_lines, n_drawn[2], n_late[3], max_cycles[2];
 static volatile uint64_t sum_cycles[2];
-// A load test (the console's b): each line drawn `burn` more times into a
-// spare buffer, so both cores work as hard as a heavy picture whatever the
-// host shows, and the bus can be checked under that load (Q-15)
+// A load test (the console's b): each line drawn `burn` more times, over
+// itself (the same pixels again: no RAM for a spare buffer), so both cores
+// work as hard as a heavy picture whatever the host shows, and the bus can
+// be checked under that load (Q-15)
 static volatile uint32_t burn;
-static uint16_t spare[2][DVI_WIDTH] __attribute__((aligned(4)));
 
 static const void *__not_in_flash_func(line_src)(uint32_t y) {
     uint32_t t = shown + 1;
@@ -71,7 +71,7 @@ bool __not_in_flash_func(video_render_one)(uint32_t ahead) {
     vdp_render_565(card, t % DVI_HEIGHT, ring[t % NBUF]);
     uint32_t c = m33_hw->dwt_cyccnt - c0;                   // (with core 0's interrupts in it)
     done[t % NBUF] = t;
-    for (uint32_t k = burn; k; k--) vdp_render_565(card, t % DVI_HEIGHT, spare[core]);
+    for (uint32_t k = burn; k; k--) vdp_render_565(card, t % DVI_HEIGHT, ring[t % NBUF]);
     if (c > max_cycles[core]) max_cycles[core] = c;
     sum_cycles[core] += c;
     n_drawn[core]++;

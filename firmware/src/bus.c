@@ -20,7 +20,7 @@
 #define PIO_INP pio0
 #define PIO_MON pio1
 #define SM 0
-#define RING_BITS 13                            // 8 KB: 2048 cycles
+#define RING_BITS 12                            // 4 KB: 1024 cycles (8 KB cost ~8 KB of padding: its alignment)
 #define RING_N (1u << (RING_BITS - 2))
 #define MON_N 256
 #ifndef VDP_BLIT_ASYNC
@@ -215,12 +215,34 @@ static inline uint32_t ring_wr(void) {
 
 // One step of the blit in progress (interrupts off, or in service()); false
 // when that finished it.
-static bool __not_in_flash_func(blit_step)(vdp_t *v) {
+static bool __not_in_flash_func(blit_step)(vdp_t *v, bool in_service) {
+    const vdp_blit_t *b = &v->blt;
+    uint32_t row = b->mode == B_SCRATCH && b->fi < b->h ? b->fi : b->i;
+    uint32_t col = b->mode == B_SCRATCH && b->fi < b->h ? b->fj : b->j;
+    uint32_t done0 = (b->mode == B_SCRATCH ? b->fi * b->w + b->fj : 0) + b->i * b->w + b->j;
+    uint32_t t0 = time_us_32();
     uint32_t c0 = m33_hw->dwt_cyccnt;
     bool more = vdp_blit_step(v, BLIT_STEP);
     uint32_t c = m33_hw->dwt_cyccnt - c0;
+    uint32_t us = time_us_32() - t0;
     st.blit_cycles += c;
-    if (c > st.blit_step_max) st.blit_step_max = c;
+    st.blit_steps++;
+    if (us > 20) st.blit_slow++;
+    if (c > st.blit_step_max) {
+        st.blit_step_max = c;
+        uint32_t done1 = more ? (b->mode == B_SCRATCH ? b->fi * b->w + b->fj : 0) + b->i * b->w + b->j
+                              : (b->mode == B_SCRATCH ? 2 : 1) * b->w * b->h;
+        st.slow.us = us;
+        st.slow.at_ms = t0 / 1000;
+        st.slow.in_service = in_service;
+        st.slow.op = b->op;
+        st.slow.mode = b->mode;
+        st.slow.w = b->w;
+        st.slow.h = b->h;
+        st.slow.row = row;
+        st.slow.col = col;
+        st.slow.bytes = done1 - done0;
+    }
     if (!more) {
         uint32_t us = time_us_32() - blit_since;
         if (us > st.blit_max_us) st.blit_max_us = us;
@@ -255,7 +277,7 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
             st.blits++;
             st.blit_bytes += (uint64_t)v->blt.w * v->blt.h;
             blit_since = time_us_32();
-            blit_step(v);
+            blit_step(v, true);
         }
         mon[mon_head % MON_N] = w;
         mon_head++;
@@ -400,7 +422,7 @@ bool __not_in_flash_func(bus_blit_task)(void) {
     while (card->busy) {
         // interrupts get in between the steps; a reset there ends the blit
         uint32_t save = save_and_disable_interrupts();
-        if (card->busy && !blit_step(card)) service();  // done: the held cycles, BUSY off
+        if (card->busy && !blit_step(card, false)) service();  // done: the held cycles, BUSY off
         restore_interrupts(save);
         if (time_us_32() - t0 >= BLIT_TASK_US) break;
     }
@@ -490,6 +512,7 @@ void bus_clear_stats(void) {
     st.clear_blips = st.pwr_blips = st.host_offs = 0;
     st.blits = 0;
     st.blit_bytes = st.blit_cycles = 0;
+    st.blit_steps = st.blit_slow = 0;
     st.service_max = st.tick_lag_max = st.hold_max_us = st.blit_max_us = st.blit_step_max = 0;
     restore_interrupts(save);
 }

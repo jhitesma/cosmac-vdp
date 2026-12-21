@@ -219,7 +219,6 @@ static void pal_step(vdp_t *v) {
 // filled in steps too, before anything is written, so no step is long
 // (Q-27: the card's bus service once spent ~300 us filling 16 KB at once).
 
-enum { B_FILL, B_SCRATCH, B_DIRECT };
 
 static void blit(vdp_t *v, uint8_t op) {
     const uint8_t *g = v->regs;
@@ -254,16 +253,16 @@ static void blit(vdp_t *v, uint8_t op) {
 // A step's budget counts bytes done one at a time; a run that memset or
 // memcpy can do (a fill, an opaque copy between stretches that don't wrap
 // or overlap) gets BLIT_FAST bytes for each, so a step takes about the same
-// time whatever the operation.
-#define BLIT_FAST 8
+// time whatever the operation (VDP_BLIT_FAST, vdp_core.h).
+#define BLIT_FAST VDP_BLIT_FAST
 
 bool vdp_blit_step(vdp_t *v, uint32_t budget) {
     vdp_blit_t *b = &v->blt;
     uint8_t *vr = v->vram;
     const uint32_t m = v->mask;
-    const uint64_t fast = (uint64_t)budget * BLIT_FAST;
     // a copy through scratch reads all its source first
     while (v->busy && budget && b->mode == B_SCRATCH && b->fi < b->h && b->w) {
+        const uint64_t fast = (uint64_t)budget * BLIT_FAST;   // what is left of it
         uint32_t r = b->w - b->fj;
         uint32_t sa = (b->src + b->fi * b->ss + b->fj) & m;
         uint8_t *sp = v->scratch + b->fi * b->w + b->fj;
@@ -289,6 +288,7 @@ bool vdp_blit_step(vdp_t *v, uint32_t budget) {
         // can go fast, else the short kind
         const uint32_t y = b->back ? b->h - 1 - b->i : b->i;
         const uint32_t rest = b->w - b->j;
+        const uint64_t fast = (uint64_t)budget * BLIT_FAST;   // what is left of it
         const uint8_t *src = NULL;                      // the run's source, if it is flat
         uint32_t r = 0, x0 = 0, d = 0, sa = 0;
         bool flat = false;                              // neither side wraps, and they are apart

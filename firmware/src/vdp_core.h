@@ -22,7 +22,12 @@
 
 typedef struct vdp vdp_t;
 
-// A blitter operation in progress (vdp_core.c).
+// vdp_blit_step(v, budget) does at most budget bytes one at a time, or
+// budget x VDP_BLIT_FAST bytes by memset/memcpy.
+#define VDP_BLIT_FAST 8
+
+// A blitter operation in progress (vdp_core.c). mode: how it runs.
+enum { B_FILL, B_SCRATCH, B_DIRECT };
 typedef struct {
     uint8_t op, mode, value;
     bool back;

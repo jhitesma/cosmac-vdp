@@ -102,6 +102,15 @@ static void status(void) {
            (unsigned long)(b.blit_bytes / 1024), (unsigned long)(b.blit_cycles / mhz / 1000),
            (unsigned long)b.blit_max_us, (unsigned long)(b.blit_step_max / mhz),
            (unsigned long)(b.blit_step_max * 10 / mhz % 10));
+    if (b.blit_steps) {
+        static const char *const how[] = {"fill", "copy via scratch", "copy direct"};
+        printf("  blit steps: %lu, %lu over 20 us; the longest %lu us by the timer, at %lu ms, in %s: op %u (%s),"
+               " %lu x %lu, from row %lu column %lu, %lu bytes\n",
+               (unsigned long)b.blit_steps, (unsigned long)b.blit_slow, (unsigned long)b.slow.us,
+               (unsigned long)b.slow.at_ms, b.slow.in_service ? "the service" : "the main loop", b.slow.op,
+               b.slow.mode < 3 ? how[b.slow.mode] : "?", (unsigned long)b.slow.w, (unsigned long)b.slow.h,
+               (unsigned long)b.slow.row, (unsigned long)b.slow.col, (unsigned long)b.slow.bytes);
+    }
     if (b.port) printf("  bus: ports %u/%u", b.port, b.port + 1);
     else printf("  bus: off (port switch reads 0 or 7)");
     printf(", host %s, INP answers %s%s, %lu I/O cycles, %lu ours, %lu resets, ring peak %lu\n",

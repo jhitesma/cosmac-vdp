@@ -40,7 +40,7 @@ typedef struct {
 } video_stats_t;
 void video_stats(video_stats_t *s);
 void video_clear_stats(void);     // the counters back to 0 (a race with the DVI interrupt loses a count)
-// Load test: each line drawn n more times (into a spare buffer; 0 = off).
+// Load test: each line drawn n more times (over itself; 0 = off).
 // The line times above leave the extra drawing out.
 void video_set_burn(uint32_t n);
 uint32_t video_burn(void);

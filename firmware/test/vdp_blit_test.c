@@ -20,6 +20,13 @@ static void reg(vdp_t *v, uint8_t a, uint32_t val, int n) {
     for (int i = 0; i < n; i++) vdp_write_data(v, (uint8_t)(val >> (8 * i)));
 }
 
+// bytes done so far (a copy through scratch reads its source first)
+static uint32_t progress(const vdp_t *v) {
+    const vdp_blit_t *b = &v->blt;
+    return (b->mode == B_SCRATCH ? b->fi * b->w + b->fj : 0) + b->i * b->w + b->j;
+}
+static uint32_t total(const vdp_t *v) { return (v->blt.mode == B_SCRATCH ? 2 : 1) * v->blt.w * v->blt.h; }
+
 int main(void) {
     vdp_t a, b;
     int fails = 0, ops = 3000;
@@ -46,7 +53,20 @@ int main(void) {
             reg(&b, 0x66, before ^ 0x55, 1);
             if (b.regs[0x66] != before) { printf("FAIL blit: BLT_W written while busy\n"); fails++; }
         }
-        while (vdp_blit_step(&b, 1 + rnd() % 300)) {}
+        for (bool more = b.busy; more;) {
+            // each step bounded by its budget (on the card a step runs with
+            // interrupts off: an unbounded one held them off for a whole
+            // 32 KB fill, Q-28)
+            uint32_t budget = 1 + rnd() % 300, before = progress(&b);
+            more = vdp_blit_step(&b, budget);
+            uint32_t did = (more ? progress(&b) : total(&b)) - before;
+            if (did > budget * VDP_BLIT_FAST) {
+                printf("FAIL blit %d: op %u %ux%u: a step of budget %u did %u bytes\n", k, op, w, h, budget, did);
+                fails++;
+                while (vdp_blit_step(&b, 0xFFFFFFFF)) {}
+                break;
+            }
+        }
         if (vdp_read_status(&b) & 0x40) { printf("FAIL blit: BUSY after the end\n"); fails++; }
         if ((a.regs[0x0A] & 4) != (b.regs[0x0A] & 4)) { printf("FAIL blit %d: done interrupt differs\n", k); fails++; }
         if (memcmp(va, vb, VS)) {
@@ -56,6 +76,6 @@ int main(void) {
         }
     }
     if (fails) return 1;
-    printf("ok   vdp blit: %d random operations in random steps = at once (BUSY, ignored writes, done IRQ)\n", ops);
+    printf("ok   vdp blit: %d random operations in random steps = at once, each step within its budget (BUSY, ignored writes, done IRQ)\n", ops);
     return 0;
 }
