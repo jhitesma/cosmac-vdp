@@ -35,8 +35,9 @@ Then summarize:
   Q terminal (ReGIS/Tek) now running from flash (slower on an XIP miss).
 - Still open from before: Q-28's 6.4 MHz and 200 ns drive time (the user
   treats missing the spec as a serious failure: blocking; any spec change
-  is the user's call), the 'p'-dependent out2 glitch, out2's brown pixie
-  (a demo palette bug), the INP checker's 06/07 artefact.
+  is the user's call), the 'p'-dependent out2 glitch, the INP checker's
+  06/07 artefact. (Fixed 2026-12-21: out2's brown Pixie ship on a loop,
+  entries 0-15 now re-sent; out2 now resets and clears the screen first.)
 
 Working notes: the bench agent (`tools\bench-agent.ps1` on Windows) lets
 you flash and measure the card yourself: drop `build/bench/NAME.job`

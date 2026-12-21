@@ -188,7 +188,13 @@ SHIP_COLS = [(0, 0, 0), (240, 242, 248), (196, 200, 210), (150, 156, 170), (104,
              (150, 230, 255), (40, 140, 255), (255, 226, 130), (230, 160, 40), (255, 120, 80),
              (200, 36, 30), (255, 255, 255), (26, 36, 66), (44, 60, 100), (66, 86, 132), (0, 0, 0)]
 STAR_COLS = [(0, 0, 0), (90, 90, 130), (170, 170, 210), (255, 255, 255)]
-SHIPPAL = [v for c in SHIP_COLS + STAR_COLS for v in c]          # 20 entries from 16
+# Entries 0-15 as at power-on (SPEC 5, xterm): the Pixie ship (15), the boot and
+# caption text use them, and the plasma has overwritten them by the time the show
+# loops (ev_pixie sends all 36, so a loop starts as the first pass did).
+XTERM16 = [(0, 0, 0), (205, 0, 0), (0, 205, 0), (205, 205, 0), (0, 0, 238), (205, 0, 205),
+           (0, 205, 205), (229, 229, 229), (127, 127, 127), (255, 0, 0), (0, 255, 0),
+           (255, 255, 0), (92, 92, 255), (255, 0, 255), (0, 255, 255), (255, 255, 255)]
+SHIPPAL = [v for c in XTERM16 + SHIP_COLS + STAR_COLS for v in c]  # 36 entries from 0
 
 def ship_art():
     big = scale2x(P1)                                         # 128 x 64

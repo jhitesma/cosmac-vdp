@@ -903,6 +903,19 @@ keys) so the container measures the card unattended; `tools/scene-snap.mjs`
 (model snapshots of any program), `scene-sweep.mjs`, console `U` (load a
 scene, then `k`), `scene-bench.ps1`. The Q terminal's code now runs from
 flash (`firmware/ld/`: RAM was full); check ReGIS/Tek speed on the Elf.
+**2026-12-21 (day), on the Elf with this firmware:** out2 from a clean
+reboot, the whole show: **0 late lines** in 5.7 M (core 0 drew 11 %). ReGIS
+and Tek (regisscene, tekscene) still work with their code in flash. **But a
+stalled main loop also stalls blits, and then the bus loses cycles:** the
+same report had ring peak 1023 (of 1024: full) and cycles waiting 28.5 ms
+behind a 102.8 ms blit, from the 103 ms console pass that printed `s`.
+Blits step only in the main loop (`bus_blit_task`); cycles behind a blit
+wait in the ring; at 1.79 MHz a 1024-entry ring is full in about 20-30 ms
+of OUTs, and the DMA then overwrites unapplied cycles. So the decision
+above is no longer only about late lines: any main-loop stall over ~20 ms
+during a blit (a blocking printf, a long ReGIS pass) corrupts the host's
+writes. Whatever is chosen must keep blit steps going when the main loop
+is held, or never let it be held that long.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
