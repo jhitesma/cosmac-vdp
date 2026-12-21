@@ -102,6 +102,11 @@ model ran busworst clean while the Elf hung, because the assembler's
 JSON fills gaps with FF (harmless SMI) and a DMA load fills them with 00
 (IDL); the program fell through a `.page` gap. Tests that load programs
 into the model should fill gaps with 00 like the hardware.
+**2026-12-21 (night), the rendering side of the spec:** every layer type,
+bpp and scale now draws its worst case within two cores' time on the card
+(Q-27: worst 90 %), after the renderer rewrite; what remains is core 0's
+main loop holding off its share of the lines (Q-27). The bus side (6.4 MHz,
+the drive wait) is unchanged.
 
 ## 🟠 Before building hardware
 
@@ -854,6 +859,50 @@ the run: chase it with `p` then out2 once the render benchmark is in.
 Also: the first blit step runs in the service and its per-run setup isn't
 in the budget (a 16-wide fill: 7.6 us for 192 bytes), adding to the bus
 deadline.
+**Next (built, not yet run):** console `k` measures the screen on show:
+each line drawn on core 0 three times (fastest kept), average and slowest
+line, lines over 31.7 us, the worst 32-line stretch as a share of two
+cores' time, and the cost by 48-line band. `tools\console-log.ps1 out2k
+-Seconds 150 -Start c -End s -Every 3` presses it every 3 s through out2.
+**2026-12-21 (night), the renderer measured on the card and fixed:**
+`k` on out2 (`build/console/out2k`, `out2l`) showed the balls scene, two
+x2 bitmaps (2 bpp opaque under 4 bpp transparent), at 62-75 us a line
+(122-140 % of two cores); the 2 bpp starfield alone 45 us for 80 bytes.
+Not the bus, not interrupts (`k` with them off: the same), not the two
+cores sharing SRAM (core 1 held: 45 -> 43), not the clock (a 100 us wait
+is 25,074 cycles). The code: on this card a taken branch and a store to
+an array cost several cycles each, and the general loops (`bms`, fetch
+and expand) decided scale, bpp and transparency per pixel. Rewritten as
+loops with those as constants that keep everything in registers
+(`vdp_render_tmpl.h`: bmsn, bmlow, texts, tilen; fetch/expand removed;
+pal565 doubled to 512 so index + tile bank needs no mask). The balls
+scene: 64 -> 24 us a line (42 %), 0 late lines live; the user saw it
+clean on the Elf (`build/out2-balls.hex`).
+**The spec sweep** (`tools/scene-sweep.mjs`: every type, bpp and scale,
+L0 opaque and L1 transparent, random pixels, odd scroll; measured on the
+card by the scene bench, `build/bench/final1.out`): before, 21 of 50 over
+two cores' time (tiles 2/4 bpp x1 at 385 %); after, **none**: the worst
+are tiles at x1/x2 (74-90 %), 1/2/8 bpp bitmaps at x1 (71-81 %); text and
+everything at x4 and up under 65 %. Live, a line costs ~20 % more than
+the bench's best of three (both cores drawing, interrupts), and a scene
+whose lines take over 31.7 us needs core 0's help continuously.
+**What still loses lines: core 0's main loop.** With the scene on show
+and the console quiet, bm2 x1 and tile2 x1 (81 %, 89 %) lose 12-16 lines
+in 142,000, all explained by one 1.6 ms pass of the main loop (core 1
+alone falls behind ~0.4 line a line; the ring holds ~6). A `printf` to
+USB waits for the PC: passes of 75-750 ms measured (status `s` now shows
+the longest pass and its part). Anything slow in the main loop (console
+output, ReGIS drawing, the loaders) costs lines in a heavy scene; light
+scenes (one core keeps up) lose none. **Decision needed:** core 0 draws
+from a low-priority interrupt (immune to the main loop, but it then
+delays blit steps and USB), and/or console output that never waits
+(drop it when USB is full), and/or bound each main-loop task.
+**Tools from this:** the bench agent (`tools/bench-agent.ps1`, Windows,
+started once) runs jobs dropped in `build/bench/` (flash, load a scene,
+keys) so the container measures the card unattended; `tools/scene-snap.mjs`
+(model snapshots of any program), `scene-sweep.mjs`, console `U` (load a
+scene, then `k`), `scene-bench.ps1`. The Q terminal's code now runs from
+flash (`firmware/ld/`: RAM was full); check ReGIS/Tek speed on the Elf.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

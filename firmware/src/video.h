@@ -44,3 +44,7 @@ void video_clear_stats(void);     // the counters back to 0 (a race with the DVI
 // The line times above leave the extra drawing out.
 void video_set_burn(uint32_t n);
 uint32_t video_burn(void);
+
+// Core 1 draws no lines while set (the console's draw-cost benchmark: to
+// see what core 0's drawing costs with core 1 not drawing at the same time).
+extern volatile bool video_hold;

@@ -17,3 +17,6 @@
 void vdp_render_idx(const vdp_t *v, uint32_t sy, uint8_t *out);
 // Screen line sy as 640 RGB565 pixels, through v->pal565.
 void vdp_render_565(const vdp_t *v, uint32_t sy, uint16_t *out);
+// The same with only some layers (bit 0 L0, bit 1 L1; 0 the backdrop
+// alone): the console's draw-cost benchmark, to see what each one costs.
+void vdp_render_565_layers(const vdp_t *v, uint32_t sy, uint16_t *out, uint32_t layers);

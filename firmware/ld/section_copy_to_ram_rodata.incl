@@ -1,0 +1,22 @@
+/* COSMAC VDP: the Pico SDK's section_copy_to_ram_rodata.incl (SDK 2.x),
+   plus the code and constants of the Q terminal (SPEC 3.5: the decoder,
+   text, ReGIS, Tek 4014 and their router) left in flash. They run only in
+   core 0's main loop (the Q line's interrupt just records edges), never in
+   an interrupt or the bus path, and RAM is short: everything else runs from
+   RAM beside 256 KB of VRAM, and the renderer needs the room (Q-27). Flash
+   runs at its boot-time clock, so these run slower on an XIP cache miss.
+   Placed here, the files' sections are taken before .text and .data (RAM)
+   see them. */
+SECTIONS
+{
+    .rodata : {
+        /* segments not marked as .flashdata are instead pulled into .data (in RAM) to avoid accidental flash accesses */
+        *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.flashdata*)))
+        *regis.c.o(.text* .rodata*)
+        *tek.c.o(.text* .rodata*)
+        *screen.c.o(.text* .rodata*)
+        *term.c.o(.text* .rodata*)
+        *qterm.c.o(.text* .rodata*)
+        . = ALIGN(4);
+    } > TEXT_STORE
+}

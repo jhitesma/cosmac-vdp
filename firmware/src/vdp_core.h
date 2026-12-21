@@ -44,7 +44,8 @@ struct vdp {
     uint8_t regs[256];      // written values; shadowed ones pending
     uint8_t active[256];    // shadowed registers as displayed
     uint8_t pal[768];
-    uint16_t pal565[256];   // pal as RGB565, for the fast renderer (vdp_render.h)
+    uint16_t pal565[512];   // pal as RGB565, twice over (index + bank needs no & 0xFF), for
+                            // the fast renderer (vdp_render.h)
     uint8_t pal_next[768];  // entries for the next vertical blank (vdp_set_pal_at_vblank)
     uint32_t pal_pend[8];   // which
     uint8_t prefetch[2];

@@ -55,6 +55,17 @@ module); the spec is the contract and hardware conforms to it.
   `tools/console-log.ps1` (record the card's console to `build/console/`),
   `tools/scope-shot.ps1` (Rigol DS1000Z screenshot over the LAN to
   `build/scope/`). Run from the repo folder on the Windows side.
+- The scene bench (Q-27): `tools/bench-agent.ps1`, started once on
+  Windows, runs job files dropped in `build/bench/` (`flash FILE`, `scene
+  FILE.scn`, `keys KEYS MS`, `wait MS`; output in `NAME.out`), so the card
+  can be flashed and measured from the container unattended (the Elf off,
+  or RUN down). Scenes: `node tools/scene-snap.mjs PROGRAM NAME` saves the
+  model's card state at each scene change (`build/scenes/`, with PNGs);
+  `node tools/scene-sweep.mjs` makes the worst case of every layer type,
+  bpp and scale (`build/scenes/sweep/`). The console's `U` loads one and
+  runs `k` (each line's draw cost, each layer alone; best of 3,
+  interrupts off: live costs ~20 % more). `make demo` also builds
+  `build/out2-balls.hex` (out2 with `BALLSONLY = 1`).
 - The Q-terminal showpieces `web/examples/regisscene.asm` (ReGIS: tunnel,
   bitplane flipping, copper bars, animated by macrographs and the colour
   map) and `tekscene.asm` (Tek 4014 plates: epicycloids, a moiré, a
@@ -151,7 +162,9 @@ module); the spec is the contract and hardware conforms to it.
   (PIO0 answers INP, PIO1 reports I/O cycles into a DMA ring, core 0
   applies them at top interrupt priority with the line events),
   `src/dmaload.c` DMA loading (PIO2), `loader_rp.c` / `qterm_rp.c`
-  bindings, `usb_descriptors.c` two CDC ports. `src/pattern.c` is the
+  bindings, `usb_descriptors.c` two CDC ports. The code runs from RAM
+  (`copy_to_ram`), except the Q terminal's (`firmware/ld/`: RAM is
+  nearly full; a renderer loop costs RAM). `src/pattern.c` is the
   stage 1 test pattern, now only for `bringup/testpattern.png`. `test/`
   host tests.
 - `model/` the JavaScript reference model (ES modules, no dependencies):

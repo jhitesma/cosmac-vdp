@@ -60,6 +60,9 @@ BUFHA = $7A00                   ; precalc row A: ADDR1 header (6 bytes), then th
 BUFHB = $7B00                   ; precalc row B
 
 TVN = 20                        ; frames of a TV off / on (tools/demotables.py checks)
+BALLSONLY = 0                   ; 1: after the boot, only the vector balls, over and over
+                                ; (make demo: build/out2-balls.hex, for the bench, Q-27)
+TL_START = timeline + BALLSONLY * (tl_balls - timeline)
 W_  = IMG + 1                   ; WINDOW in the image
 L0_ = IMG + 9                   ; layer 0
 L1_ = IMG + 25                  ; layer 1
@@ -1454,9 +1457,9 @@ tdone:  LDI  HIGH(engregs)
         LDI  $FF                ; T = -1: the first frame is 0
         PHI  R6
         PLO  R6
-        LDI  HIGH(timeline)
+        LDI  HIGH(TL_START)
         PHI  R7
-        LDI  LOW(timeline)
+        LDI  LOW(TL_START)
         PLO  R7
         LBR  frame
 engregs:
@@ -3368,6 +3371,18 @@ ev_loop:
         PLO  R7
         LBR  ev_pixie
 
+; BALLSONLY: the balls again, without the rest of the show
+ev_bloop:
+        LDI  HIGH(TVN)
+        PHI  R6
+        LDI  LOW(TVN)
+        PLO  R6
+        LDI  HIGH(tl_balls+12)
+        PHI  R7
+        LDI  LOW(tl_balls+12)
+        PLO  R7
+        LBR  ev_balls
+
 ; ======================================================================== data
         .page
 ; Layer templates: TYPE, SCALE, BASE (3), PATTERN (2), STRIDE (2), SCROLL_X (2),
@@ -3449,6 +3464,11 @@ tl_pixie:
         .db LOW(T_END), HIGH(T_END), HIGH(ev_end), LOW(ev_end), 0, 0
         .db LOW(T_OFF3), HIGH(T_OFF3), HIGH(ev_tvoff), LOW(ev_tvoff), 0, 0
         .db LOW(T_LOOP), HIGH(T_LOOP), HIGH(ev_loop), LOW(ev_loop), 0, 0
+tl_balls:                       ; BALLSONLY's timeline
+        .db LOW(0), HIGH(0), HIGH(ev_tvoff), LOW(ev_tvoff), 0, 0
+        .db LOW(TVN), HIGH(TVN), HIGH(ev_balls), LOW(ev_balls), 0, 0
+        .db LOW(TVN+200), HIGH(TVN+200), HIGH(ev_tvoff), LOW(ev_tvoff), 0, 0
+        .db LOW(2*TVN+200), HIGH(2*TVN+200), HIGH(ev_bloop), LOW(ev_bloop), 0, 0
 
 ; Warp: star speed and the starfield's horizontal SCALE (x2 .. x8), ship speed.
 pk_w1:  .db HIGH(VARS), V_STV, 3, HIGH(L0_), LOW(L0_+LSCALE), $12, 0

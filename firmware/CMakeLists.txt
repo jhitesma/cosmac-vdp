@@ -57,9 +57,11 @@ target_compile_definitions(${name} PRIVATE
 pico_enable_stdio_usb(${name} 1)
 pico_enable_stdio_uart(${name} 1)
 pico_set_program_name(${name} "COSMAC VDP")
-# Everything runs from RAM: flash stays at its boot-time clock while clk_sys
-# runs at 252 MHz, and no XIP miss can stall the bus or the renderer.
+# Everything runs from RAM (flash stays at its boot-time clock while clk_sys
+# runs at 252 MHz, and no XIP miss can stall the bus or the renderer) ...
 pico_set_binary_type(${name} copy_to_ram)
+# ... except the Q terminal's code, which stays in flash (ld/: RAM is short)
+pico_add_linker_script_override_path(${name} ${CMAKE_CURRENT_LIST_DIR}/ld FILES section_copy_to_ram_rodata.incl)
 target_compile_definitions(${name} PRIVATE
     PICO_STACK_SIZE=0x1000          # all of SCRATCH_Y: line rendering puts 1.3 KB on the stack
     PICO_CORE1_STACK_SIZE=0x400     # unused: core 1 gets its own 4 KB (main.c)

@@ -150,6 +150,8 @@ conformance:
 demo:
 	mkdir -p $(BUILD)
 	$(PY) tools/asm1802.py web/examples/out2.asm $(BUILD)/out2.hex
+	sed 's/^BALLSONLY = 0 /BALLSONLY = 1 /' web/examples/out2.asm > $(BUILD)/out2-balls.asm
+	$(PY) tools/asm1802.py $(BUILD)/out2-balls.asm $(BUILD)/out2-balls.hex
 	$(PY) tools/asm1802.py web/examples/out2-pe.asm $(BUILD)/out2-pe.hex
 	$(PY) tools/asm1802.py web/examples/out2-pe-copper.asm $(BUILD)/out2-pe-copper.hex
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex

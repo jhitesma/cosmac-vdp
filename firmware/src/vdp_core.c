@@ -59,7 +59,7 @@ static void default_palette(uint8_t *p) {
 
 static void pal565(vdp_t *v, int i) {
     const uint8_t *c = v->pal + i * 3;
-    v->pal565[i] = (uint16_t)((c[0] >> 3) << 11 | (c[1] >> 2) << 5 | c[2] >> 3);
+    v->pal565[i] = v->pal565[i + 256] = (uint16_t)((c[0] >> 3) << 11 | (c[1] >> 2) << 5 | c[2] >> 3);
 }
 
 static void line_start(vdp_t *v, uint32_t line);
