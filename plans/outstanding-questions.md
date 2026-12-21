@@ -51,6 +51,58 @@ Freerouting, Playwright 1.65.2, Claude Code); `make test` passes and a clean
 `make fw` builds `cosmac_vdp.uf2`. The container wrote
 `.devcontainer/devcontainer-lock.json` (pinned feature digests).
 
+### Q-28 · The firmware doesn't yet meet SPEC §3.2's bus timing
+Raised 2026-12-20 (A/B logs, Fable's review). Two places where the card
+as built falls short of the contract. Neither is measured as a failure
+yet on the Elf (1.79 MHz); both are blocking for the fabbed card, which
+must meet the spec or the spec must change first.
+- **Back-to-back accesses** (§3.2: one per two machine cycles, 2.5 us at
+  6.4 MHz). An INP answers from the one word core 0 staged into PIO0; an
+  OUT is applied, and the next answer staged, in `service()` (bus.c), an
+  interrupt. After an OUT's TPB the new word must be in the FIFO before N
+  of the next execute cycle: about 5 us at 1.79 MHz, about 1.4 us at
+  6.4 MHz. Normal services take a few us; but once a frame the line-480
+  commit takes ~21 us (`vdp_core.c` walks all 256 registers), and blit
+  steps on core 0 run with interrupts off (up to 15 us measured). A
+  select-then-read inside those windows reads stale data. At 6.4 MHz the
+  budget leaves no room for anything slow on core 0 at all.
+- **Drive time** (§3.2: D0-D7 driven no later than 200 ns after N is
+  valid). The firmware waits 1300 ns of N with /MRD high before driving,
+  because an OUT's execute cycle starts with N valid and /MRD high for
+  ~1.5 clocks (~740 ns at 1.79 MHz; DS Fig. 4). 1300 ns is longer than a
+  whole machine cycle at 6.4 MHz. The A/B found the 80 ns wait gives 0
+  errors on this Elf, so the long wait is not needed for correctness
+  here; the right wait follows the host's clock (1.5 clocks plus margin).
+**Action:** (1) `bringup/hwtest/busworst.asm`: back-to-back select/read,
+address/read, streamed reads and BUSY after BLT_OP, counted on the Elf
+and on the HDMI screen; measure the failure rate now (Fable's prediction:
+~0.1-0.2 % of pairs, at vertical blank). (2) Make the commit cheap and
+keep core 0's interrupts-off regions under ~1 us; rerun (prediction: 0).
+(3) A timing model in `make test` (answer each INP from the word staged
+N us earlier). (4) Decide how the drive wait tracks the host clock, and
+how 6.4 MHz is verified without a 6.4 MHz host (a test host: a second
+RP2350 driving the bus as an 1802 would). **Until resolved:** the spec's
+timing is a claim the firmware hasn't shown it meets; don't order the
+fabbed card on it.
+**2026-12-21, busworst on the Elf (1.79 MHz, load test `b` x3 on, 120 s
+a run):** before the fix (`build/console/bw2`), 868 rounds: T1 454 errors
+in 444,416 pairs (0.10 %), T2 408 (0.09 %), T3 139 of 222,208 (0.06 %),
+T4 25 of 13,888 (0.18 %), T5 0; the card's checker counted 1,078 stale
+answers (e.g. a stream read returning the previous byte). Fable had
+predicted 0.1-0.2 %. **The fix:** the line-480 commit copies the
+shadowed registers as 0x0E plus one 40-byte run instead of walking all
+256. After it (`bw3`), 925 rounds, **0 errors in every test**, 0 at the
+card's checker; longest service 27.5 -> 10.7 us. So at 1.79 MHz the
+back-to-back case now holds. **Still open:** a blit step takes up to
+214 us with interrupts off (a 32 KB fill, T5; one blit 42 ms) and holds
+the line tick off 52 us: harmless to T1-T4 (they never overlap a blit),
+but it makes late lines and would starve the bus service; what the
+10.7 us service is; 6.4 MHz; the drive wait. Found on the way: the
+model ran busworst clean while the Elf hung, because the assembler's
+JSON fills gaps with FF (harmless SMI) and a DMA load fills them with 00
+(IDL); the program fell through a `.page` gap. Tests that load programs
+into the model should fill gaps with 00 like the hardware.
+
 ## 🟠 Before building hardware
 
 ### Q-02 · Bring-up untested on hardware

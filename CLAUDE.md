@@ -45,7 +45,9 @@ module); the spec is the contract and hardware conforms to it.
   `INP`; left digit counts blocks of 16 passes, right digit the errors in
   each, x0 = ok), `irqshow.asm` (`irq.asm`'s counts, 44 = /INT and /FLAG
   ok) and `dmacheck.hex` (`dmacheck.asm` + a pattern from `dmacheck.py`:
-  load it by DMA; 00 = every byte of 0100-7FFF right).
+  load it by DMA; 00 = every byte of 0100-7FFF right) and `busworst.asm`
+  (SPEC §3.2's back-to-back OUT/INP at full rate, five ways, Q-28; per-test
+  error totals on the HDMI screen, the round's errors in the right digit).
 - Bench tools for Windows (PowerShell, nothing to install):
   `tools/vdp-dmaload.ps1` (DMA load, as `vdp-dmaload.py`),
   `tools/console-log.ps1` (record the card's console to `build/console/`),

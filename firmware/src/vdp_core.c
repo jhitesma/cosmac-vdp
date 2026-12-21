@@ -28,8 +28,7 @@ static bool writable(uint8_t a) {
     return (a >= 0x08 && a <= 0x0E) || a == 0x20 || a == 0x21 || (a >= 0x10 && a <= 0x15) ||
            (a >= 0x18 && a <= 0x1D) || (a >= 0x28 && a <= 0x4F) || (a >= 0x60 && a <= 0x6F);
 }
-// Shadowed registers (§4.2 "S"): BACKDROP, WINDOW, L0, L1.
-static bool shadowed(uint8_t a) { return a == 0x0E || (a >= 0x28 && a <= 0x4F); }
+// Shadowed registers (§4.2, S): BACKDROP 0x0E and 0x28-0x4F (WINDOW, L0, L1).
 static bool stream(uint8_t a) { return a == R_VDATA0 || a == R_VDATA1 || a == R_PAL_DATA; }
 
 static uint32_t get16(const uint8_t *r, int a) { return r[a] | (uint32_t)r[a + 1] << 8; }
@@ -544,8 +543,12 @@ static void line_start(vdp_t *v, uint32_t line) {
     if (line == VDP_VBLANK_LINE) {
         g[R_IRQ_STATUS] |= IRQ_VBLANK;
         if ((g[R_CTRL] & CTRL_AUTO) || v->commit) {
-            for (int a = 0; a < 256; a++)
-                if (shadowed((uint8_t)a)) v->active[a] = g[a];
+            // the shadowed registers (§4.2): BACKDROP, then WINDOW,
+            // L0 and L1 in one run. Not a walk over all 256: on the card
+            // this runs in the bus service, which an INP right after an
+            // OUT waits on (SPEC 3.2, Q-28)
+            v->active[0x0E] = g[0x0E];
+            memcpy(&v->active[0x28], &g[0x28], 0x50 - 0x28);
             v->commit = false;
         }
         vdp_latch_pal(v);
