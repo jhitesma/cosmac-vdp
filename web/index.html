@@ -44,6 +44,10 @@ canvas{display:block;width:100%;aspect-ratio:4/3;image-rendering:pixelated;backg
 .sw span{position:absolute;bottom:4px;left:0;right:0}
 .sw:focus-visible,.key:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .swval{font:13px "IBM Plex Mono",monospace;color:#bdb6a5;margin-top:6px}
+.pad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-width:260px}
+.pad button{appearance:none;border:0;border-radius:6px;min-height:40px;background:#2a2d31;color:var(--silk);font:600 16px "IBM Plex Mono",monospace;cursor:pointer;box-shadow:inset 0 -3px 0 #00000066}
+.pad button:active,.pad button.held{transform:translateY(1px);box-shadow:inset 0 -1px 0 #00000066;background:#3a3e44}
+.padnote{font-size:12px;color:#8f8a7e;margin:6px 0 0}
 .keys{display:flex;flex-wrap:wrap;gap:8px}
 .key{appearance:none;border:0;border-radius:8px;min-height:44px;padding:0 16px;font:600 15px Archivo,sans-serif;cursor:pointer;background:#34373c;color:var(--silk);box-shadow:inset 0 -3px 0 #00000066}
 .key:active,.key.held{transform:translateY(1px);box-shadow:inset 0 -1px 0 #00000066}
@@ -103,6 +107,11 @@ code{font-family:"IBM Plex Mono",monospace;font-size:.92em;overflow-wrap:anywher
         <h2>Switches (INP 4)</h2>
         <div class="switches" id="switches"></div>
         <div class="swval">switches = <span id="swhex">00</span></div>
+      </div>
+      <div>
+        <h2>Keypad (INP 4, as the AVI ELF II)</h2>
+        <div class="pad" id="pad" role="group" aria-label="Hex keypad"></div>
+        <p class="padnote">A key shifts the byte: the last key in the low digit, the one before in the high digit, as the ELF II's 74C922 and 74C173 do. On the keyboard: 0-9 and A-F, the arrows for 9 4 6 1 (the games' cross), Space for IN.</p>
       </div>
       <div class="keys">
         <button class="key in" id="in" title="Hold: EF4 reads 1">IN</button>
@@ -183,6 +192,23 @@ $('switches').addEventListener('click', e => {
   const sw = e.target.closest('.sw'); if (!sw) return;
   switches ^= 1 << +sw.dataset.b; showSwitches(); store.set('vdp.switches', String(switches));
 });
+// the keypad, laid out as the ELF II's: C D E F / 8 9 A B / 4 5 6 7 / 0 1 2 3
+function keypad(k) {
+  switches = ((switches << 4) | k) & 0xFF; showSwitches(); store.set('vdp.switches', String(switches));
+  const b = $(`pk${k}`); b.classList.add('held'); setTimeout(() => b.classList.remove('held'), 120);
+}
+$('pad').innerHTML = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3].map(k =>
+  `<button id="pk${k}" data-k="${k}" aria-label="Key ${k.toString(16).toUpperCase()}">${k.toString(16).toUpperCase()}</button>`).join('');
+$('pad').addEventListener('click', e => { const b = e.target.closest('button'); if (b) keypad(+b.dataset.k); });
+const ARROWS = { ArrowUp: 9, ArrowLeft: 4, ArrowRight: 6, ArrowDown: 1 };
+const typing = t => t.closest && t.closest('textarea, input, select, [contenteditable]');
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+  if (e.key in ARROWS) { e.preventDefault(); if (!e.repeat) keypad(ARROWS[e.key]); }
+  else if (/^[0-9a-f]$/i.test(e.key) && !e.repeat) keypad(parseInt(e.key, 16));
+  else if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); press(true); }
+});
+document.addEventListener('keyup', e => { if (e.key === ' ' && !typing(e.target) && !e.target.closest('button')) press(false); });
 let inHeld = false;
 const inKey = $('in');
 const press = v => { inHeld = v; inKey.classList.toggle('held', v); };

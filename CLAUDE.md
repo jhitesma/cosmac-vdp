@@ -78,6 +78,14 @@ module); the spec is the contract and hardware conforms to it.
   tables (setup, macrographs) come from `tools/life5.py`; a test fails if
   stale. `model/test/life5.test.js` checks every generation and every
   cell's colour, and make test replays it through the firmware.
+- `web/examples/snake.asm` is SNAKE for a stock 32K Elf II at 1.79 MHz
+  (keypad 9 4 6 1 steer, 5 pauses, IN starts; a demo plays itself when
+  left alone). Its graphics and tables come from `tools/snake.py` (a test
+  fails if stale); `model/test/snake.test.js` checks every move's map
+  against the game's grid and that no frame of play runs late;
+  `model/test/elfgame.js` is the Elf II (keypad as the 74C922 + 74C173
+  wire it) for the games' tests. The emulator page has the Elf II keypad
+  (arrows = 9 4 6 1, Space = IN).
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
