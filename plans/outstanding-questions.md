@@ -164,6 +164,13 @@ it is the only card. Using the Hyperboard's parallel ports (CDP1852) needs
 P = 5 instead (SPEC.md §3.3).
 **Note:** programs name the ports through `DATA`/`CTRL` equates, so P = 5
 or 6 means re-assembling them with new values.
+**Idea 2026-12-22 (user), for the Membership Card later:** wire its front
+switches (RUN, LOAD, MP, IN, the data toggles) so the card can work them as
+well as a person can. The card could then drive the whole Elf for
+unattended tests: reset, load, run, single-step, flip RUN (today a test
+needs someone at RUN; the bench agent can only reach the card). Free GPIO
+for it: 0/1 (the UART is gone), 45-46 (Q-21); more needs an expander.
+Not started.
 
 ### Q-15 · Elf II bus card (stage 2 bring-up)
 Designed 2026-12-03: `bringup/BUSCARD.md`, netlist `bringup/buscard.py`,
@@ -775,6 +782,33 @@ Open:
   (Q-21). Also untested by the stripboard: the chip-down RP2350, crystal,
   flash, PSRAM, LDO, USB-C and ESD parts, the HDMI connector and the real
   finger geometry.
+- **Decided 2026-12-21 (user), for the next revision of the Elf II card:**
+  - **Drop J1** (the SPEC header): the 100 x 100 mm `bringup/pcb-smd` board
+    serves cable hosts. Its ~20 bus tracks to the left end go, which eases
+    routing for what is coming (joysticks, Q-29; the lines for the older
+    video chips, Q-25; driving the 1802's clock, Q-13).
+  - **SW3 (SMD DIP, an extended part) becomes a 2 x 3 header with
+    shunts**, hand-fitted: ~$3 fee per order plus ~$0.30 a board.
+  - **Swap every extended part that has a basic equivalent** (fees are $3
+    per part type per order; 15 types were $46 of $156 on 2026-12-05).
+  - **Size stays** 177.8 mm wide (the standard Elf II card): the Elf II has
+    no guides or case that need it, but shrinking saves only a few
+    dollars, as the boards are ~$8 of the order after the $25 fee.
+  - **Re-quote first:** stock has moved since 2026-12-05 (the user saw at
+    least one part out of stock).
+  - **Drop X23 (U6 74HC27, D3, JP6)** (user, 2026-12-21). It decodes port 4
+    fully for the main board's keypad/display (J4 moved to X23), freeing
+    ports 5-7; the card on ports 2/3 doesn't need it. (X23 is an Elf II bus
+    pin: the generic `pcb-smd` board has no use for it either.) U6 is an
+    extended part: ~$3 off the fees.
+  - **Drop the /INT and /FLAG pull-ups** (R20/JP3, R21/JP4; user,
+    2026-12-21): the Elf II pulls both up itself (buscard.py: "off on the
+    Elf II").
+  - **Keep the EF-line loader** (JP7/JP8; user, 2026-12-21: may still be
+    useful), though DMA loading works on the Elf II (Q-19).
+  - Also kept: JP1/JP2 (/INT, /FLAG out), JP5 (reset with the host), D1/D2
+    (USB or bus power), the port select (now a header), the buffers, PSRAM
+    (the card's own memory).
 
 ### Q-18 · Through-hole bring-up PCB
 Stage 1 on perfboard was hard to wire (Q-02, 2026-12-06), so stages 1 and 2
@@ -1388,6 +1422,62 @@ the local branch `stripboard-placer` (f1cada0, not pushed: rails, a
 checker, Tango netlists, benchmarks in its README). The user wants it
 spun off into its own repo with a Rust dev container, later.
 
+### Q-29 · Game input: the keypad, or joysticks on the card — idea
+
+**Raised 2026-12-21 (user), not started.** Games want four directions and
+fire, read every frame. What the Elf II gives a program (AVIELF2v1-Sch.pdf,
+2023-10-23, github.com/awasson/AVI-ELF-II `notes/ELF-II/`):
+- `INP 4` reads the keypad: the MM74C922 (A10) drives D0-D3 with the last
+  key directly (XOE tied low), and its DA clocks the 74C173 (A9), which
+  holds the key before it on D4-D7. No EF line sees a key: DA goes only
+  to the 74C173's clock and to **bus pin X47**. So a program can poll
+  INP 4 and see a *different* key arrive, but not the same key pressed
+  again, not whether a key is held, and never two keys at once (the 922
+  encodes one), so no move-and-fire or diagonals.
+- IN is EF4 (S1 through D6): one button that can be polled.
+- **Cheap improvement:** the card is on the bus, so it could read X47
+  (key down) on a spare GPIO and report "key held" in a register. Still
+  one key at a time.
+
+**Joysticks on the card.** Atari/C64/SMS-style DE-9 sticks are five
+switches to ground (pins 1-4 up/down/left/right, 6 fire, 8 ground; leave
+pin 7, +5 V, unconnected): GPIO with pull-ups at 3.3 V read them, no level
+shifting, a series resistor each for ESD. Free GPIO today: 46, 47 and 45
+(the scope pin, Q-15), and 0/1 if the debug UART goes (USB has the
+console): five, one stick. Two sticks (10 inputs) need a 74HC165 pair
+(3 GPIO) or an I2C expander (2 GPIO). Card side: a SPEC register (each
+stick's five bits, plus "pressed since last read" so a short tap isn't
+missed between frames), the model and the emulator (keyboard/gamepad
+mapped to it), the firmware (sample in the service), conformance. Hardware:
+DE-9 connectors and resistors on the stripboard; the final PCB carries
+them (decide before it is final, as Q-25).
+**2026-12-21, the VIP-keypad route (user's question):** the Elf II's DM1-DM4
+headers ("for use with display adapters or VIP keyboard", AVIELF2v1-Sch)
+carry only bus signals: DM1 A0-A15, DM2 D0-D7, +5 V, GND, /Q; DM3 N0-N2,
+SC0/SC1, /EF1-/EF4, X45; DM4 TPA, TPB, /MRD, /MWR, RUN, LOAD, IN, eight
+keyboard lines. Nothing on the main board scans a VIP keypad. On the VIP the
+scan logic sits on its main board: `OUT 2` latches a key number into a
+1-of-16 decoder that drives one matrix line, and /EF3 is low if that key is
+down. That is the interactive read games want (held keys, several keys by
+scanning; CHIP-8's SKP/SKNP rely on it), but on the Elf II it needs an
+adapter with a latch and decoder, and VIP programs' `OUT 2` collides with
+the card's port 2. Wiring sticks straight to EF lines gives at most four
+inputs, shared with IN, /FLAG and the loader. **The card can give the same
+read with no chips:** a program writes a key number to a card register
+and the card drives /EF3 through the EF-line loader's gate (JP7/JP8, kept
+on the Elf II card for this, Q-17) from its joystick inputs; the sticks
+can also appear as VIP keys 2/4/6/8 and 5 for CHIP-8 games.
+**Open (user):** one stick or two; connector (DE-9 Atari/C64 vs others);
+whether the X47 keypad-held bit is worth a GPIO; a VIP-style EF3 read, a
+register read, or both.
+**2026-12-22, the games on the Elf (user):** SNAKE, GEMS and ARTILLERY
+(c7a4290's builds) play correctly on the card with the stock keypad.
+LANDER is not yet tried. A first GEMS run showed broken gems: the cause
+was a stale `build/gems.hex` from before the last fixes, not the card. The
+model draws the same picture from that file. Run `make demo` before
+loading hex files on the Elf. So the keypad is enough for these games, and
+joysticks stay an idea.
+
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →
 D3 1N4001 → VR1 LM7805 → +5 V, with no diode from VO to VI, so feeding
@@ -1431,6 +1521,12 @@ cosmac-color-life's four cores and assembler (where the
 assembler came from): jhitesma/cosmac-color-life#1. Measuring a real 1802
 (known byte at M(R(X)) and in D, execute 68, read both back) would still
 confirm it.
+**Raised 2026-12-21 (ARTILLERY):** the assembler doesn't reject a label
+defined twice. The later definition silently wins, so ARTILLERY's routine
+`CRATER` and its table `CRATER` (since renamed `CARVE` and `CRATERT`)
+assembled without an error and ran wrong. **Action:** make a second
+definition an error in `tools/asm1802.py` and `model/asm1802.js` together
+(a test keeps them byte-identical), then reassemble every example.
 
 ### Q-05 · Spec v0.1 review
 `SPEC.md` is a draft. **Action:** user review; settle anything that changes
