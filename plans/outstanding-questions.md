@@ -1856,8 +1856,13 @@ socketed (user), so pulling it hands CLOCK to the card and pushing it
 back restores the stock Elf. The RAM is a CY62256-70 and the address latch a
 74HC573 (schematic): fine well past 6 MHz. The keypad's INP 4 decode runs
 through 4000-series gates (A5 4023, A13 4049) and may fail first.
-*Hardware, not done yet:* U6 74HC27 -> **74HCT27** (pin-compatible; the HC
-part wants ~3.5 V at 5 V and the GPIO gives 3.3; user to check stock);
+*Hardware, not done yet:* U6's spare gate, **the fitted 74HC27 first**
+(decided 2026-12-22: the user has no 74HCT27, and one part doesn't justify
+an order). Its guaranteed VIH at 5 V is ~3.5 V, above the GPIO's 3.3, but an
+HC input switches near VCC / 2 (~2.5 V), so it should work in practice.
+Check before wiring CLOCK: with A16 still in, scope U6 pin 8 for a clean 0-5
+V square at every step (or a meter: ~2.5 V DC). A **74HCT27** goes on the
+next parts order either way;
 its spare gate 3 (cut 3A-3C from GND) driven from GPIO 0 (free since the
 UART went; J4 pin 1 on the perfboard); 3Y (U6 pin 8) by a flying wire to
 CLOCK (an empty slot's pin 6, or A16's socket pin 5; the stripboard's
