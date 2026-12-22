@@ -44,6 +44,7 @@ target_link_libraries(${name}
     tinyusb_device          # our own descriptors: two CDC ports (usb_descriptors.c)
     pico_unique_id
     pico_usb_reset
+    hardware_psram          # the module's 2 MB PSRAM (GPIO 47): the DMA loader's image
 )
 # The reset interface (picotool) and the 1200-baud reset, which the SDK only
 # turns on by itself when it owns the descriptors.
@@ -60,6 +61,9 @@ pico_set_program_name(${name} "COSMAC VDP")
 # Everything runs from RAM (flash stays at its boot-time clock while clk_sys
 # runs at 252 MHz, and no XIP miss can stall the bus or the renderer) ...
 pico_set_binary_type(${name} copy_to_ram)
+# The module's 2 MB PSRAM (Waveshare: "2MB PSRAM"), for __uninitialized_psram
+# data; the SDK finds the chip and its real size at boot (main.c).
+pico_override_psram_size(${name} 2097152)
 # ... except the Q terminal's code, which stays in flash (ld/: RAM is short)
 pico_add_linker_script_override_path(${name} ${CMAKE_CURRENT_LIST_DIR}/ld FILES section_copy_to_ram_rodata.incl)
 target_compile_definitions(${name} PRIVATE

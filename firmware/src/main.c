@@ -15,7 +15,10 @@
 #include <string.h>
 
 #include "hardware/clocks.h"
+#include "hardware/psram.h"
+#include "hardware/xip_cache.h"
 #include "hardware/structs/m33.h"
+#include "hardware/structs/qmi.h"
 #include "hardware/vreg.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
@@ -57,6 +60,59 @@ static void clocks(void) {
 #else
 #error "VDP_SYS_MHZ must be 252 or 126"
 #endif
+}
+
+// The module's PSRAM (2 MB, CS1 on GPIO 47; the SDK's board file, Core2350B):
+// the SDK finds and sets it up before main() at the boot clock; clocks()
+// then changes clk_sys, so it is timed again here. 90 MHz at most (84 at
+// 252 MHz, clk_sys / 3): the DMA loader needs a byte every 1.25 us at most.
+// Code that is timed to the line (VRAM, the renderer, the bus rings) stays
+// in SRAM; PSRAM holds what is only used now and then.
+#define PSRAM_MAX_HZ (90 * MHZ)
+static size_t psram_bytes;
+
+static void psram_setup(void) {
+    if (!psram_is_available()) return;
+    if (psram_configure_params(PSRAM_MAX_HZ, PICO_DEFAULT_PSRAM_MAX_SELECT,
+                               PICO_DEFAULT_PSRAM_MIN_DESELECT) != PICO_OK) return;
+    if (psram_reinitialize() != PICO_OK) return;
+    psram_bytes = psram_get_size();
+}
+
+extern uint8_t __psram_start__, __psram_end__;      // what the linker put there
+extern uint8_t end, __HeapLimit;                    // SRAM left over (the heap)
+
+// Console M: write the PSRAM that nothing uses through the cache, read it
+// back around the cache, and time both. Holds the main loop (2.7 s for 8 MB).
+static void psram_test(void) {
+    if (!psram_bytes) { printf("PSRAM: none found\n"); return; }
+    uint32_t used = (uint32_t)(&__psram_end__ - &__psram_start__);
+    uint32_t from = (used + 3u) & ~3u, n = (uint32_t)psram_bytes - from;
+    volatile uint32_t *w = (volatile uint32_t *)((uintptr_t)&__psram_start__ + from);
+    volatile uint32_t *r = (volatile uint32_t *)((uintptr_t)w - XIP_BASE + XIP_NOCACHE_NOALLOC_BASE);
+    uint32_t errs = 0, first = 0, pass_errs[2] = {0, 0};
+    uint32_t t0 = time_us_32(), tw = 0, tr = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        uint32_t k = pass ? 0xFFFFFFFFu : 0;           // the pattern, then its complement
+        uint32_t a = time_us_32();
+        for (uint32_t i = 0; i < n / 4; i++) w[i] = (i * 2654435761u) ^ (i << 7) ^ k;
+        xip_cache_clean_all();                         // out to the chip
+        uint32_t b = time_us_32();
+        for (uint32_t i = 0; i < n / 4; i++) {
+            uint32_t want = (i * 2654435761u) ^ (i << 7) ^ k;
+            if (r[i] != want) { if (!errs) first = from + i * 4; errs++; pass_errs[pass]++; }
+        }
+        uint32_t c = time_us_32();
+        tw += b - a; tr += c - b;
+    }
+    printf("PSRAM: %u KB at %lu MHz, %lu bytes in use, tested %lu KB twice in %lu ms: "
+           "%lu errors (%lu, %lu)", (unsigned)(psram_bytes / 1024),
+           (unsigned long)(clock_get_hz(clk_sys) / (qmi_hw->m[1].timing & QMI_M1_TIMING_CLKDIV_BITS) / MHZ),
+           (unsigned long)used, (unsigned long)(n / 1024), (unsigned long)((time_us_32() - t0) / 1000),
+           (unsigned long)errs, (unsigned long)pass_errs[0], (unsigned long)pass_errs[1]);
+    if (errs) printf(", the first at +%lu", (unsigned long)first);
+    printf("; writes %lu KB/ms, uncached reads %lu KB/ms\n",
+           (unsigned long)(2 * n / 1024 / (tw / 1000 + 1)), (unsigned long)(2 * n / 1024 / (tr / 1000 + 1)));
 }
 
 // The bus outputs (each through a 74LVC06A with a 10 kΩ pull-down): driven
@@ -143,6 +199,9 @@ static void status(void) {
            (unsigned long)b.host_offs, rel[bus_release()],
            bus_confirm_long() ? "1300 ns" : "80 ns (the first firmware)");
     printf("  DMA loader: %s\n", dl);
+    printf("  memory: PSRAM %u KB (%lu bytes in use), SRAM %lu bytes left over\n",
+           (unsigned)(psram_bytes / 1024), (unsigned long)(&__psram_end__ - &__psram_start__),
+           (unsigned long)(&__HeapLimit - &end));
     uint32_t qb, qbaud, qerr, qpeak;
     qterm_rp_stats(&qb, &qbaud, &qerr, &qpeak);
     printf("  Q terminal: %lu bytes, %lu baud, %lu framing errors, edge ring peak %lu of 1024\n",
@@ -310,6 +369,7 @@ static void help(void) {
            "  w INP confirm 1300 ns / 80 ns, b load test (lines drawn 0-3 more times),\n"
            "  k what the screen on show costs to draw, line by line,\n"
            "  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),\n"
+           "  M test the PSRAM nothing uses (holds the main loop ~2.7 s; Elf idle),\n"
            "  c clear the counters, h help\n");
 }
 
@@ -369,6 +429,7 @@ static void console_task(void) {
         printf("main loop held 100 ms\n");
         busy_wait_us(100000);
         break;
+    case 'M': psram_test(); break;
     case 'U': scene_load(); bench(); printf("scene done\n"); break;
     case 'c':               // (print first: a print can wait for USB, and that would count)
         printf("counters cleared\n");
@@ -391,6 +452,7 @@ static void console_task(void) {
 
 int main(void) {
     clocks();
+    psram_setup();
     bus_outputs_released();
     tusb_init();            // before stdio: it expects TinyUSB running (usb_descriptors.c)
     stdio_init_all();

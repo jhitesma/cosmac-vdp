@@ -962,6 +962,19 @@ priority (below USB and the loader's alarm), up to 1 ms a go, counted in
 `s` ("runs while the main loop was held"). Console `H` holds the main loop
 100 ms on purpose to test it: with out2 running, `H` then `s` must show
 rescues and a ring peak far below 1024. Not yet run with a host.
+**2026-12-22, SRAM freed with the module's PSRAM:** SRAM was down to ~2.8
+KB spare (VRAM 256 KB, code in RAM). The PSRAM (CS1 on GPIO 47) was never
+set up; the SDK's `hardware_psram` now finds it at boot and main.c retimes
+it after the clock change (84 MHz, clk_sys / 3). **The chip reports 8 MB,
+not the 2 MB Waveshare lists**, and console `M` (an address pattern and its
+complement over the 8128 KB nothing uses, written through the cache, read
+around it) found 0 errors twice; so all 8 MB are real (2 MB aliased would
+fail). Writes 8 KB/ms, uncached reads 20 KB/ms. The DMA loader's 64 KB image
+moved there: **SRAM spare 2.8 -> 62.5 KB**. The linker is told 2 MB (the
+listed size; another batch may have less). Not yet checked: a DMA load
+from PSRAM on the Elf (user, later 2026-12-22: out2 by DMA, then `c`, `H`
+a few times, `s`, which also covers the blit-rescue test above). Candidates to follow: the ReGIS/Tek screen (33 KB),
+anything not timed to the line; VRAM, the renderer, the rings stay in SRAM.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "pico/platform/sections.h"
 #include "hardware/clocks.h"
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
@@ -17,7 +18,10 @@
 #define PIO_DL pio2
 #define SM 0
 
-static uint8_t image[65536];
+// The 64 KB image sent to the host's RAM, in PSRAM (main.c): SRAM is full,
+// and a byte every few us is nothing for it. The DMA reads it through the
+// XIP cache, as the CPU writes it, so the two agree.
+static uint8_t __uninitialized_psram("dmaload") image[65536];
 static uint off;
 static int ch;
 static enum { IDLE, ARMED, LOADING, DONE, ABORTED } state;
