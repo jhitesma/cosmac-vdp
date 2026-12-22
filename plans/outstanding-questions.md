@@ -955,7 +955,13 @@ console printed to UART0 as well as USB, and at 115200 baud a ~920-byte
 `s` report holds the main loop 79 ms (measured with the bench agent; that
 is 920 bytes at 11.5 KB/s). The UART console is gone (**Decided
 2026-12-22, user:** never used; the USB console is what's used; GPIO 0/1
-are now free); the same report now holds it **0.78 ms**.
+are now free); the same report now holds it **0.78 ms**. (2)
+Blit rescue: service() checks every line; a blit the main loop hasn't
+stepped for 500 us is stepped from a spare interrupt at the lowest
+priority (below USB and the loader's alarm), up to 1 ms a go, counted in
+`s` ("runs while the main loop was held"). Console `H` holds the main loop
+100 ms on purpose to test it: with out2 running, `H` then `s` must show
+rescues and a ring peak far below 1024. Not yet run with a host.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

@@ -116,9 +116,10 @@ static void status(void) {
            (unsigned long)(b.blit_step_max * 10 / mhz % 10));
     if (b.blit_steps) {
         static const char *const how[] = {"fill", "copy via scratch", "copy direct"};
-        printf("  blit steps: %lu, %lu over 20 us; the longest %lu us by the timer, at %lu ms, in %s: op %u (%s),"
-               " %lu x %lu, from row %lu column %lu, %lu bytes\n",
-               (unsigned long)b.blit_steps, (unsigned long)b.blit_slow, (unsigned long)b.slow.us,
+        printf("  blit steps: %lu, %lu over 20 us, %lu runs while the main loop was held; the longest %lu us"
+               " by the timer, at %lu ms, in %s: op %u (%s), %lu x %lu, from row %lu column %lu, %lu bytes\n",
+               (unsigned long)b.blit_steps, (unsigned long)b.blit_slow, (unsigned long)b.blit_rescues,
+               (unsigned long)b.slow.us,
                (unsigned long)b.slow.at_ms, b.slow.in_service ? "the service" : "the main loop", b.slow.op,
                b.slow.mode < 3 ? how[b.slow.mode] : "?", (unsigned long)b.slow.w, (unsigned long)b.slow.h,
                (unsigned long)b.slow.row, (unsigned long)b.slow.col, (unsigned long)b.slow.bytes);
@@ -308,7 +309,7 @@ static void help(void) {
            "  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,\n"
            "  w INP confirm 1300 ns / 80 ns, b load test (lines drawn 0-3 more times),\n"
            "  k what the screen on show costs to draw, line by line,\n"
-           "  U load a scene (tools/scene-bench.ps1), then k,\n"
+           "  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),\n"
            "  c clear the counters, h help\n");
 }
 
@@ -363,6 +364,11 @@ static void console_task(void) {
                video_burn() ? "" : " (off)");
         break;
     case 'k': bench(); break;
+    case 'H':   // hold the main loop 100 ms, as a long print did (Q-27): a blit
+                // running then must still finish, the ring must not fill
+        printf("main loop held 100 ms\n");
+        busy_wait_us(100000);
+        break;
     case 'U': scene_load(); bench(); printf("scene done\n"); break;
     case 'c':               // (print first: a print can wait for USB, and that would count)
         printf("counters cleared\n");

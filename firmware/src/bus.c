@@ -46,6 +46,13 @@
 // the main loop's other work is never held for long.
 #define BLIT_STEP 24
 #define BLIT_TASK_US 1000
+// If the main loop is held (a long printf, a long Q-terminal pass), the blit
+// stops, the host's cycles wait behind it, and the 1024-cycle ring is full
+// after ~20 ms of OUTs at 1.79 MHz: then cycles are lost (Q-27, ring peak
+// 1023 on the Elf). So service() watches: a blit the main loop hasn't
+// stepped for BLIT_RESCUE_US is stepped from a spare interrupt at the lowest
+// priority (below USB and the loader's timer), which preempts the held loop.
+#define BLIT_RESCUE_US 500
 // /CLEAR and the host's +5 V are acted on once a change has lasted this long
 // (the filter, console f): a shorter one is a blip, counted (Q-15)
 #define BLIP_US 100
@@ -84,6 +91,9 @@ static volatile uint32_t tick_us;       // when core 1 rang for tick_line
 static uint32_t seen_line = 0xFFFFFFFF; // the tick_line service() last saw
 static uint32_t hold_since;             // when cycles began to wait behind a blit (0: none do)
 static uint32_t blit_since;             // when the blit in progress began
+static volatile uint32_t blit_task_at;  // when bus_blit_task last stepped (or looked)
+static int rescue_irq = -1;             // the spare interrupt that steps a held blit
+static void on_rescue(void);
 
 // A pin's level as the card acts on it: with the filter on, a change counts
 // once it has lasted BLIP_US, and a shorter one is counted as a blip.
@@ -336,6 +346,8 @@ static void __not_in_flash_func(service)(void) {
             tries++;
         }
     }
+    if (v->busy && rescue_irq >= 0 && time_us_32() - blit_task_at > BLIT_RESCUE_US)
+        irq_set_pending((uint)rescue_irq);      // the main loop is held: step it from there
     if (held) {
         if (!hold_since) hold_since = now | 1;
     } else if (hold_since) {                    // how long cycles waited behind a blit
@@ -414,19 +426,32 @@ void bus_init(vdp_t *v) {
     irq_set_exclusive_handler(PIO1_IRQ_0, on_pio);
     irq_set_priority(PIO1_IRQ_0, PICO_HIGHEST_IRQ_PRIORITY);
     irq_set_enabled(PIO1_IRQ_0, true);
+
+    rescue_irq = user_irq_claim_unused(true);
+    irq_set_exclusive_handler((uint)rescue_irq, on_rescue);
+    irq_set_priority((uint)rescue_irq, PICO_LOWEST_IRQ_PRIORITY);
+    irq_set_enabled((uint)rescue_irq, true);
 }
 
 bool __not_in_flash_func(bus_blit_task)(void) {
-    if (!card->busy) return false;
     uint32_t t0 = time_us_32();
+    blit_task_at = t0;
+    if (!card->busy) return false;
     while (card->busy) {
         // interrupts get in between the steps; a reset there ends the blit
         uint32_t save = save_and_disable_interrupts();
         if (card->busy && !blit_step(card, false)) service();  // done: the held cycles, BUSY off
         restore_interrupts(save);
-        if (time_us_32() - t0 >= BLIT_TASK_US) break;
+        uint32_t t = time_us_32();
+        blit_task_at = t;
+        if (t - t0 >= BLIT_TASK_US) break;
     }
     return card->busy;
+}
+
+static void __not_in_flash_func(on_rescue)(void) {
+    st.blit_rescues++;
+    bus_blit_task();
 }
 
 void bus_task(void) {

@@ -25,7 +25,7 @@ typedef struct {
     uint32_t cycles;            // I/O cycles seen (any port)
     uint32_t ours;              // of them, on ports P and P + 1
     uint32_t clears;            // host resets seen (/CLEAR falling)
-    uint32_t ring_max;          // most cycles waiting at once (the ring holds 2048)
+    uint32_t ring_max;          // most cycles waiting at once (the ring holds 1024)
     uint8_t port;               // P, 0 = off the bus
     bool host_on;
     bool answering;             // bus_inp running: INP cycles get answers
@@ -50,6 +50,7 @@ typedef struct {
     // The steps, and what the longest one was doing (Q-28: a few take
     // ~200 us though the average is ~1 us)
     uint32_t blit_steps, blit_slow;     // all of them, those over 20 us
+    uint32_t blit_rescues;              // times the main loop was held and an interrupt stepped the blit
     struct {
         uint32_t us;                    // its length by the microsecond timer
         uint32_t at_ms;                 // when (ms since boot)
