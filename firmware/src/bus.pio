@@ -4,61 +4,80 @@
 ; program's setup gives (bus.c).
 
 ; ---------------------------------------------------------------------------
-; bus_inp (PIO0): answer the card's INP cycles. Only with /MRD high does it
-; look at N; it drives after N and /MRD hold for the confirm delay, and
-; stops when either drops. Loaded at offset 0: the first
-; eight instructions are a jump table on N0-N2, rewritten by bus.c for the
-; port P (table[P] -> port_data, table[P+1] -> port_status, the rest -> idle).
-; in base 28 (N0-N2 = bits 0-2), out base 31 (DOUT0-7), set base 43 (DOE),
-; jmp pin 40 (/MRD: high in an input cycle). The CPU stages the answers in
-; the TX FIFO: bits 0-7 the data port's next byte, bits 8-15 STATUS. The
-; side effects of the INP (the stream step) happen on the CPU when bus_mon
-; reports the cycle at TPB.
-.program bus_inp
+; bus_fetch + bus_inp (PIO0, SM 0 and SM 1): answer the card's INP cycles
+; (SPEC §3.2: driven no later than 200 ns after N is valid, until N returns
+; to 0). An INP is known by its opcode, not by /MRD: an I/O instruction's
+; execute cycle always follows its own fetch, whose byte is on the bus at
+; that cycle's TPB (CDP1802 data sheet Fig. 4: D latched at 7.5). The first
+; firmware waited 1300 ns of N with /MRD high instead, because an OUT starts
+; with /MRD high for 1.5 clocks: longer than a whole machine cycle at
+; 6.4 MHz (Q-28). Delays marked "patched" are set by bus.c from clk_sys.
+
+; bus_fetch (SM 0) reads D0-D7 at every TPB. A fetch of INP P or INP P + 1
+; (0x68 | N) sets IRQ 4 for bus_inp. Loaded at offset 0: the first eight
+; instructions are a jump table on the byte's low three bits, rewritten by
+; bus.c for the port P (table[P] and table[P + 1] -> check, the rest ->
+; top). in base 20 (D0-D7 bits 0-7, N0-N2 bits 8-10, TPB bit 21), jmp pin
+; 41 (TPB). X holds 13 (0x68 >> 3), set by bus.c.
+.program bus_fetch
 .origin 0
-    jmp idle                    ; 0-7: the table, patched at run time
-    jmp idle
-    jmp idle
-    jmp idle
-    jmp idle
-    jmp idle
-    jmp idle
-    jmp idle
+    jmp top                     ; 0-7: the table, patched at run time
+    jmp top
+    jmp top
+    jmp top
+    jmp top
+    jmp top
+    jmp top
+    jmp top
+sample:
+    mov osr, pins
+    out pc, 3                   ; to table[the byte's low three bits]
+public check:
+    out y, 5                    ; the rest: 01101 for an INP
+    jmp x!=y, top
+    out y, 3                    ; and N = 0, as in a fetch: an I/O execute cycle
+    jmp y--, top                ; has N set at its TPB (OUT 4 of a byte 6A, or
+                                ; INP 4 answered 6B, are not fetches)
+    irq set 4                   ; the next cycle is our INP
 .wrap_target
-public idle:
-    pull noblock                ; the newest staged word, or X again if none
-    mov x, osr
-    jmp pin, look               ; /MRD high: perhaps an input cycle
-    jmp idle
-look:
-    mov osr, pins
-    out pc, 3                   ; to table[N]
-public port_data:
-    mov osr, x                  ; the data byte in bits 0-7
-public port_data_delay:
-    jmp confirm [20]            ; (delay patched by bus.c: about 80 ns)
-public port_status:
-    mov osr, x
-public port_status_delay:
-    out null, 8 [20]            ; STATUS in bits 0-7
-confirm:                        ; after the delay, still N != 0 and /MRD high?
-    mov isr, null               ; (at the end of an OUT, /MRD can rise before
-    in pins, 3                  ; N clears, Q-15: that is not an input cycle)
-    mov y, isr
-    jmp !y, idle
-    jmp pin, drive
-    jmp idle
-drive:
-    out pins, 8                 ; DOUT
+public top:
+    wait 0 pin 21               ; one look per TPB: a TPB is 560 ns at 1.79 MHz,
+public sample_delay:            ; and a second look would set IRQ 4 again
+    wait 1 pin 21 [24]          ; a TPB; D is read ~100 ns in (patched)
+    jmp pin, sample             ; still high: a real one (noise on TPB_3V
+.wrap                           ; once made phantom cycles, Q-15)
+
+; bus_inp (SM 1) drives the answer when bus_fetch has seen the fetch: as
+; soon as N appears, after a short wait for N to settle and the fetch's RAM
+; to let go of D0-D7, until N returns to 0. in base 28 with in count 3 (a
+; pin read is N alone), out base 31 (DOUT0-7), set base 43 (DOE), jmp pin
+; 41 (TPB). The CPU keeps the answers in the RX FIFO's registers (FJOIN_RX_
+; GET): register P & 3 the data port's next byte, (P + 1) & 3 STATUS; one
+; is read as the INP is driven, so it is the newest. The INP's side effects
+; (the stream step) happen on the CPU when bus_mon reports it at TPB.
+.program bus_inp
+.fifo txget
+.wrap_target
+public top:
+    wait 1 irq 4                ; bus_fetch saw INP P or P + 1 fetched
+tpb_end:
+    jmp pin, tpb_end            ; the fetch's TPB ends
+wait_n:
+    jmp pin, top                ; a TPB first: not an I/O execute after all
+    mov y, pins                 ; (an 1804-6's RLXA is 68 6N)
+    jmp !y, wait_n
+public drive_delay:
+    nop [10]                    ; N settles, the RAM lets go (~40 ns, patched)
+    mov y, pins                 ; N again, all three lines up
+    mov osr, rxfifo[y]          ; the answer for port N (Y[1:0])
+    out pins, 8
     set pins, 1                 ; DOE: U4 drives D0-D7
-hold:                           ; until N returns to 0 or /MRD falls
-    mov osr, pins
-    out y, 3
-    jmp !y, done
-    jmp pin, hold
+hold:                           ; until N returns to 0
+    mov y, pins
+    jmp y--, hold
 public done:                    ; (delay patched by bus.c: the release hold)
     set pins, 0                 ; DOE off
-public unset:                    ; (bus.c may patch this to a nop: keep the byte)
+public unset:                   ; (bus.c may patch this to a nop: keep the byte)
     mov pins, null              ; DOUT back to 0 (Q-15: low except in our INP)
 .wrap
 

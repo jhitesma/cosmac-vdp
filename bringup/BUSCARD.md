@@ -212,9 +212,11 @@ port (USB only; there is no UART console since 2026-12-22, Q-27): `h` help, `s` 
 `INP P` answer against the byte on the bus at TPB), `m` bus monitor, `d`
 INP answers on/off, `r` reset the card's registers, `p` the power-on state
 without a power cycle (VRAM cleared; an Elf reset keeps VRAM, SPEC §5),
-`c` clear the counters; and three bus settings to compare against the
-first firmware (Q-15): `w` INP confirm 1300/80 ns, `z` when DOUT is
-zeroed after an INP, `f` the 100 us filter on /CLEAR and host power.
+`c` clear the counters; and two bus settings to compare against the
+first firmware (Q-15): `z` when DOUT is zeroed after an INP, `f` the
+100 us filter on /CLEAR and host power. (An INP is known by its opcode,
+read at its fetch, and answered ~40 ns after N: Q-28. The old `w`, a
+1300 or 80 ns wait on N and /MRD, is gone.)
 `tools/console-log.ps1 NAME` records the console to `build/console/`
 (typing keys at the start and end, `m` by default) for when the monitor
 scrolls too fast to copy.

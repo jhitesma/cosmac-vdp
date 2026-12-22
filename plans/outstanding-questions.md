@@ -107,6 +107,32 @@ bpp and scale now draws its worst case within two cores' time on the card
 (Q-27: worst 90 %), after the renderer rewrite; what remains is core 0's
 main loop holding off its share of the lines (Q-27). The bus side (6.4 MHz,
 the drive wait) is unchanged.
+**2026-12-22, the drive time fixed (firmware; not yet run with a host):**
+an INP is now known by its opcode, not by waiting out /MRD. An I/O
+instruction's execute cycle always follows its own fetch, whose byte is on
+the bus at that fetch's TPB, so PIO0 runs two state machines: `bus_fetch`
+reads D0-D7 at every TPB (~100 ns in, once per TPB) and, if the byte is
+0x68 | N for N = P or P + 1 *and N is 0 at that TPB* (a fetch; an `OUT 4`
+of 6A, or an `INP 4` answered 6B, are not), sets IRQ 4; `bus_inp` then
+drives as soon as N appears (40 ns for N to settle and the fetch's RAM to
+let go, then N read again for the register: data or STATUS), until N is 0,
+aborting if a TPB comes first (an 1804-6 `RLXA` is 68 6N). The answers sit
+in the RX FIFO's registers (RP2350 FJOIN_RX_GET; one per port, P & 3 and
+(P + 1) & 3), read as the INP is driven, so the newest is always used and
+`stage()` no longer clears a FIFO. It also ends Q-15's start-of-OUT drive
+for good. The 1300/80 ns confirm and console `w` are gone. **Checked by a
+cycle-level simulation** (`firmware/test/piosim.py`: the assembled words of
+`bus.pio.h`, both state machines at 252 MHz with the input synchroniser,
+against an 1802 bus at 1.79, 3.2 and 6.4 MHz, P = 1, 2, 3, 6, 0 or 40 ns of
+skew between N0-N2, with OUTs of 6A, other ports answering 6A/6B, DMA
+cycles, long branches and RLXA mixed in): every INP driven 55-98 ns after
+N (+15 ns for U5/U4) with the right byte at TPB, nothing driven in any
+other cycle. It found one bug on the way (at 3.2 MHz and below, `bus_fetch`
+looked at one TPB two or three times, and the extra IRQ made `bus_inp`
+drive the next `OUT`): fixed by waiting for TPB low first. **Next:**
+busworst and out2 on the Elf (prediction: 0 errors, `inp_wrong` 0); later,
+the second RP2350 as a 6.4 MHz host. The back-to-back budget (the CPU
+staging after an `OUT`) is still open.
 
 ## 🟠 Before building hardware
 

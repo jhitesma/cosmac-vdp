@@ -67,17 +67,12 @@ void bus_set_filter(bool on);
 bool bus_filter(void);
 
 // How the card lets go of D0-D7 after its INP (Q-15): DOE off, then DOUT to
-// 0 at once (the first firmware), 31 PIO cycles later (the default; 1.5 us
-// with the long confirm, 123 ns with the short), or never
+// 0 at once (the first firmware), 31 PIO cycles later (the default, 123 ns),
+// or never
 // (the byte stays on U4's inputs, zeroed when the host goes off).
 enum { BUS_RELEASE_AT_ONCE, BUS_RELEASE_HOLD, BUS_RELEASE_KEEP };
 void bus_set_release(uint8_t r);
 uint8_t bus_release(void);
-
-// How long N and /MRD must hold before the card answers an INP: 1300 ns
-// (the default, past the start of an OUT cycle) or the first firmware's 80 ns.
-void bus_set_confirm_long(bool on);
-bool bus_confirm_long(void);
 
 // The bus monitor: the latest I/O cycles (bus_mon words, bus_core.h), oldest
 // first; false when there is none new. Lost ones are counted in *lost.

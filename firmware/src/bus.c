@@ -26,16 +26,11 @@
 #ifndef VDP_BLIT_ASYNC
 #define VDP_BLIT_ASYNC 1
 #endif
-// bus_inp's re-check of N and /MRD (Q-15). An OUT cycle has N set and /MRD
-// still high for its first ~740 ns (CDP1802 data sheet Fig. 4: N valid
-// after 0.0, /MRD low only after 1.5), so a short confirm drives U4 at the
-// start of every OUT to the card's ports. 1300 ns is past that, and the
-// byte is still on the bus long before the INP's /MWR rises at 7.0 (3.9 us).
-// PIO0 runs at clk_sys / 12 for it (one delay is at most 31 cycles); the
-// console's w key goes back to the first firmware's 80 ns at full speed.
-#define CONFIRM_NS_LONG 1300
-#define CONFIRM_DIV_LONG 12
-#define CONFIRM_NS_SHORT 80
+// bus_inp (bus.pio) reads D0-D7 this long after each TPB rises (a TPB is a
+// clock wide: 156 ns at 6.4 MHz, 560 at 1.79), and waits this long after N
+// appears before it drives, for the fetch's RAM to let go of D0-D7 (Q-28)
+#define SAMPLE_NS 100
+#define DRIVE_NS 40
 // Blits run in core 0's main loop (bus_blit_task), ahead of everything else
 // there, a step at a time with interrupts off: BLIT_STEP bytes one by one
 // or eight times as many by memset/memcpy (vdp_blit_step). At 96 the
@@ -85,7 +80,6 @@ static uint32_t mon_tail;
 static volatile bus_stats_t st;
 static volatile bool filter = true;
 static volatile uint8_t release = BUS_RELEASE_HOLD;
-static volatile bool confirm_long = true;
 // Q-27 diagnostics (bus_stats): where core 0's time goes
 static volatile uint32_t tick_us;       // when core 1 rang for tick_line
 static uint32_t seen_line = 0xFFFFFFFF; // the tick_line service() last saw
@@ -115,25 +109,33 @@ static bool __not_in_flash_func(debounce)(debounce_t *d, bool raw, uint32_t now,
     return d->level;
 }
 
-// ---- PIO0 bus_inp: the jump table and the confirm delay ----
+// ---- PIO0 bus_fetch + bus_inp: the jump table and the delays ----
 
+#define SM_FETCH 0                  // bus_fetch: reads each fetch, flags INP P / P + 1
+#define SM_INP 1                    // bus_inp: drives the answer
+static uint inp_off;                // where bus_inp was loaded
+
+// bus_fetch's table on the fetched byte's low three bits: P and P + 1 go on
+// to check the rest of it (an INP to the card), the others back to top.
 static void patch_table(uint8_t p) {
     uint8_t t[8];
-    bus_table(p, bus_inp_offset_idle, bus_inp_offset_port_data, bus_inp_offset_port_status, t);
+    bus_table(p, bus_fetch_offset_top, bus_fetch_offset_check, bus_fetch_offset_check, t);
     for (int n = 0; n < 8; n++) PIO_INP->instr_mem[n] = pio_encode_jmp(t[n]);
 }
 
-static void patch_delay(void) {
-    uint32_t div = confirm_long ? CONFIRM_DIV_LONG : 1;
-    uint32_t ns = confirm_long ? CONFIRM_NS_LONG : CONFIRM_NS_SHORT;
-    pio_sm_set_clkdiv_int_frac(PIO_INP, SM, (uint16_t)div, 0);
-    uint32_t cycles = (uint32_t)((uint64_t)clock_get_hz(clk_sys) / div * ns / 1000000000u);
+// A delay field set from clk_sys (none of these instructions is a jmp, so
+// the unrelocated instruction is the one loaded)
+static void patch_one_delay(uint at, uint16_t instr, uint32_t ns) {
+    uint32_t cycles = (uint32_t)((uint64_t)clock_get_hz(clk_sys) * ns / 1000000000u);
     if (cycles > 31) cycles = 31;
-    uint16_t a = bus_inp_program_instructions[bus_inp_offset_port_data_delay] & ~(0x1Fu << 8);
-    uint16_t b = bus_inp_program_instructions[bus_inp_offset_port_status_delay] & ~(0x1Fu << 8);
-    // jmp targets were relocated by 0 (the program is at offset 0)
-    PIO_INP->instr_mem[bus_inp_offset_port_data_delay] = (uint16_t)(a | cycles << 8);
-    PIO_INP->instr_mem[bus_inp_offset_port_status_delay] = (uint16_t)(b | cycles << 8);
+    PIO_INP->instr_mem[at] = (uint16_t)((instr & ~(0x1Fu << 8)) | cycles << 8);
+}
+
+static void patch_delay(void) {
+    patch_one_delay(bus_fetch_offset_sample_delay,
+                    bus_fetch_program_instructions[bus_fetch_offset_sample_delay], SAMPLE_NS);
+    patch_one_delay(inp_off + bus_inp_offset_drive_delay,
+                    bus_inp_program_instructions[bus_inp_offset_drive_delay], DRIVE_NS);
 }
 
 // How bus_inp lets go of D0-D7 (Q-15): DOE off, then DOUT to 0. U4's /OE
@@ -143,44 +145,61 @@ static void patch_delay(void) {
 // KEEP leaves the byte there (zeroed when the host goes off, inp_run).
 static void patch_release(void) {
     uint16_t d = bus_inp_program_instructions[bus_inp_offset_done] & ~(0x1Fu << 8);
-    PIO_INP->instr_mem[bus_inp_offset_done] =
+    PIO_INP->instr_mem[inp_off + bus_inp_offset_done] =
         (uint16_t)(d | (release == BUS_RELEASE_AT_ONCE ? 0u : 31u << 8));
-    PIO_INP->instr_mem[bus_inp_offset_unset] = release == BUS_RELEASE_KEEP
+    PIO_INP->instr_mem[inp_off + bus_inp_offset_unset] = release == BUS_RELEASE_KEEP
         ? (uint16_t)pio_encode_nop() : bus_inp_program_instructions[bus_inp_offset_unset];
 }
 
 // D0-D7 low and DOE off, from the CPU (bus_inp stopped or not)
 static void data_pins_quiet(void) {
     uint64_t mask = 0xFFull << PIN_DOUT_BASE | 1ull << PIN_DOE;
-    pio_sm_set_pins_with_mask64(PIO_INP, SM, 0, mask);
+    pio_sm_set_pins_with_mask64(PIO_INP, SM_INP, 0, mask);
 }
 
 static void inp_run(bool on) {
+    const uint32_t both = 1u << SM_FETCH | 1u << SM_INP;
     inp_on = on;
-    pio_sm_set_enabled(PIO_INP, SM, false);
+    pio_set_sm_mask_enabled(PIO_INP, both, false);
     data_pins_quiet();
-    pio_sm_clear_fifos(PIO_INP, SM);
-    pio_sm_restart(PIO_INP, SM);
-    pio_sm_exec(PIO_INP, SM, pio_encode_jmp(bus_inp_offset_idle));
+    pio_sm_clear_fifos(PIO_INP, SM_FETCH);
+    pio_sm_clear_fifos(PIO_INP, SM_INP);
+    pio_restart_sm_mask(PIO_INP, both);
+    pio_sm_exec(PIO_INP, SM_FETCH, pio_encode_set(pio_x, 0x68 >> 3));     // an INP's top five bits
+    pio_sm_exec(PIO_INP, SM_FETCH, pio_encode_jmp(bus_fetch_offset_top));
+    pio_sm_exec(PIO_INP, SM_INP, pio_encode_jmp(inp_off + bus_inp_offset_top));
+    pio_interrupt_clear(PIO_INP, 4);                                    // no fetch seen yet
     staged = 0xFFFFFFFF;
-    if (on) pio_sm_set_enabled(PIO_INP, SM, true);
+    if (on) pio_enable_sm_mask_in_sync(PIO_INP, both);
 }
 
 static void inp_init(void) {
     pio_set_gpio_base(PIO_INP, 16);
-    pio_claim_sm_mask(PIO_INP, 1u << SM);
-    hard_assert(pio_add_program_at_offset(PIO_INP, &bus_inp_program, 0) == 0);
-    pio_sm_config c = bus_inp_program_get_default_config(0);
+    pio_claim_sm_mask(PIO_INP, 1u << SM_FETCH | 1u << SM_INP);
+    hard_assert(pio_add_program_at_offset(PIO_INP, &bus_fetch_program, 0) == 0);
+    inp_off = (uint)pio_add_program(PIO_INP, &bus_inp_program);
+
+    pio_sm_config f = bus_fetch_program_get_default_config(0);
+    sm_config_set_in_pin_base(&f, PIN_DIN_BASE);            // D0-D7, N0-N2, ... TPB
+    sm_config_set_out_shift(&f, true, false, 32);
+    sm_config_set_jmp_pin(&f, PIN_TPB);
+    sm_config_set_clkdiv_int_frac(&f, 1, 0);
+    pio_sm_init(PIO_INP, SM_FETCH, 0, &f);
+
+    pio_sm_config c = bus_inp_program_get_default_config(inp_off);
     sm_config_set_in_pin_base(&c, PIN_N0);
-    sm_config_set_in_shift(&c, false, false, 32);           // N into ISR's low bits
+    sm_config_set_in_pin_count(&c, 3);                      // a pin read is N0-N2 alone
     sm_config_set_out_pins(&c, PIN_DOUT_BASE, 8);
     sm_config_set_out_shift(&c, true, false, 32);
     sm_config_set_set_pins(&c, PIN_DOE, 1);
-    sm_config_set_jmp_pin(&c, PIN_MRD);
-    pio_sm_init(PIO_INP, SM, 0, &c);
+    sm_config_set_jmp_pin(&c, PIN_TPB);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TXGET);       // the RX FIFO as four registers: the answers
+    sm_config_set_clkdiv_int_frac(&c, 1, 0);
+    pio_sm_init(PIO_INP, SM_INP, inp_off, &c);
+
     data_pins_quiet();
     patch_delay();
-    pio_sm_set_pindirs_with_mask64(PIO_INP, SM, 0xFFull << PIN_DOUT_BASE | 1ull << PIN_DOE,
+    pio_sm_set_pindirs_with_mask64(PIO_INP, SM_INP, 0xFFull << PIN_DOUT_BASE | 1ull << PIN_DOE,
                                    0xFFull << PIN_DOUT_BASE | 1ull << PIN_DOE);
     for (int i = 0; i < 8; i++) pio_gpio_init(PIO_INP, PIN_DOUT_BASE + i);
     pio_gpio_init(PIO_INP, PIN_DOE);
@@ -212,10 +231,13 @@ static void mon_init(void) {
 
 // ---- the service: core 0, highest priority, from either interrupt ----
 
+// The answers into bus_inp's registers (bus.pio): the data port's byte
+// (bits 0-7) at P & 3, STATUS (bits 8-15) at (P + 1) & 3. bus_inp reads one
+// as it drives an INP, so whatever is here then is what the host gets.
 static void stage(uint32_t s) {
     if (s == staged) return;
-    if (!pio_sm_is_tx_fifo_empty(PIO_INP, SM)) pio_sm_clear_fifos(PIO_INP, SM);
-    pio_sm_put(PIO_INP, SM, s);
+    PIO_INP->rxf_putget[SM_INP][port & 3] = s & 0xFF;
+    PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
     staged = s;
 }
 
@@ -465,6 +487,8 @@ void bus_task(void) {
     port = p;
     card->port = p;
     patch_table(p);
+    staged = 0xFFFFFFFF;                        // the answers move to the new port's registers
+    if (inp_on) stage(bus_stage(card));
     restore_interrupts(save);
 }
 
@@ -516,17 +540,6 @@ void bus_set_release(uint8_t r) {
 }
 uint8_t bus_release(void) { return release; }
 
-void bus_set_confirm_long(bool on) {
-    uint32_t save = save_and_disable_interrupts();
-    confirm_long = on;
-    bool was = inp_on;
-    inp_run(false);
-    patch_delay();
-    inp_run(was);
-    if (was) service();
-    restore_interrupts(save);
-}
-bool bus_confirm_long(void) { return confirm_long; }
 void bus_set_filter(bool on) { filter = on; }
 bool bus_filter(void) { return filter; }
 

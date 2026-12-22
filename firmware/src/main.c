@@ -194,10 +194,9 @@ static void status(void) {
     static const char *const rel[] = {"at once", "after 31 PIO cycles", "never"};
     printf("  /CLEAR and host power: filter %s (f), %lu and %lu blips under 100 us, host off %lu times;"
            " DOUT zeroed %s after an INP (z)\n"
-           "  INP answered after N and /MRD hold %s (w)\n",
+           "  INP: known by its opcode at the fetch, driven ~40 ns after N\n",
            bus_filter() ? "on" : "off", (unsigned long)b.clear_blips, (unsigned long)b.pwr_blips,
-           (unsigned long)b.host_offs, rel[bus_release()],
-           bus_confirm_long() ? "1300 ns" : "80 ns (the first firmware)");
+           (unsigned long)b.host_offs, rel[bus_release()]);
     printf("  DMA loader: %s\n", dl);
     printf("  memory: PSRAM %u KB (%lu bytes in use), SRAM %lu bytes left over\n",
            (unsigned)(psram_bytes / 1024), (unsigned long)(&__psram_end__ - &__psram_start__),
@@ -366,7 +365,7 @@ static void help(void) {
     printf("COSMAC VDP console: s status, m bus monitor on/off, d answer INP (drive D0-D7) on/off,\n"
            "  r reset the card's registers, p power-on state (clears VRAM; Elf idle),\n"
            "  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,\n"
-           "  w INP confirm 1300 ns / 80 ns, b load test (lines drawn 0-3 more times),\n"
+           "  b load test (lines drawn 0-3 more times),\n"
            "  k what the screen on show costs to draw, line by line,\n"
            "  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),\n"
            "  M test the PSRAM nothing uses (holds the main loop ~2.7 s; Elf idle),\n"
@@ -412,11 +411,6 @@ static void console_task(void) {
         printf("after an INP: DOE off, then DOUT zeroed %s\n",
                bus_release() == BUS_RELEASE_AT_ONCE ? "at once (the first firmware)"
                : bus_release() == BUS_RELEASE_HOLD ? "31 PIO cycles later (the default)" : "never (the byte stays)");
-        break;
-    case 'w':
-        bus_set_confirm_long(!bus_confirm_long());
-        printf("INP answered after N and /MRD hold %s\n",
-               bus_confirm_long() ? "1300 ns (the default)" : "80 ns (the first firmware)");
         break;
     case 'b':
         video_set_burn((video_burn() + 1) % 4);
