@@ -28,6 +28,7 @@
 #include "bus_core.h"
 #include "dmaload.h"
 #include "dvi.h"
+#include "hostclk.h"
 #include "loader_rp.h"
 #include "pins.h"
 #include "qterm_rp.h"
@@ -198,6 +199,7 @@ static void status(void) {
            bus_filter() ? "on" : "off", (unsigned long)b.clear_blips, (unsigned long)b.pwr_blips,
            (unsigned long)b.host_offs, rel[bus_release()]);
     printf("  DMA loader: %s\n", dl);
+    printf("  host clock out (GPIO %d, Q-13): %lu kHz (+ / -)\n", PIN_HOSTCLK, (unsigned long)hostclk_khz());
     printf("  memory: PSRAM %u KB (%lu bytes in use), SRAM %lu bytes left over\n",
            (unsigned)(psram_bytes / 1024), (unsigned long)(&__psram_end__ - &__psram_start__),
            (unsigned long)(&__HeapLimit - &end));
@@ -368,6 +370,7 @@ static void help(void) {
            "  b load test (lines drawn 0-3 more times),\n"
            "  k what the screen on show costs to draw, line by line,\n"
            "  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),\n"
+           "  + / - the host clock out (GPIO 0, Q-13) a step faster / slower,\n"
            "  M test the PSRAM nothing uses (holds the main loop ~2.7 s; Elf idle),\n"
            "  c clear the counters, h help\n");
 }
@@ -424,6 +427,11 @@ static void console_task(void) {
         busy_wait_us(100000);
         break;
     case 'M': psram_test(); break;
+    case '+': case '-':
+        hostclk_step(c == '+' ? 1 : -1);
+        printf("host clock out: %lu Hz (clk_sys / %lu)\n", (unsigned long)hostclk_hz(),
+               (unsigned long)(clock_get_hz(clk_sys) / hostclk_hz()));
+        break;
     case 'U': scene_load(); bench(); printf("scene done\n"); break;
     case 'c':               // (print first: a print can wait for USB, and that would count)
         printf("counters cleared\n");
@@ -446,6 +454,7 @@ static void console_task(void) {
 
 int main(void) {
     clocks();
+    hostclk_init();         // first: on the Elf with A16 pulled, nothing runs without it
     psram_setup();
     bus_outputs_released();
     tusb_init();            // before stdio: it expects TinyUSB running (usb_descriptors.c)

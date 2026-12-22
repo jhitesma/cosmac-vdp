@@ -21,8 +21,10 @@
 #ifndef PINS_H
 #define PINS_H
 
-#define PIN_UART_TX     0   // J4 on the bring-up boards; unused: the console
-#define PIN_UART_RX     1   // is USB only since 2026-12-22 (free for Q-29)
+#define PIN_UART_TX     0   // J4 on the bring-up boards; no UART: the console
+#define PIN_UART_RX     1   // is USB only since 2026-12-22 (1 free for Q-29)
+#define PIN_HOSTCLK     0   // the host's 1802 clock (Q-13 experiment, hostclk.c):
+                            // J4 pin 1, to U6's spare gate (74HCT27) at 5 V
 
 #define PIN_INT         2   // 1 = pull /INT low (open drain, 74LVC06A)
 #define PIN_FLAG        3   // 1 = pull /FLAG low (open drain, 74LVC06A)

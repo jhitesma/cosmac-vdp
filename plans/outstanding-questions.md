@@ -1850,6 +1850,28 @@ can stop A16, so the card can only clock the Elf with A16 pulled.
 is the 1802's XTAL pin 39 alone, its internal inverter's output, so it
 follows CLOCK whoever drives it. With the 1861 out, the CLOCK net is the
 only one to drive.
+**2026-12-22, the experiment set up (user: "look at Q-13"; to overclock
+the user's Elf II, a CDP1802ACE, as a fast host for Q-28):** A16 is
+socketed (user), so pulling it hands CLOCK to the card and pushing it
+back restores the stock Elf. The RAM is a CY62256-70 and the address latch a
+74HC573 (schematic): fine well past 6 MHz. The keypad's INP 4 decode runs
+through 4000-series gates (A5 4023, A13 4049) and may fail first.
+*Hardware, not done yet:* U6 74HC27 -> **74HCT27** (pin-compatible; the HC
+part wants ~3.5 V at 5 V and the GPIO gives 3.3; user to check stock);
+its spare gate 3 (cut 3A-3C from GND) driven from GPIO 0 (free since the
+UART went; J4 pin 1 on the perfboard); 3Y (U6 pin 8) by a flying wire to
+CLOCK (an empty slot's pin 6, or A16's socket pin 5; the stripboard's
+fingers stop short of pin 6). An HCT output drives C10's 330 pF in ~35 ns
+edges. *Firmware, done:* `hostclk.c`, PWM on GPIO 0 at clk_sys / n (whole
+n, jitter-free), from boot at 1.787 MHz (n = 141; the Elf's own is
+1.790); console `+` / `-` step 1.79, 2.0, 2.5, 3.0, 3.19, 3.6, 4.0, 4.5,
+5.04, 5.6, 6.0, 6.46 MHz (checked on the card by its dividers; no scope
+yet). Period changes are latched at a period's end: no runt pulses. No
+SPEC change (console only; the CLKOUT register of #1 would be its spec
+form). **The run:** at each step up, vdatatest and busworst on the Elf,
+until the 1802 or the card fails. The 1802AC is rated to 3.2 MHz at 5 V,
+so above that it is the chip's own limit; the card's back-to-back staging
+(Q-28) is expected to fail first, somewhere above 3 MHz.
 **Possible experiment on the stripboard, tabled 2026-12-07 (user) until
 the current build is tested:** pull A16 (check whether it is socketed: if
 not, it's a board mod; with it out the Elf won't run without the card); a

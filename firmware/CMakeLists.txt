@@ -23,6 +23,7 @@ add_executable(${name}
     src/bus_core.c
     src/bus.c
     src/dmaload.c
+    src/hostclk.c
     src/loader.c
     src/loader_rp.c
     src/qterm.c
@@ -44,6 +45,7 @@ target_link_libraries(${name}
     tinyusb_device          # our own descriptors: two CDC ports (usb_descriptors.c)
     pico_unique_id
     pico_usb_reset
+    hardware_pwm            # the host clock out (hostclk.c, Q-13)
     hardware_psram          # the module's 2 MB PSRAM (GPIO 47): the DMA loader's image
 )
 # The reset interface (picotool) and the 1200-baud reset, which the SDK only
