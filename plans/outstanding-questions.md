@@ -1843,10 +1843,13 @@ a 5 V buffer (for example U6 as 74HCT27, its spare gate) via a jumper.
 **2026-12-07: how the AVI Elf II clocks itself** (AVIELF2v1-Sch.pdf): Y1
 3.58 MHz in a 74LS00 oscillator (A15; buffered to bus pin 86 BUS_CLK),
 divided by 2 in A16 (74HC74, S and R tied to +5 V): Q drives CLOCK (1802
-pin 1, bus pin 6; R30 10 kΩ up, C10 330 pF), /Q drives /CLOCK (bus pin 8,
-tied to the 1802's XTAL pin 39). Nothing on the bus can stop A16, so the
-card can only clock the Elf with A16 pulled; the 1802's XTAL output (its
-internal inverter) then still drives /CLOCK.
+pin 1, bus pin 6; R30 10 kΩ up, C10 330 pF to ground). Nothing on the bus
+can stop A16, so the card can only clock the Elf with A16 pulled.
+**Corrected 2026-12-22** (the schematic read again at 300 dpi): A16's /Q
+(pin 6) goes to the 1861's clock input, not to /CLOCK. /CLOCK (bus pin 8)
+is the 1802's XTAL pin 39 alone, its internal inverter's output, so it
+follows CLOCK whoever drives it. With the 1861 out, the CLOCK net is the
+only one to drive.
 **Possible experiment on the stripboard, tabled 2026-12-07 (user) until
 the current build is tested:** pull A16 (check whether it is socketed: if
 not, it's a board mod; with it out the Elf won't run without the card); a
