@@ -208,7 +208,7 @@ frame.
 
 The firmware is complete (`build/fw/cosmac_vdp.uf2`, F1-F4 in Q-11): the
 card, the bus, both loaders. Its console is the module's first USB serial
-port (115200 on UART0 too): `h` help, `s` status (with a check of every
+port (USB only; there is no UART console since 2026-12-22, Q-27): `h` help, `s` status (with a check of every
 `INP P` answer against the byte on the bus at TPB), `m` bus monitor, `d`
 INP answers on/off, `r` reset the card's registers, `p` the power-on state
 without a power cycle (VRAM cleared; an Elf reset keeps VRAM, SPEC §5),

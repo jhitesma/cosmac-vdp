@@ -55,7 +55,7 @@ target_compile_definitions(${name} PRIVATE
     PICO_USB_RESET_INCLUDE_DEFAULT_APP_DRIVER_CB=1
 )
 pico_enable_stdio_usb(${name} 1)
-pico_enable_stdio_uart(${name} 1)
+pico_enable_stdio_uart(${name} 0)     # the console is USB only (Q-27: UART output blocked the main loop)
 pico_set_program_name(${name} "COSMAC VDP")
 # Everything runs from RAM (flash stays at its boot-time clock while clk_sys
 # runs at 252 MHz, and no XIP miss can stall the bus or the renderer) ...

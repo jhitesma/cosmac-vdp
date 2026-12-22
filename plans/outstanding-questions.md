@@ -950,6 +950,12 @@ above is no longer only about late lines: any main-loop stall over ~20 ms
 during a blit (a blocking printf, a long ReGIS pass) corrupts the host's
 writes. Whatever is chosen must keep blit steps going when the main loop
 is held, or never let it be held that long.
+**Started 2026-12-21 (user: go ahead):** (1) the stall was the UART: the
+console printed to UART0 as well as USB, and at 115200 baud a ~920-byte
+`s` report holds the main loop 79 ms (measured with the bench agent; that
+is 920 bytes at 11.5 KB/s). The UART console is gone (**Decided
+2026-12-22, user:** never used; the USB console is what's used; GPIO 0/1
+are now free); the same report now holds it **0.78 ms**.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

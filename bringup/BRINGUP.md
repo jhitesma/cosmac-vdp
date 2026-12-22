@@ -23,7 +23,7 @@ header **P2**; GPIO 0–14 on **P1**; GPIO 15–29 on **P3**.
 | J2 | HDMI type A breakout | Any breakout that brings out all 19 pins |
 | R1–R8 | 270 Ω, 1/4 W | One per HSTX pin, at the GPIO end |
 | J3 | Debug probe (optional) | A Raspberry Pi Debug Probe, or a Pico running `debugprobe` |
-| J4 | 3.3 V USB-serial adapter (optional) | Second console on GPIO 0/1, 115200 baud |
+| J4 | 3.3 V USB-serial adapter (optional) | Not used: the firmware's console is USB only (since 2026-12-22); GPIO 0/1 stay wired here for later use |
 
 ## Wiring notes
 

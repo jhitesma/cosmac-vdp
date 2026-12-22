@@ -8,8 +8,9 @@
 // there's time, USB, the program loader (EF lines, loader.c, and DMA,
 // dmaload.c), the Q terminal (qterm_rp.c) and the console.
 //
-// USB: the first serial port is the console (also UART0 on GPIO 0/1, 115200
-// baud): h for help. The second is the program loader.
+// USB: the first serial port is the console (h for help), the second the
+// program loader. There is no UART console (Q-27: at 115200 baud its output
+// held the main loop).
 #include <stdio.h>
 #include <string.h>
 

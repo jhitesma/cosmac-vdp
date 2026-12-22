@@ -21,8 +21,8 @@
 #ifndef PINS_H
 #define PINS_H
 
-#define PIN_UART_TX     0   // debug console, 115200 baud
-#define PIN_UART_RX     1
+#define PIN_UART_TX     0   // J4 on the bring-up boards; unused: the console
+#define PIN_UART_RX     1   // is USB only since 2026-12-22 (free for Q-29)
 
 #define PIN_INT         2   // 1 = pull /INT low (open drain, 74LVC06A)
 #define PIN_FLAG        3   // 1 = pull /FLAG low (open drain, 74LVC06A)
