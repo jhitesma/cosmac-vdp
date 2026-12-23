@@ -21,6 +21,7 @@ RUN apt-get update \
       gdb-multiarch libusb-1.0-0-dev libhidapi-dev \
       autoconf automake libtool texinfo \
       librsvg2-bin poppler-utils minicom picocom ffmpeg \
+      python3-tk python3-serial xvfb xauth \
  && rm -rf /var/lib/apt/lists/*
 
 # KiCad from the official PPA (kicad-cli, pcbnew, symbol and footprint

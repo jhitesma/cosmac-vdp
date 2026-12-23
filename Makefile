@@ -89,6 +89,7 @@ test:
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex >/dev/null
 	$(PY) tools/asm1802.py web/examples/tekdemo.asm $(BUILD)/tekdemo.hex >/dev/null
 	$(PY) firmware/test/dmaload_test.py $(BUILD)/qterm.hex
+	$(PY) -m py_compile tools/vdp-gui.py && echo "ok   vdp-gui: compiles (its load steps are dmaload_test's send/wait)"
 	$(PY) tools/mkfontc.py --check
 	node firmware/test/vdp_trace.mjs $(BUILD)/vdp
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/vdp_test \

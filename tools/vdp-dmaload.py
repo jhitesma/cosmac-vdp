@@ -91,7 +91,53 @@ class Port:
         self.write(b)
         r = self.read(1)
         if r != b'K':
-            sys.exit('card: %s failed (%r)' % (what, r))
+            raise LoadError('card: %s failed (%r)' % (what, r))
+
+
+class LoadError(Exception):
+    pass
+
+
+def send(p, data, fill, clock_khz, timeout, say=print, progress=None):
+    """Send the stream to the card on port p (write, read, line, cmd) and arm
+    it. Only 64-byte blocks that differ from the fill go over. Shared with
+    tools/vdp-gui.py."""
+    p.write(b'I')
+    ident = p.line()
+    if not ident.startswith('cosmac-loader'):
+        raise LoadError('no cosmac-loader on that port (%r)' % ident)
+    p.write(b'S')
+    if p.line() == '':
+        raise LoadError('this loader has no DMA loading (firmware too old?)')
+    p.cmd(b'F' + bytes([fill]), 'fill')
+    sent = 0
+    for at in range(0, 65536, 64):
+        chunk = data[at:at + 64]
+        if chunk != bytes([fill]) * 64:
+            p.cmd(b'M' + bytes([at & 0xFF, at >> 8, 64]) + chunk, 'write %04X' % at)
+            sent += 64
+        if progress:
+            progress((at + 64) / 65536)
+    p.cmd(b'A' + bytes([clock_khz & 0xFF, clock_khz >> 8, min(timeout, 255)]), 'arm')
+    say('%d bytes sent; armed. Now take the host through RESET to RUN' % sent)
+    say('(AVI Elf II: RUN down, LOAD down, then RUN up).')
+    return sent
+
+
+def wait(p, say=print, stop=None):
+    """Poll the card's loader state until the load ends; True if done."""
+    last = ''
+    while not (stop and stop()):
+        time.sleep(0.2)
+        p.write(b'S')
+        s = p.line()
+        if s != last:
+            say('card: ' + s)
+            last = s
+        if s.startswith('done') or s.startswith('aborted') or s == 'idle':
+            return s.startswith('done')
+    p.cmd(b'X', 'cancel')          # stopped: disarm the card
+    return False
 
 
 def main():
@@ -109,35 +155,11 @@ def main():
         open(a.stream, 'wb').write(data)
         return
     p = Port(a.port)
-    p.write(b'I')
-    ident = p.line()
-    if not ident.startswith('cosmac-loader'):
-        sys.exit('%s: no cosmac-loader there (%r)' % (a.port, ident))
-    p.write(b'S')
-    if p.line() == '':
-        sys.exit('%s: this loader has no DMA loading (firmware too old?)' % a.port)
-    p.cmd(b'F' + bytes([int(a.fill, 16)]), 'fill')
-    # only what differs from the fill goes over, 64 bytes at a time
-    sent = 0
-    for at in range(0, 65536, 64):
-        chunk = data[at:at + 64]
-        if chunk != bytes([int(a.fill, 16)]) * 64:
-            p.cmd(b'M' + bytes([at & 0xFF, at >> 8, 64]) + chunk, 'write %04X' % at)
-            sent += 64
-    p.cmd(b'A' + bytes([a.clock_khz & 0xFF, a.clock_khz >> 8, min(a.timeout, 255)]), 'arm')
-    print('%d bytes sent; armed. Now take the host through RESET to RUN' % sent)
-    print('(AVI Elf II: RUN down, LOAD down, then RUN up).')
-    last = ''
-    while True:
-        time.sleep(0.2)
-        p.write(b'S')
-        s = p.line()
-        if s != last:
-            print('card:', s)
-            last = s
-        if s.startswith('done') or s.startswith('aborted') or s == 'idle':
-            sys.exit(0 if s.startswith('done') else 1)
-
+    try:
+        send(p, data, int(a.fill, 16), a.clock_khz, a.timeout)
+    except LoadError as e:
+        sys.exit('%s: %s' % (a.port, e))
+    sys.exit(0 if wait(p) else 1)
 
 if __name__ == '__main__':
     main()

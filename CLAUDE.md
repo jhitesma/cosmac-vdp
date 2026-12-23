@@ -123,6 +123,11 @@ module); the spec is the contract and hardware conforms to it.
   (`bringup/BREAKOUT.md`) (ARM toolchain + `PICO_SDK_PATH`, both in the
   dev container). Firmware milestones are tagged `fw-f1` (test pattern,
   Q terminal) to `fw-f4` (the whole card); see Q-11.
+- `tools/vdp-gui.py` is the bench tool in a window (Windows, Linux, macOS;
+  Python with Tk + pyserial): the card's console (keys go straight to it,
+  log to `build/console/`), DMA load (imports `vdp-dmaload.py`'s `send` /
+  `wait`) and reflash (1200 baud to BOOTSEL, the UF2 copied to the RP2350
+  drive, or picotool). Finds the card's two ports by VID/PID and interface.
 - `tools/vdp-dmaload.py PROGRAM.hex` loads a program by DMA through the
   card (SPEC §3.4; `--ram-size`, `--stream OUT.bin` without a card).
 - `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,
