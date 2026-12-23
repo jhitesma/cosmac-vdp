@@ -50,7 +50,8 @@
 ;  - Layer 1 is an 8 bpp bitmap at x2, colour 0 clear, with nothing in
 ;    it but the explorer, and a block while it slides: 16 x 16 sprites
 ;    copied from VRAM by the blitter, a fill and a copy a frame, so they
-;    move a pixel at a time (faster as they go, up to 8 a frame).
+;    glide rather than jump: 2 pixels the first frame, a pixel a frame
+;    faster after that, up to 8 (a cell is 16).
 ;  - The top two tile rows are the status lines, in the card's own
 ;    unscii 8 x 8 font made into tiles (shaded, 16 x 16 on the screen).
 ;    Plates and doors of each colour share a palette bank whose last

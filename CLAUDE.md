@@ -114,8 +114,8 @@ module); the spec is the contract and hardware conforms to it.
   the sky back a column at a time. Art and tables from
   `tools/artillery.py`; `model/test/artillery.test.js` checks every
   launch, flight step, crater, hit and fall against a reference.
-- `web/examples/vaults.asm` is VAULTS, a sliding-block puzzle for the
-  same Elf II: 9 4 6 1 send the explorer as far as it slides (or shove the
+- `web/examples/vaults.asm` is VAULTS, a sliding-block puzzle in 14 rooms
+  for the same Elf II: 9 4 6 1 send the explorer as far as it slides (or shove the
   block next to it), 5 or IN undo, 0 the room again, F the title, C / D
   on the title choose a room reached; blocks fill holes, plates hold
   doors open, rough floor stops a slide. A 4 bpp tile map of 16 x 16
