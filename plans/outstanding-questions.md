@@ -133,6 +133,16 @@ drive the next `OUT`): fixed by waiting for TPB low first. **Next:**
 busworst and out2 on the Elf (prediction: 0 errors, `inp_wrong` 0); later,
 the second RP2350 as a 6.4 MHz host. The back-to-back budget (the CPU
 staging after an `OUT`) is still open.
+**2026-12-23, on the Elf at 1.79 MHz (this firmware):** out2 (by DMA),
+`vdatatest` and `busworst` all clean. `vdatatest`: ~800,000 INP reads, the
+Elf's right digit 0 throughout. `busworst` (all five tests, s captured
+before and after with `tools/vdp-bench`): 470,556 INP reads and 1.2 M I/O
+cycles, the Elf's right digit 0 throughout, ring peak 1, 0 late lines;
+the card's INP checker added no mismatch (12 in all since boot, every one
+`bus 06, meant 07`: the STATUS race in its own checking, not the bus).
+So the 40 ns drive works on real hardware at 1.79 MHz. **Still open:**
+6.4 MHz (the second RP2350 as host, or the card's own host clock, Q-13)
+and the back-to-back budget.
 
 ## 🟠 Before building hardware
 
