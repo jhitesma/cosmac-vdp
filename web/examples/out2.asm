@@ -375,6 +375,8 @@ tbsend: LDI  V_TB+1
 
 ; blit (call with RC = blit, SEP RC): wait until the blitter is free, then send
 ; the 17 bytes at RF ($60 and the 16 blitter registers; writing BLT_OP starts it).
+; Returns through bx, so RC is left on blit and SEP RC can be repeated.
+bx:     SEP  R3
 blit:   INP  CTRL
         ANI  $40
         BNZ  blit
@@ -397,7 +399,7 @@ blit:   INP  CTRL
         OUT  DATA
         OUT  DATA
         SEX  R2
-        SEP  R3
+        BR   bx
 
 ; wtext (call with RA = wtext, SEP RA): write strings into a text map whose base
 ; (bits 8-15) is RE.1. RF -> offset lo, offset hi, attribute, chars, 0; an offset
