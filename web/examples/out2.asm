@@ -258,11 +258,25 @@ fpl:    LDA  RF                 ; list: address hi, lo, PATTERN lo; 0 ends
         GLO  RE
         STR  RD
         BR   fpl
-fpd:    LDI  HIGH(text1)
+fpd:    LDI  HIGH(ran)          ; run before? The boot reuses the ships' art
+        PHI  RF                 ; and patches code once, so a second run
+        LDI  LOW(ran)           ; without a fresh load draws garbage (the
+        PLO  RF                 ; "noise" over the ships): say so and stop
+        LDN  RF
+        PHI  RD
+        LDI  1
+        STR  RF
+        LDI  HIGH(text1)
         PHI  RF
         LDI  LOW(text1)
         PLO  RF
-        LDI  HIGH(320)          ; typing starts on row 2
+        GHI  RD
+        LBZ  fpgo
+        LDI  HIGH(textrr)
+        PHI  RF
+        LDI  LOW(textrr)
+        PLO  RF
+fpgo:   LDI  HIGH(320)          ; typing starts on row 2
         PHI  RE
         PHI  RD
         LDI  LOW(320)
@@ -270,6 +284,7 @@ fpd:    LDI  HIGH(text1)
         PLO  RD
         LBR  type
 
+ran:    .db 0                   ; 1 once the show has started (the load makes it 0)
 initregs:
         .db 1, $08, $80         ; CTRL.RESET: the power-on registers and palette
         .db 1, $0D, 4           ; FLAG_SRC: never, so /FLAG stays off the EF lines
@@ -528,17 +543,25 @@ tramp:  GHI  RA
         PLO  R3
         SEP  R3
 
+; a second run without a fresh load (fpd)
+textrr: .db "> RUN", 10, 10
+        .db "OUT2 has run since it was loaded: its boot reuses", 10
+        .db "its own memory, so it cannot start again.", 10, 10
+        .db "Load it again to run it again.", 3
+
 ; ======================================================================== boot
         .page
 ; The typer: one character a frame, with a block cursor. Codes: 10 new line,
-; 1 n pause n frames, 2 k run precalc step k, 0 end.
+; 1 n pause n frames, 2 k run precalc step k, 3 stop for good, 0 end.
 type:   LDA  RF
         LBZ  tdone
         SMI  1
         BZ   tpause
         SMI  1
         LBZ  tcalc
-        SMI  8
+        SMI  1
+        BZ   thalt
+        SMI  7
         BZ   tnl
         DEC  RF
         LDA  RF
@@ -579,6 +602,7 @@ tnl:    LDI  V_TB+6             ; blank the cursor, move to the next row, cursor
         SEP  RB
         SEP  R5
         BR   type
+thalt:  BR   thalt              ; 3: stop here (a rerun: load OUT2 again)
 tpause: LDA  RF
         PLO  R7
 tpl:    SEP  R5
