@@ -115,6 +115,8 @@ struct App {
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     busy: Option<&'static str>,
+    /// Flash pressed while a job ran: flash once it has stopped.
+    flash_after: bool,
     stop: Arc<AtomicBool>,
     progress: f32,
     activity: Vec<String>,
@@ -276,6 +278,7 @@ impl App {
             rx,
             busy: None,
             stop: Arc::new(AtomicBool::new(false)),
+            flash_after: false,
             progress: 0.0,
             activity: vec![],
             results: vec![],
@@ -468,6 +471,19 @@ impl App {
         if !uf2.is_file() {
             return self.say(format!("flash: no such file {}", uf2.display()));
         }
+        match self.busy {
+            Some("flash") => return,
+            Some(job) => {
+                // stop it first (a load is cancelled), then flash
+                self.stop.store(true, Ordering::Relaxed);
+                self.flash_after = true;
+                return self.say(format!("flash: stopping the {job} first"));
+            }
+            None => {}
+        }
+        if self.capture.is_some() {
+            self.toggle_capture(); // saved, as if Capture were pressed
+        }
         if !self.start("flash") {
             return;
         }
@@ -529,6 +545,9 @@ impl App {
                         self.last_try = Instant::now() - Duration::from_secs(5);
                     }
                     self.busy = None;
+                    if std::mem::take(&mut self.flash_after) {
+                        self.flash();
+                    }
                 }
             }
         }

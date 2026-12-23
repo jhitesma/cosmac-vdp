@@ -3,7 +3,7 @@
 //! dmaload::Link, and reflashing through BOOTSEL.
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -71,6 +71,8 @@ pub struct Console {
     port: Mutex<Option<Box<dyn SerialPort>>>,
     pub name: Mutex<String>,
     generation: AtomicU64,
+    /// Reader threads still holding a handle on the port.
+    readers: AtomicUsize,
     /// Bytes also go to this file while it is set (Capture).
     pub capture: Mutex<Option<std::fs::File>>,
     pub repaint: Mutex<Option<eframe::egui::Context>>,
@@ -92,6 +94,7 @@ impl Console {
         *self.port.lock().unwrap() = Some(p);
         *self.name.lock().unwrap() = name.to_string();
         let me = self.clone();
+        self.readers.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(move || {
             let mut buf = [0u8; 4096];
             while me.generation.load(Ordering::SeqCst) == gen {
@@ -107,6 +110,8 @@ impl Console {
                     }
                 }
             }
+            drop(r);
+            me.readers.fetch_sub(1, Ordering::SeqCst);
             me.poke();
         });
         Ok(())
@@ -137,7 +142,13 @@ impl Console {
     pub fn close(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         *self.port.lock().unwrap() = None;
-        std::thread::sleep(Duration::from_millis(80)); // let the reader drop its handle
+        // the reader holds a second handle: the port is free only once it
+        // has gone (Windows refuses to open a port that is still open)
+        let t = Instant::now();
+        while self.readers.load(Ordering::SeqCst) > 0 && t.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(100)); // and the OS a moment to let it go
     }
 
     pub fn send(&self, b: &[u8]) -> Result<(), String> {
@@ -242,9 +253,21 @@ pub fn flash(uf2: &Path, console_port: &str, say: &mut dyn FnMut(String)) -> Res
     let mut drives = uf2_drives();
     if drives.is_empty() {
         say(format!("card to BOOTSEL ({console_port} at 1200 baud)"));
-        if let Ok(p) = serialport::new(console_port, 1200).timeout(Duration::from_millis(100)).open() {
-            std::thread::sleep(Duration::from_millis(200));
-            drop(p); // the port vanishes as the card resets: errors here are normal
+        // try for a few seconds: a port just closed can take a moment to free
+        let t = Instant::now();
+        loop {
+            match serialport::new(console_port, 1200).timeout(Duration::from_millis(100)).open() {
+                Ok(p) => {
+                    std::thread::sleep(Duration::from_millis(200));
+                    drop(p); // the port vanishes as the card resets: errors here are normal
+                    break;
+                }
+                Err(e) if t.elapsed() > Duration::from_secs(4) => {
+                    return Err(format!("could not open {console_port} for the 1200 baud touch: {e}. \
+                                        Close any other program using it, or hold BOOTSEL and tap RESET"));
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(250)),
+            }
         }
         let t = Instant::now();
         while drives.is_empty() && t.elapsed() < Duration::from_secs(20) {
