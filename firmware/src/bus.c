@@ -70,8 +70,9 @@ static uint32_t ring_t[RING_N] __attribute__((aligned(1u << RING_BITS)));
 #define STAMP_LAG_NS 160
 static uint32_t rd;
 static int dma_ch, dma_t;
-static uint32_t lat_t0;             // the stamp of the oldest cycle of ours in this service
-static bool lat_have, lat_held;     // a stamp waits; the last service left cycles behind a blit
+static uint32_t lat_bound[6];       // the bins' bounds in stamp ticks (lag taken off)
+static uint32_t lat_max_t;          // the longest since the last bus_stats, in ticks
+static bool lat_held;               // the last service left cycles behind a blit
 static int doorbell;
 static vdp_t *card;
 static volatile uint32_t tick_line;
@@ -235,6 +236,10 @@ static void mon_init(void) {
     pwm_config_set_clkdiv_int(&pc, STAMP_DIV);
     pwm_config_set_wrap(&pc, 0xFFFF);
     pwm_init(STAMP_SLICE, &pc, true);
+    static const uint32_t bound_ns[6] = {500, 1000, 1400, 2000, 5000, 10000};
+    for (int i = 0; i < 6; i++)
+        lat_bound[i] = (uint32_t)((uint64_t)(bound_ns[i] - STAMP_LAG_NS) * clock_get_hz(clk_sys) /
+                                  (STAMP_DIV * 1000000000ull));
     // The ring's channel moves one word and triggers the stamp's, which
     // copies the counter and triggers it back: a stamp for every word, in
     // step (both rings wrap at RING_N; a chain trigger keeps the addresses
@@ -271,20 +276,22 @@ static uint32_t __not_in_flash_func(stamp_of)(uint32_t i) {
     return ring_t[i];
 }
 
-// The time from the oldest cycle of ours in this service to its answer
-// staged, into the bins (Q-28's meter)
-static void __not_in_flash_func(lat_note)(void) {
-    static const uint32_t bound_ns[6] = {500, 1000, 1400, 2000, 5000, 10000};
-    uint32_t ticks = (stamp_now() - lat_t0) & 0xFFFF;
-    uint32_t ns = (uint32_t)((uint64_t)ticks * STAMP_DIV * 1000000000u / clock_get_hz(clk_sys)) + STAMP_LAG_NS;
+// The time from a cycle of ours (its stamp t0) to its answer staged, into
+// the bins (Q-28's meter). In ticks here: no division in the service.
+static void __not_in_flash_func(lat_note)(uint32_t t0) {
+    uint32_t ticks = (stamp_now() - t0) & 0xFFFF;
     int b = 0;
     if (lat_held) b = 6;                        // it waited behind a blit: long, maybe past the wrap
     else
-        while (b < 6 && ns > bound_ns[b]) b++;
+        while (b < 6 && ticks > lat_bound[b]) b++;
     st.lat_bin[b]++;
     st.lat_n++;
-    if (!lat_held && ns > st.lat_max_ns) st.lat_max_ns = ns;
-    lat_have = false;
+    if (!lat_held && ticks > lat_max_t) lat_max_t = ticks;
+    lat_held = false;
+}
+
+static uint32_t lat_ns(uint32_t ticks) {
+    return (uint32_t)((uint64_t)ticks * STAMP_DIV * 1000000000u / clock_get_hz(clk_sys)) + STAMP_LAG_NS;
 }
 
 // ---- the service: core 0, highest priority, from either interrupt ----
@@ -351,7 +358,8 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         rd = (rd + 1) % RING_N;
         st.cycles++;
         bool starts = bus_starts_blit(v, w);
-        if (starts && inp_on) stage(bus_stage(v) | (uint32_t)BUS_ST_BUSY << 8);
+        uint32_t busy = starts ? (uint32_t)BUS_ST_BUSY << 8 : 0;
+        if (starts && inp_on) stage(bus_stage(v) | busy);
         if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !v->busy) {
             uint8_t want = vdp_peek_data(v);
             st.inp_checked++;
@@ -364,10 +372,10 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         }
         if (bus_event(v, w)) {
             st.ours++;
-            if (!lat_have) {
-                lat_t0 = stamp_of(rd == 0 ? RING_N - 1 : rd - 1);
-                lat_have = true;
-            }
+            // stage its answer now: the host's next INP can be ~1.4 us away
+            // (SPEC 3.2 at 6.4 MHz), sooner than the rest of the service
+            if (inp_on) stage(bus_stage(v) | busy);
+            lat_note(stamp_of(rd == 0 ? RING_N - 1 : rd - 1));
         }
         if (starts) {                                   // its first step: a small one is done here
             st.blits++;
@@ -443,8 +451,7 @@ static void __not_in_flash_func(service)(void) {
     }
 
     if (inp_on) stage(bus_stage(v));
-    if (lat_have) lat_note();
-    lat_held = held;                            // the next service's oldest cycle waited behind a blit
+    if (held) lat_held = true;                  // the next cycle applied waited behind a blit
     gpio_put(PIN_INT, on && vdp_irq(v));
     gpio_put(PIN_FLAG, on && vdp_flag(v));
 #if VDP_SERVICE_PIN >= 0
@@ -560,12 +567,13 @@ void bus_task(void) {
 
 void bus_stats(bus_stats_t *s) {
     *s = st;
+    s->lat_max_ns = lat_max_t ? lat_ns(lat_max_t) : 0;
     s->port = port;
     s->host_on = host_on;
     s->answering = inp_on;
     st.ring_max = 0;
     st.service_max = st.tick_lag_max = st.hold_max_us = st.blit_max_us = st.blit_step_max = 0;
-    st.lat_max_ns = 0;
+    lat_max_t = 0;
 }
 
 bool bus_monitor_next(uint32_t *w, uint32_t *lost) {
@@ -619,7 +627,7 @@ void bus_clear_stats(void) {
     st.blit_bytes = st.blit_cycles = 0;
     st.blit_steps = st.blit_slow = 0;
     st.service_max = st.tick_lag_max = st.hold_max_us = st.blit_max_us = st.blit_step_max = 0;
-    st.lat_n = st.lat_max_ns = 0;
+    st.lat_n = lat_max_t = 0;
     for (int i = 0; i < 7; i++) st.lat_bin[i] = 0;
     restore_interrupts(save);
 }

@@ -144,6 +144,22 @@ So the 40 ns drive works on real hardware at 1.79 MHz. **Still open:**
 6.4 MHz (the second RP2350 as host, or the card's own host clock, Q-13)
 and the back-to-back budget.
 
+**2026-12-23, the back-to-back budget measured (ea7424b's meter, on the
+Elf at 1.79 MHz):** every I/O cycle of ours is stamped as it lands
+(a chained DMA copies a 63 MHz PWM counter beside each ring word) and
+timed to its answer staged; `s` prints the bins. busworst: 1.22 M cycles,
+none under 1 µs, 0.10 % within 6.4 MHz's 1.4 µs, 98 % in 2-5 µs, the
+longest 31 µs; out2: 7.4 M cycles, 0.03 % within 1.4 µs, 98 % in 2-5 µs,
+184 over 10 µs (behind blit steps). Both clean at 1.79 MHz (busworst 0
+wrong; out2 4 of 698k, the STATUS race), whose budget is ~5 µs. **So 6.4
+MHz would fail today:** the answer was staged only at the end of the
+whole service (line catch-up, debounce, the ring polled again).
+**Fix, not yet run on the Elf:** stage each cycle's answer as it is
+applied, in drain(), and time each cycle on its own (the bins in ticks,
+no division in the service). Expected: most cycles under 1 µs; what is
+left over is the interrupt's entry and blit steps (up to 15 µs, interrupts
+off), the next to shorten if the meter says so.
+
 ## 🟠 Before building hardware
 
 ### Q-02 · Bring-up untested on hardware
