@@ -159,6 +159,12 @@ applied, in drain(), and time each cycle on its own (the bins in ticks,
 no division in the service). Expected: most cycles under 1 µs; what is
 left over is the interrupt's entry and blit steps (up to 15 µs, interrupts
 off), the next to shorten if the meter says so.
+**2026-12-23, the fix on the Elf (busworst, 1.79 MHz):** 1.61 M cycles,
+622,674 INP reads, 0 wrong, ring peak 1. Within 1.4 µs: 40.38 % (was
+0.10 %); by bin 0 / 8,306 / 640,439 / 922,156 / 35,654 / 0 (≤0.5, 1, 1.4,
+2, 5, 10 µs), 1 longer (28.9 µs). Nothing under 0.5 µs: a fixed ~1 µs a
+cycle (the interrupt's entry, the ring, applying the cycle) is what to cut
+next for 6.4 MHz.
 
 ## 🟠 Before building hardware
 
