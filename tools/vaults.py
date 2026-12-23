@@ -213,6 +213,86 @@ ROOMS = [
         '#,1*...a.....2#',
         '#......#......#',
         '###############'], 8),
+    Room('THE SINKHOLES', [
+        '############',
+        '#@....#....#',
+        '#....O.....#',
+        '#.*........#',
+        '#......O>..#',
+        '#..O.....*.#',
+        '#.....#....#',
+        '############'], 10),
+    Room('THE GATEHOUSE', [
+        '#############',
+        '#@....#.....#',
+        '#...*.....*,#',
+        '#1..........#',
+        '######a######',
+        '#>..........#',
+        '#...........#',
+        '#.....O.....#',
+        '#...........#',
+        '#############'], 12),
+    Room('AMBER AND TEAL', [
+        '################',
+        '##@..#.#...#...#',
+        '#..,.a.....b...#',
+        '#.*..#.,*..#...#',
+        '#....#.....#...#',
+        '#1...#....2#..>#',
+        '################'], 15),
+    Room('THE CISTERN', [
+        '##############',
+        '#@..#........#',
+        '#..*....*....#',
+        '#....O..O....#',
+        '#..O.....O...#',
+        '#....*.......#',
+        '#OOOOOO.OOOOO#',
+        '#..........>.#',
+        '##############'], 18),
+    Room('THE CAUSEWAY', [
+        '#############',
+        '#@.....#....#',
+        '#...*.......#',
+        '#.......*...#',
+        '#..#.......##',
+        '#OOOOOOOOOOO#',
+        '#OOOOOOOOOOO#',
+        '#...........#',
+        '#....>#.....#',
+        '#############'], 20),
+    Room('THREE LOCKS', [
+        '###############',
+        '#@....##..#.3.#',
+        '#.*...a...b...#',
+        '#....##.*.#...#',
+        '#1....#..2#...#',
+        '####c######..##',
+        '#>........#.*.#',
+        '#.........#.,.#',
+        '###############'], 24),
+    Room('THE GALLERY', [
+        '#############',
+        '#@....#.....#',
+        '#,*.......*##',
+        '#.....,.....#',
+        '#..*..#>.O..#',
+        '#..........##',
+        '#,....*....,#',
+        '#.....#.....#',
+        '#############'], 24),
+    Room('THE DEEP VAULT', [
+        '################',
+        '#@....#....#...#',
+        '#..*..a...*.O..#',
+        '#.....#........#',
+        '#1..*.#..,...2.#',
+        '###b####.#######',
+        '#.>O...........#',
+        '#..#..*.......,#',
+        '#..#...........#',
+        '################'], 30),
 ]
 
 # ---------------------------------------------------------------- colours
@@ -364,70 +444,90 @@ def plate_img(shadow):
     return img
 
 def stairs_img(shadow):
-    """Stairs going down into the dark, in a bronze frame."""
+    """Stairs going down into the dark: four steps, each a lit edge and a
+    tread, darker as they go down, in a bronze frame."""
     img = floor_img(shadow)
+    edges, treads = [12, 11, 10, 9], [8, 7, 6, 1]
     for y in range(1, 15):
         for x in range(1, 15):
             if x in (1, 14) or y in (1, 14):
-                v = 13
-            elif x in (2, 13) or y == 2:
-                v = 15 if (y == 2 or x == 2) and not (x == 13) else 14
+                v = 13 if (x, y) not in ((1, 1), (14, 1)) else 14
+            elif y == 2:
+                v = 15 if x < 13 else 14
             else:
-                step = (y - 3) // 3                 # four steps, darker going down
+                step = min(3, (y - 3) // 3)
                 k = (y - 3) % 3
-                v = [[5, 8, 8], [8, 7, 7], [7, 6, 6], [6, 1, 1]][min(step, 3)][k]
-                if x == 3 or x == 12:
-                    v = [7, 6, 1, 1][min(step, 3)]
+                v = edges[step] if k == 0 else treads[step] if k == 1 else (treads[step + 1] if step < 3 else 1)
+                if x in (2, 13):
+                    v = 2 if step < 2 else 1
             img[y][x] = v
     return img
 
-def hole_img(shadow):
-    """A pit: a ragged rim, its far wall lit, the dark below."""
+def hole_img(shadow, nb=(False, False, False, False)):
+    """A pit: a ragged rim where it meets the floor, its far (north) wall lit,
+    the dark below. nb: holes to the north, east, south, west: no rim there,
+    so a row of holes is one chasm."""
+    n, e, so, w = nb
     img = floor_img(shadow)
     rim = [2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 2, 2]
     for y in range(16):
         for x in range(16):
-            ex = min(x, 15 - x)
-            ey = min(y, 15 - y)
-            if ex >= rim[y] and ey >= rim[x]:
+            inx = (x >= rim[y] or w) and (15 - x >= rim[y] or e)
+            iny = (y >= rim[x] or n) and (15 - y >= rim[x] or so)
+            if inx and iny:
                 img[y][x] = 1
-    for x in range(16):                             # the far wall of the pit
-        top = next((y for y in range(16) if img[y][x] == 1), None)
-        if top is not None:
-            for y in range(top, min(16, top + 4)):
-                if img[y][x] == 1:
-                    img[y][x] = 3 if y - top < 2 else 2
+    if not n:                                       # the far wall of the pit
+        for x in range(16):
+            top = next((y for y in range(16) if img[y][x] == 1), None)
+            if top is not None:
+                for y in range(top, min(16, top + 4)):
+                    if img[y][x] == 1:
+                        img[y][x] = 3 if y - top < 2 else 2
     return img
 
-def block_img(img=None, sunk=0):
-    """A sandstone block, bevelled, with a shadow below and to the right,
-    over img (or clear). sunk 1-3: going down into a hole (smaller, darker)."""
+MARK_PTS = [(7, 4), (8, 4), (6, 5), (9, 5), (6, 6), (9, 6), (7, 7), (8, 7)]
+
+def block_img(img=None, sunk=0, glow=False):
+    """A sandstone block seen from above and a little in front: its top, its
+    darker front face, a shadow below and to the right, over img (or clear).
+    glow: resting on a plate, its mark and its foot lit in the plate's colour.
+    sunk 1-3: going down into a hole (smaller, darker)."""
     out = [row[:] for row in img] if img else blank(0)
-    m = [1, 2, 3, 4][sunk]
-    dark = sunk >= 2
-    for y in range(m, 16 - m + (1 if not sunk else 0)):
-        for x in range(m, 16 - m + (1 if not sunk else 0)):
-            if not sunk and (x == 15 or y == 15):
-                if x > m and y > m:
+    if sunk:
+        m = [0, 2, 3, 5][sunk]
+        for y in range(m, 16 - m):
+            for x in range(m, 16 - m):
+                e = x in (m, 15 - m) or y in (m, 15 - m)
+                out[y][x] = 2 if e else [11, 10, 9, 9][sunk] if y < 11 - m // 2 else [9, 9, 2, 2][sunk]
+        return out
+    for y in range(0, 16):
+        for x in range(0, 16):
+            if x == 15 or y == 15:
+                if x > 1 and y > 1:
                     out[y][x] = 1                   # shadow
                 continue
-            e0, e1 = m, 14 - m if not sunk else 15 - m
-            if x in (e0, e1) or y in (e0, e1):
+            if x == 0 or x == 14 or y == 0:
                 v = 2
-            elif y == e0 + 1 or x == e0 + 1:
-                v = 12 if not dark else 11
-            elif y == e1 - 1 or x == e1 - 1:
-                v = 9
-            else:
-                v = 11 if (x + y) < 15 else 10
-                if dark:
-                    v -= 1
-                if hsh(x, y, 11) % 17 == 0:
-                    v = 10 if v == 11 else 9
+            elif y <= 9:                            # the top
+                if y == 1 or x == 1:
+                    v = 12
+                elif x == 13 or y == 9:
+                    v = 10
+                else:
+                    v = 11 if hsh(x, y, 11) % 13 else 10
+            elif y == 14:
+                v = 2
+            else:                                   # the front face
+                v = 9 if y < 13 else 2
+                if y == 10:
+                    v = 10
+                if x in (1, 13) and y < 13:
+                    v = 9
+                if glow and y == 13:
+                    v = 15
             out[y][x] = v
-    if not sunk:                                    # a carved mark: the vault's sign
-        for x, y in [(7, 6), (8, 6), (6, 7), (9, 7), (6, 8), (9, 8), (7, 9), (8, 9)]:
-            out[y][x] = 9
+    for x, y in MARK_PTS:
+        out[y][x] = 15 if glow else 9
     return out
 
 def filled_img(shadow):
@@ -441,8 +541,8 @@ def filled_img(shadow):
                 img[y][x] = 9
             else:
                 img[y][x] = 10 if hsh(x, y, 5) % 11 else 9
-    for x, y in [(7, 6), (8, 6), (6, 7), (9, 7), (6, 8), (9, 8), (7, 9), (8, 9)]:
-        img[y][x] = 9
+    for x, y in MARK_PTS:
+        img[y + 2][x] = 9
     return img
 
 def door_img(orient, opened, shadow):
@@ -537,59 +637,59 @@ def wall_img(nb):
 EXPLORER = {
     'down': [
         '................',
-        '......aaaa......',
-        '....aabbbbaa....',
-        '...abbccccbba...',
-        '...abccddccba...',
-        '..abbcgggggcba..',
-        '..abcgffffffgba.',
-        '..abgfhfffhfgba.',
-        '..abgfffffffgba.',
-        '..abbgfffffgbba.',
-        '..aabbeeeeebbaa.',
-        '..akbbbcccbbbka.',
-        '..akkbiiiiibkka.',
-        '...abbbbbbbbba..',
-        '....ajja.ajja...',
-        '.....mmm.mmm....'],
+        '.......aa.......',
+        '......acca......',
+        '.....acdcca.....',
+        '....acddccca....',
+        '...abceeeecba...',
+        '...abeffffeba...',
+        '..abcfhffhfcba..',
+        '..abcffgffgcba..',
+        '..abbcffffcbba..',
+        '.abbcceeeeccbba.',
+        '.abcciiiiiicclla',
+        '.aabcccccccclyla',
+        '..abbbbbbbbbaaa.',
+        '...ajja..ajja...',
+        '....mm....mm....'],
     'up': [
         '................',
-        '......aaaa......',
-        '....aabbbbaa....',
-        '...abbccccbba...',
-        '...abccddccba...',
+        '.......aa.......',
+        '......acca......',
+        '.....acdcca.....',
+        '....acddccca....',
+        '...abcdddccba...',
+        '...abcddcccba...',
+        '..abccdccccbba..',
+        '..abcccccccbba..',
         '..abbccccccbba..',
-        '..abccccccccba..',
-        '..abccbbbbccba..',
-        '..abcbiiiibcba..',
-        '..abbiiiiiibba..',
-        '..aabiiiiiibaa..',
-        '..abbbiiiibbba..',
-        '..abbbbbbbbbba..',
-        '...abbbbbbbba...',
-        '....ajja.ajja...',
-        '.....mmm.mmm....'],
+        '.abbbcccccbbbba.',
+        'allcciiiiiiccba.',
+        'alylcccccccccba.',
+        '.aaabbbbbbbbba..',
+        '...ajja..ajja...',
+        '....mm....mm....'],
     'left': [
         '................',
-        '......aaaa......',
-        '....aabbbbaa....',
-        '...abccccbbba...',
-        '..abccddcccba...',
-        '..agggcccccbba..',
-        '.agffgccccccba..',
-        '.afhfgbcccccba..',
-        '.afffgbbccccba..',
-        '..aggbbbbcccba..',
-        '..aklbbeeebbba..',
-        '.akllkbbbbbbba..',
-        '..akkbiiiibbba..',
-        '...abbbbbbbba...',
-        '....ajja.ajja...',
-        '.....mmm.mmm....'],
+        '.........aa.....',
+        '........acca....',
+        '.......acdca....',
+        '.....aacddcca...',
+        '....abceedccba..',
+        '...aeffeecccba..',
+        '...afhffecccba..',
+        '...afgffecccba..',
+        '....aaffcccbba..',
+        '....abbccccbba..',
+        '..aallbiiicbba..',
+        '..alylbccccbba..',
+        '...aaabbbbbba...',
+        '.....ajjaajja...',
+        '......mm..mm....'],
 }
 EXPLORER['right'] = [r[::-1] for r in EXPLORER['left']]
 ECOL = {'.': 0, 'a': E0 + 1, 'b': E0 + 2, 'c': E0 + 3, 'd': E0 + 4, 'e': E0 + 5, 'f': E0 + 7, 'g': E0 + 6,
-        'h': E0 + 8, 'i': E0 + 9, 'j': E0 + 10, 'k': E0 + 12, 'l': E0 + 11, 'm': E0 + 13}
+        'h': E0 + 8, 'i': E0 + 9, 'j': E0 + 10, 'l': E0 + 12, 'y': E0 + 11, 'm': E0 + 13}
 
 def sprite(rows):
     return [[ECOL[ch] for ch in r] for r in rows]
@@ -676,10 +776,11 @@ def cell_img(desc):
     if kind == 'wall':
         return wall_img(dict(desc[1]))
     if kind == 'block':
-        return block_img(cell_img(desc[1]))
+        under = desc[1]
+        return block_img(cell_img(under), glow=under[0] == 'plate')
     sh = desc[-1]
     return {'floor': lambda: floor_img(sh), 'rough': lambda: rough_img(sh), 'plate': lambda: plate_img(sh),
-            'stairs': lambda: stairs_img(sh), 'hole': lambda: hole_img(sh), 'filled': lambda: filled_img(sh),
+            'stairs': lambda: stairs_img(sh), 'hole': lambda: hole_img(desc[1], desc[2]), 'filled': lambda: filled_img(sh),
             'door': lambda: door_img(desc[2], desc[3], sh)}[kind]()
 
 def terrain_of(desc):
@@ -725,7 +826,8 @@ def base_desc(room, p):
     if t == STAIRS:
         return ('stairs', shadow)
     if t == HOLE:
-        return ('hole', shadow)
+        nb = tuple(room.T[p + d] == HOLE for d in (-W, 1, W, -1))
+        return ('hole', shadow, nb)
     if t == PLATE:
         return ('plate', room.pair[p], shadow)
     if t == DOOR:
@@ -806,6 +908,7 @@ TEXTS = {
                (28, 31, B_TEXT, 'ANY KEY')],
     'T_CLR': [(28, 0, B_GOOD, '  CLEARED IN'.ljust(40)), (28, 17, B_GOOD, 'MOVES')],
     'T_PERF': [(28, 23, B_NUM, 'PERFECT!')],
+    'T_OVER': [(28, 23, B_DIM, 'PAR')],
     'T_ON': [(28, 33, B_TEXT, 'IN: ON')],
     'T_END': [(28, 32, B_TEXT, 'IN: END')],
     'T_LOGO': [(3 + r, 3, 0, row) for r, row in enumerate(LOGO_ROWS)],

@@ -23,7 +23,7 @@ const names = [];
 // gems: the board falling in, then the demo's first moves
 // lander: the ground made, then the autopilot's first seconds
 // artillery: the world made, then the demo's first shot
-// vaults: the title, then (left alone) the demo's first room and its slides
+// vaults: the title, then (left alone) the demo's first two rooms, slides and all
 const DEMOS = { 'out2.asm': 700, 'out2-pe-copper.asm': 120, 'bounce.asm': 120, 'life4.asm': 2000,
                 'snake.asm': 1100, 'gems.asm': 700, 'lander.asm': 600, 'artillery.asm': 500,
                 'vaults.asm': 1300 };

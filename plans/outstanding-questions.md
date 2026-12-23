@@ -1568,6 +1568,13 @@ was a stale `build/gems.hex` from before the last fixes, not the card. The
 model draws the same picture from that file. Run `make demo` before
 loading hex files on the Elf. So the keypad is enough for these games, and
 joysticks stay an idea.
+**Raised 2026-12-23 (VAULTS):** the sliding-block puzzle
+(`web/examples/vaults.asm`) is tested on the model only, not yet on the
+Elf. It is the first game where a key is often pressed several times
+running (undo, or shoving a block on), and the keypad byte cannot show the
+same key a third time in a row: the game says to press a spare key between,
+and IN undoes any number of times. Whether that is livable on the real
+keypad is for the bench; the card-side key read above would remove it.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →

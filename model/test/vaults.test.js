@@ -121,9 +121,38 @@ class Ref {
   }
 }
 
+// a way to the stairs longer than par (a depth-first search of the reference)
+function longer(rows, par) {
+  const go = (keys, depth) => {
+    const r = new Ref(rows);
+    for (const k of keys) if (!r.move(k)) return null;
+    if (r.won()) return keys.length > par ? keys : null;
+    if (depth === 0) return null;
+    for (let k = 0; k < 4; k++) { const p = go([...keys, k], depth - 1); if (p) return p; }
+    return null;
+  };
+  return go([], par + 3);
+}
+
 // ---- the game
 function game() {
   const g = elfGame('vaults.asm'), S = g.syms, m = g.m;
+  // every frame of play watched as lateFrames does: from leaving the wait for
+  // vertical blank to entering it again, when both waits are called from play
+  const inPlay = link => link >= S.PLAY && link < S.PLAYEND;
+  let inW = false, f0 = null, prevIn = false;
+  g.late = 0; g.watched = 0; g.worst = 0;
+  const step = m.step.bind(m);
+  m.step = () => {
+    if (m.cpu.p === 3 && m.cpu.r[3] === S.WAITVB && !inW) {
+      inW = true;
+      const isIn = inPlay(m.cpu.r[6]);
+      if (f0 !== null && isIn && prevIn) { g.watched++; if (m.vdp.frames > f0) g.late++; }
+      prevIn = isIn;
+    }
+    step();
+    if (inW && m.cpu.p === 5) { inW = false; f0 = m.vdp.frames; }
+  };
   const byte = a => g.out.get(a) ?? 0;
   g.at = label => m.cpu.p === 3 && m.cpu.r[3] === S[label];
   // a key on the keypad as a player presses it: the same key a third time
@@ -262,6 +291,8 @@ test('VAULTS: every room solved in par through the keypad, the game against the 
   assert.equal(g.row(1).trim(), 'EVERY VAULT IS OPEN. WELL DONE!');
   assert.equal(g.v('V_ALL'), 1);
   for (let i = 0; i < ROOMS.length; i++) assert.equal(g.m.mem[0x7330 + i], ROOMS[i].par, `room ${i + 1}: best = par`);
+  assert.ok(g.watched > 1000, `frames of play watched: ${g.watched}`);
+  assert.equal(g.late, 0, `${g.late} of ${g.watched} frames of play ran past vertical blank`);
   assert.equal(g.io.qEdges, 0, 'Q never moved');
 });
 
@@ -284,6 +315,15 @@ test('VAULTS: undo (5 and IN) and the room again restore exactly what was', () =
     }
     for (let j = 1; j < sol.length; j++) { ref.move(sol[j]); g.play(KEYS[sol[j]], `${room.name}: again ${j + 1}`); }
     assert.equal(g.v('V_CLEAR'), 1, `${room.name}: cleared after the undo`);
+    if (i === 0) {                             // over par: the par said
+      g.play(0, 'the room again'); ref.reset();
+      const path = longer(room.rows, room.par);
+      assert.ok(path, 'a longer way to the stairs');
+      for (const k of path) { ref.move(k); g.play(KEYS[k], 'the longer way'); }
+      assert.equal(g.v('V_CLEAR'), 1);
+      g.check(i, ref, 'cleared over par');
+      assert.match(g.row(28), new RegExp(`CLEARED IN ${String(path.length).padStart(3, '0')} +MOVES +PAR ${String(room.par).padStart(3, '0')}`));
+    }
     g.play(5, 'undo the last move of a cleared room');
     ref.undo();
     assert.equal(g.v('V_CLEAR'), 0);
@@ -296,6 +336,7 @@ test('VAULTS: undo (5 and IN) and the room again restore exactly what was', () =
     g.check(i, ref, `${room.name}: nothing undone`);
     g.leave();
   });
+  assert.equal(g.late, 0, `${g.late} of ${g.watched} frames of play ran past vertical blank`);
 });
 
 test('VAULTS: random keys in every room, move by move against the reference', () => {
@@ -321,6 +362,7 @@ test('VAULTS: random keys in every room, move by move against the reference', ()
     }
     g.leave();
   });
+  assert.equal(g.late, 0, `${g.late} of ${g.watched} frames of play ran past vertical blank`);
 });
 
 test('VAULTS: C and D choose among the rooms reached', () => {

@@ -44,7 +44,7 @@ order = {'out2.asm': 0, 'out2-pe-copper.asm': 1, 'out2-pe.asm': 2, 'bounce.asm':
          'vaults.asm': 9}
 examples = []
 for group, folder in (('Demos', root / 'web' / 'examples'), ('Conformance suite', root / 'conformance')):
-    files = sorted(folder.glob('*.asm'), key=lambda f: (order.get(f.name, 9), f.name))
+    files = sorted(folder.glob('*.asm'), key=lambda f: (order.get(f.name, 10), f.name))
     for f in files:
         # the first sentence of the header comment, past any rule of = or -
         words = []
