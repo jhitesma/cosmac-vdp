@@ -1001,6 +1001,14 @@ listed size; another batch may have less). Not yet checked: a DMA load
 from PSRAM on the Elf (user, later 2026-12-22: out2 by DMA, then `c`, `H`
 a few times, `s`, which also covers the blit-rescue test above). Candidates to follow: the ReGIS/Tek screen (33 KB),
 anything not timed to the line; VRAM, the renderer, the rings stay in SRAM.
+**Resolved 2026-12-23, on the Elf (this firmware, out2 by DMA):** the DMA
+load from PSRAM worked (65,536 bytes, out2 ran the whole show, 0 late
+lines). Blit rescue: `c`, then `H` nine times (100 ms each), several
+during the vector balls: **203 blit steps run while the main loop was
+held, ring peak 1** (it was 1023 of 1024 before), 0 late lines, no visible
+disruption (user). INP 2 mismatches 5 of 5753, all `bus 06, meant 07`:
+the STATUS race noted in Q-03, not the bus. Q's 902 framing errors are
+out2 blinking Q with its scroller, not a fault.
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
