@@ -100,8 +100,8 @@ class LoadError(Exception):
 
 def send(p, data, fill, clock_khz, timeout, say=print, progress=None):
     """Send the stream to the card on port p (write, read, line, cmd) and arm
-    it. Only 64-byte blocks that differ from the fill go over. Shared with
-    tools/vdp-gui.py."""
+    it. Only 64-byte blocks that differ from the fill go over. The bench app
+    has the same steps in tools/vdp-bench/src/dmaload.rs."""
     p.write(b'I')
     ident = p.line()
     if not ident.startswith('cosmac-loader'):

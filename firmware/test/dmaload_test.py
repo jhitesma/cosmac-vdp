@@ -22,7 +22,7 @@ if len(s32) != 65536 or bad:
     sys.exit(1)
 print('ok   dmaload stream: %d program bytes, mirrored over 32 KB, once over 64 KB' % len(image))
 
-# send() and wait() (shared with tools/vdp-gui.py) against a fake card that
+# send() and wait() against a fake card that
 # speaks loader.c's DMA commands: the RAM it would load must be the stream.
 class FakeCard:
     def __init__(self):

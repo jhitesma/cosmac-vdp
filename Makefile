@@ -40,7 +40,7 @@ UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f77
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo bringup-pcb
+.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo bringup-pcb bench-app
 all: test fw
 
 test:
@@ -89,7 +89,6 @@ test:
 	$(PY) tools/asm1802.py web/examples/qterm.asm $(BUILD)/qterm.hex >/dev/null
 	$(PY) tools/asm1802.py web/examples/tekdemo.asm $(BUILD)/tekdemo.hex >/dev/null
 	$(PY) firmware/test/dmaload_test.py $(BUILD)/qterm.hex
-	$(PY) -m py_compile tools/vdp-gui.py && echo "ok   vdp-gui: compiles (its load steps are dmaload_test's send/wait)"
 	$(PY) tools/mkfontc.py --check
 	node firmware/test/vdp_trace.mjs $(BUILD)/vdp
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -DVDP_HOST -o $(BUILD)/vdp_test \
@@ -212,6 +211,17 @@ docs: test
 	cp $(BUILD)/bom/bom-strip.csv bringup/
 	cp $(BUILD)/bom/pcb/bom.csv bringup/pcb/
 	$(PY) -c "from PIL import Image; Image.open('$(BUILD)/testpattern.ppm').save('bringup/testpattern.png')"
+
+# the bench app (tools/vdp-bench): build/vdp-bench.exe for Windows and
+# build/vdp-bench for Linux (macOS: build it there with cargo, or in CI)
+BENCH_TARGET = $(BUILD)/vdp-bench-target
+bench-app:
+	cd tools/vdp-bench && CARGO_TARGET_DIR=$(abspath $(BENCH_TARGET)) cargo test --release
+	cd tools/vdp-bench && CARGO_TARGET_DIR=$(abspath $(BENCH_TARGET)) cargo build --release
+	cd tools/vdp-bench && CARGO_TARGET_DIR=$(abspath $(BENCH_TARGET)) cargo build --release --target x86_64-pc-windows-gnu
+	cp $(BENCH_TARGET)/release/vdp-bench $(BUILD)/vdp-bench
+	cp $(BENCH_TARGET)/x86_64-pc-windows-gnu/release/vdp-bench.exe $(BUILD)/vdp-bench.exe
+	@ls -l $(BUILD)/vdp-bench $(BUILD)/vdp-bench.exe
 
 bringup-pcb:
 	bringup/pcb/fab.sh $(BUILD)/bringup-pcb

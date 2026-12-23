@@ -267,8 +267,8 @@ COM6,1200; $p.Open(); $p.Close()`) and copy the .uf2 to the drive.
    (memory protect) down, RUN down, then `tools/vdp-dmaload.py PROGRAM.hex
    --port /dev/ttyACM1 --ram-size 32` (Linux, macOS) or
    `powershell -ExecutionPolicy Bypass -File tools\vdp-dmaload.ps1
-   PROGRAM.hex -Port COM7` (Windows), or the Load button of
-   `tools/vdp-gui.py` (any of them; also the console and reflashing), and
+   PROGRAM.hex -Port COM7` (Windows), or the bench app's Load
+   (`build/vdp-bench.exe`, `make bench-app`; also the console and reflashing), and
    RUN up when it says armed. The
    program starts at once. Check a load with `build/dmacheck.hex`
    (`make demo`): CC while it checks 0100-7FFF, then 00, or the count

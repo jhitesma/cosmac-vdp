@@ -123,11 +123,16 @@ module); the spec is the contract and hardware conforms to it.
   (`bringup/BREAKOUT.md`) (ARM toolchain + `PICO_SDK_PATH`, both in the
   dev container). Firmware milestones are tagged `fw-f1` (test pattern,
   Q terminal) to `fw-f4` (the whole card); see Q-11.
-- `tools/vdp-gui.py` is the bench tool in a window (Windows, Linux, macOS;
-  Python with Tk + pyserial): the card's console (keys go straight to it,
-  log to `build/console/`), DMA load (imports `vdp-dmaload.py`'s `send` /
-  `wait`) and reflash (1200 baud to BOOTSEL, the UF2 copied to the RP2350
-  drive, or picotool). Finds the card's two ports by VID/PID and interface.
+- `make bench-app` builds the bench app `tools/vdp-bench` (Rust, egui; one
+  executable, nothing to install): `build/vdp-bench.exe` for Windows
+  (cross-compiled with MinGW) and `build/vdp-bench` for Linux; macOS builds
+  there with cargo. The card's console (type into it; Capture to
+  `build/console/`), one-click checks that capture the answer in a window
+  ready to copy (Status, Hold test, PSRAM test, draw costs, any keys), DMA
+  load (`src/dmaload.rs`, a port of `vdp-dmaload.py`: change both) and
+  reflash (1200 baud to BOOTSEL, the UF2 copied to the RP2350 drive). It
+  finds the card's two ports by VID/PID and interface; settings in
+  `build/vdp-bench.json`.
 - `tools/vdp-dmaload.py PROGRAM.hex` loads a program by DMA through the
   card (SPEC §3.4; `--ram-size`, `--stream OUT.bin` without a card).
 - `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,

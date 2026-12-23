@@ -21,7 +21,7 @@ RUN apt-get update \
       gdb-multiarch libusb-1.0-0-dev libhidapi-dev \
       autoconf automake libtool texinfo \
       librsvg2-bin poppler-utils minicom picocom ffmpeg \
-      python3-tk python3-serial xvfb xauth \
+      xvfb xauth imagemagick \
  && rm -rf /var/lib/apt/lists/*
 
 # KiCad from the official PPA (kicad-cli, pcbnew, symbol and footprint
@@ -59,3 +59,15 @@ RUN git clone --depth 1 -b "${OPENOCD_BRANCH}" https://github.com/raspberrypi/op
  && ./configure --prefix=/usr/local --disable-werror --enable-cmsis-dap --enable-internal-jimtcl \
  && make -j"$(nproc)" && make install \
  && cd / && rm -rf /tmp/openocd
+
+# Rust for tools/vdp-bench (the bench app): Linux, and Windows .exe by
+# cross-compiling with MinGW. Its GUI needs udev, xkbcommon and GL headers;
+# Mesa's software GL lets it run under Xvfb for screenshots.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      mingw-w64 libudev-dev libxkbcommon-dev libgl-dev libgl1-mesa-dri libegl1 \
+ && rm -rf /var/lib/apt/lists/*
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path \
+      --target x86_64-pc-windows-gnu \
+ && chmod -R a+w /usr/local/rustup /usr/local/cargo
