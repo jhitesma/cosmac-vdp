@@ -51,6 +51,12 @@ typedef struct {
     // ~200 us though the average is ~1 us)
     uint32_t blit_steps, blit_slow;     // all of them, those over 20 us
     uint32_t blit_rescues;              // times the main loop was held and an interrupt stepped the blit
+    // Q-28's back-to-back budget: the time from an I/O cycle of ours (its
+    // TPB) to the next answer staged, taken for the oldest such cycle in each
+    // service. Bins up to 0.5, 1, 1.4 (the 6.4 MHz budget), 2, 5 (the 1.79
+    // MHz budget), 10 us, then longer (or behind a blit, or past the timer).
+    uint32_t lat_n, lat_bin[7];
+    uint32_t lat_max_ns;                // the longest, since the last bus_stats
     struct {
         uint32_t us;                    // its length by the microsecond timer
         uint32_t at_ms;                 // when (ms since boot)

@@ -2,6 +2,7 @@
 #include "bus.h"
 
 #include "hardware/dma.h"
+#include "hardware/pwm.h"
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/pio.h"
@@ -58,8 +59,19 @@
 #endif
 
 static uint32_t ring[RING_N] __attribute__((aligned(1u << RING_BITS)));
+// Each ring word's arrival time (Q-28's meter): a second DMA channel,
+// chained to the ring's, copies a free PWM counter here after every word.
+// STAMP_SLICE's pins are never PWM, so it only counts: clk_sys / 4 (15.9 ns
+// at 252 MHz), wrapping every 1.04 ms. A stamp lands ~160 ns after its TPB
+// rose (bus_mon's [31] and the DMA), added back in STAMP_LAG_NS.
+static uint32_t ring_t[RING_N] __attribute__((aligned(1u << RING_BITS)));
+#define STAMP_SLICE 11
+#define STAMP_DIV 4
+#define STAMP_LAG_NS 160
 static uint32_t rd;
-static int dma_ch;
+static int dma_ch, dma_t;
+static uint32_t lat_t0;             // the stamp of the oldest cycle of ours in this service
+static bool lat_have, lat_held;     // a stamp waits; the last service left cycles behind a blit
 static int doorbell;
 static vdp_t *card;
 static volatile uint32_t tick_line;
@@ -219,14 +231,60 @@ static void mon_init(void) {
     sm_config_set_jmp_pin(&c, PIN_TPB);
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
     pio_sm_init(PIO_MON, SM, off, &c);
+    pwm_config pc = pwm_get_default_config();
+    pwm_config_set_clkdiv_int(&pc, STAMP_DIV);
+    pwm_config_set_wrap(&pc, 0xFFFF);
+    pwm_init(STAMP_SLICE, &pc, true);
+    // The ring's channel moves one word and triggers the stamp's, which
+    // copies the counter and triggers it back: a stamp for every word, in
+    // step (both rings wrap at RING_N; a chain trigger keeps the addresses
+    // and reloads the count of 1).
     dma_ch = dma_claim_unused_channel(true);
+    dma_t = dma_claim_unused_channel(true);
     dma_channel_config d = dma_channel_get_default_config((uint)dma_ch);
     channel_config_set_transfer_data_size(&d, DMA_SIZE_32);
     channel_config_set_read_increment(&d, false);
     channel_config_set_write_increment(&d, true);
     channel_config_set_ring(&d, true, RING_BITS);
     channel_config_set_dreq(&d, pio_get_dreq(PIO_MON, SM, false));
-    dma_channel_configure((uint)dma_ch, &d, ring, &PIO_MON->rxf[SM], dma_encode_endless_transfer_count(), true);
+    channel_config_set_chain_to(&d, (uint)dma_t);
+    dma_channel_config t = dma_channel_get_default_config((uint)dma_t);
+    channel_config_set_transfer_data_size(&t, DMA_SIZE_32);
+    channel_config_set_read_increment(&t, false);
+    channel_config_set_write_increment(&t, true);
+    channel_config_set_ring(&t, true, RING_BITS);
+    channel_config_set_chain_to(&t, (uint)dma_ch);
+    dma_channel_configure((uint)dma_t, &t, ring_t, &pwm_hw->slice[STAMP_SLICE].ctr, 1, false);
+    dma_channel_configure((uint)dma_ch, &d, ring, &PIO_MON->rxf[SM], 1, true);
+}
+
+static inline uint32_t stamp_now(void) { return pwm_hw->slice[STAMP_SLICE].ctr; }
+
+// The stamp of ring word i: its channel runs right after the word lands,
+// so wait for it a moment (never long: a few bus clocks)
+static uint32_t __not_in_flash_func(stamp_of)(uint32_t i) {
+    for (int n = 0; n < 32; n++) {
+        uint32_t w = (uint32_t)((dma_hw->ch[dma_t].write_addr - (uintptr_t)ring_t) / 4) % RING_N;
+        if (w != i) break;
+        busy_wait_at_least_cycles(4);
+    }
+    return ring_t[i];
+}
+
+// The time from the oldest cycle of ours in this service to its answer
+// staged, into the bins (Q-28's meter)
+static void __not_in_flash_func(lat_note)(void) {
+    static const uint32_t bound_ns[6] = {500, 1000, 1400, 2000, 5000, 10000};
+    uint32_t ticks = (stamp_now() - lat_t0) & 0xFFFF;
+    uint32_t ns = (uint32_t)((uint64_t)ticks * STAMP_DIV * 1000000000u / clock_get_hz(clk_sys)) + STAMP_LAG_NS;
+    int b = 0;
+    if (lat_held) b = 6;                        // it waited behind a blit: long, maybe past the wrap
+    else
+        while (b < 6 && ns > bound_ns[b]) b++;
+    st.lat_bin[b]++;
+    st.lat_n++;
+    if (!lat_held && ns > st.lat_max_ns) st.lat_max_ns = ns;
+    lat_have = false;
 }
 
 // ---- the service: core 0, highest priority, from either interrupt ----
@@ -304,7 +362,13 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
                 st.wrong_staged = (uint8_t)staged;
             }
         }
-        if (bus_event(v, w)) st.ours++;
+        if (bus_event(v, w)) {
+            st.ours++;
+            if (!lat_have) {
+                lat_t0 = stamp_of(rd == 0 ? RING_N - 1 : rd - 1);
+                lat_have = true;
+            }
+        }
         if (starts) {                                   // its first step: a small one is done here
             st.blits++;
             st.blit_bytes += (uint64_t)v->blt.w * v->blt.h;
@@ -379,6 +443,8 @@ static void __not_in_flash_func(service)(void) {
     }
 
     if (inp_on) stage(bus_stage(v));
+    if (lat_have) lat_note();
+    lat_held = held;                            // the next service's oldest cycle waited behind a blit
     gpio_put(PIN_INT, on && vdp_irq(v));
     gpio_put(PIN_FLAG, on && vdp_flag(v));
 #if VDP_SERVICE_PIN >= 0
@@ -499,6 +565,7 @@ void bus_stats(bus_stats_t *s) {
     s->answering = inp_on;
     st.ring_max = 0;
     st.service_max = st.tick_lag_max = st.hold_max_us = st.blit_max_us = st.blit_step_max = 0;
+    st.lat_max_ns = 0;
 }
 
 bool bus_monitor_next(uint32_t *w, uint32_t *lost) {
@@ -552,6 +619,8 @@ void bus_clear_stats(void) {
     st.blit_bytes = st.blit_cycles = 0;
     st.blit_steps = st.blit_slow = 0;
     st.service_max = st.tick_lag_max = st.hold_max_us = st.blit_max_us = st.blit_step_max = 0;
+    st.lat_n = st.lat_max_ns = 0;
+    for (int i = 0; i < 7; i++) st.lat_bin[i] = 0;
     restore_interrupts(save);
 }
 

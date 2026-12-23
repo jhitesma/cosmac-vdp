@@ -192,6 +192,19 @@ static void status(void) {
                (unsigned long)b.inp_wrong, b.inp_wrong ? "" : "\n");
     if (b.inp_wrong)
         printf(" (last: bus %02X, meant %02X, staged %02X)\n", b.wrong_got, b.wrong_want, b.wrong_staged);
+    if (b.lat_n) {
+        // Q-28: TPB of a cycle of ours to the next answer staged. The budget
+        // is the time to the next INP's N: ~1.4 us at 6.4 MHz, ~5 at 1.79.
+        uint32_t fast = b.lat_bin[0] + b.lat_bin[1] + b.lat_bin[2];
+        printf("  staging after a cycle (Q-28): %lu, the longest %lu.%02lu us; by 0.5 / 1 / 1.4 / 2 / 5 / 10 us:"
+               " %lu / %lu / %lu / %lu / %lu / %lu, longer %lu; within 6.4 MHz's 1.4 us: %lu.%02lu %%\n",
+               (unsigned long)b.lat_n, (unsigned long)(b.lat_max_ns / 1000),
+               (unsigned long)(b.lat_max_ns % 1000 / 10), (unsigned long)b.lat_bin[0],
+               (unsigned long)b.lat_bin[1], (unsigned long)b.lat_bin[2], (unsigned long)b.lat_bin[3],
+               (unsigned long)b.lat_bin[4], (unsigned long)b.lat_bin[5], (unsigned long)b.lat_bin[6],
+               (unsigned long)((uint64_t)fast * 100 / b.lat_n),
+               (unsigned long)((uint64_t)fast * 10000 / b.lat_n % 100));
+    }
     static const char *const rel[] = {"at once", "after 31 PIO cycles", "never"};
     printf("  /CLEAR and host power: filter %s (f), %lu and %lu blips under 100 us, host off %lu times;"
            " DOUT zeroed %s after an INP (z)\n"
