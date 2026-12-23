@@ -131,8 +131,10 @@ module); the spec is the contract and hardware conforms to it.
   ready to copy (Status, Hold test, PSRAM test, draw costs, any keys), DMA
   load (`src/dmaload.rs`, a port of `vdp-dmaload.py`: change both) and
   reflash (1200 baud to BOOTSEL, the UF2 copied to the RP2350 drive). It
-  finds the card's two ports by VID/PID and interface; settings in
-  `build/vdp-bench.json`.
+  finds the card's two ports by VID/PID and interface. Not tied to the repo:
+  its programs, firmware and output folders are settings, defaulting to
+  `build/`, `build/fw/`, `build/console/` in the repo and to `programs/`,
+  `firmware/` beside it and Documents elsewhere (a release).
 - `tools/vdp-dmaload.py PROGRAM.hex` loads a program by DMA through the
   card (SPEC §3.4; `--ram-size`, `--stream OUT.bin` without a card).
 - `make docs` regenerates `bringup/wiring.svg`, `bringup/buscard.svg`,

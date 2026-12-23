@@ -63,6 +63,10 @@ struct Settings {
     wait_s: String,
     uf2: String,
     custom: String,
+    /// Folders; empty = the default (Dirs).
+    prog_dir: String,
+    fw_dir: String,
+    out_dir: String,
 }
 
 impl Default for Settings {
@@ -78,6 +82,9 @@ impl Default for Settings {
             wait_s: "60".into(),
             uf2: String::new(),
             custom: "s".into(),
+            prog_dir: String::new(),
+            fw_dir: String::new(),
+            out_dir: String::new(),
         }
     }
 }
@@ -97,8 +104,9 @@ struct Shown {
 }
 
 struct App {
-    root: PathBuf,
+    dirs: Dirs,
     s: Settings,
+    last_list: Instant,
     con: Arc<Console>,
     want_console: bool,
     ports: Vec<String>,
@@ -118,16 +126,63 @@ struct App {
     uf2s: Vec<String>,
 }
 
-/// The repo: the first folder up from the executable (or the working
-/// folder) that holds SPEC.md; else the executable's folder.
-fn find_root() -> PathBuf {
+/// Where things are by default. In the repo (a folder up from the
+/// executable or the working folder holds SPEC.md and firmware/): its
+/// build folders. Elsewhere (a release): programs/ and firmware/ beside
+/// the executable if they are there (else the executable's folder),
+/// output in Documents/COSMAC VDP, settings in the user's config folder.
+struct Dirs {
+    prog: PathBuf,
+    fw: PathBuf,
+    out: PathBuf,
+    settings: PathBuf,
+}
+
+fn find_repo() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    for start in exe.iter().cloned().chain(std::env::current_dir().ok()) {
-        if let Some(r) = start.ancestors().find(|d| d.join("SPEC.md").is_file()) {
-            return r.to_path_buf();
+    exe.into_iter().chain(std::env::current_dir().ok()).find_map(|start| {
+        start
+            .ancestors()
+            .find(|d| d.join("SPEC.md").is_file() && d.join("firmware").is_dir())
+            .map(Path::to_path_buf)
+    })
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+impl Dirs {
+    fn find() -> Dirs {
+        if let Some(r) = find_repo() {
+            let b = r.join("build");
+            return Dirs { prog: b.clone(), fw: b.join("fw"), out: b.join("console"), settings: b.join("vdp-bench.json") };
+        }
+        let exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let beside = |n: &str| if exe.join(n).is_dir() { exe.join(n) } else { exe.clone() };
+        let docs = home().map(|h| if h.join("Documents").is_dir() { h.join("Documents") } else { h });
+        let config = if cfg!(windows) {
+            std::env::var_os("APPDATA").map(PathBuf::from)
+        } else if cfg!(target_os = "macos") {
+            home().map(|h| h.join("Library").join("Application Support"))
+        } else {
+            std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| home().map(|h| h.join(".config")))
+        };
+        Dirs {
+            prog: beside("programs"),
+            fw: beside("firmware"),
+            out: docs.unwrap_or_else(|| exe.clone()).join("COSMAC VDP"),
+            settings: config.map(|c| c.join("cosmac-vdp")).unwrap_or_else(|| exe.clone()).join("vdp-bench.json"),
         }
     }
-    exe.unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// A folder setting: its value, or the default when empty.
+fn or_default(v: &str, d: &Path) -> PathBuf {
+    if v.trim().is_empty() { d.to_path_buf() } else { PathBuf::from(v.trim()) }
 }
 
 /// YYYYMMDD-HHMMSS (UTC), for file names.
@@ -200,8 +255,8 @@ fn run_keys(con: &Console, keys: &str) -> Result<(), String> {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let root = find_root();
-        let s: Settings = std::fs::read_to_string(Self::settings_path(&root))
+        let dirs = Dirs::find();
+        let s: Settings = std::fs::read_to_string(&dirs.settings)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
@@ -209,8 +264,9 @@ impl App {
         *con.repaint.lock().unwrap() = Some(cc.egui_ctx.clone());
         let (tx, rx) = channel();
         let mut app = App {
-            root,
+            dirs,
             s,
+            last_list: Instant::now(),
             con,
             want_console: true,
             ports: vec![],
@@ -230,30 +286,59 @@ impl App {
             uf2s: vec![],
         };
         app.rescan();
-        if app.s.hex.is_empty() {
-            app.s.hex = app.root.join("build").join("out2.hex").to_string_lossy().into_owned();
-        }
-        if app.s.uf2.is_empty() {
-            app.s.uf2 = app.root.join("build").join("fw").join("cosmac_vdp.uf2").to_string_lossy().into_owned();
-        }
+        app.pick_defaults();
         app
     }
 
-    fn settings_path(root: &Path) -> PathBuf {
-        let b = root.join("build");
-        if b.is_dir() { b.join("vdp-bench.json") } else { root.join("vdp-bench.json") }
+    fn prog_dir(&self) -> PathBuf {
+        or_default(&self.s.prog_dir, &self.dirs.prog)
+    }
+    fn fw_dir(&self) -> PathBuf {
+        or_default(&self.s.fw_dir, &self.dirs.fw)
+    }
+
+    /// The program and firmware files when none is chosen or the chosen one
+    /// is gone: out2.hex / cosmac_vdp.uf2 if there, else the first listed.
+    fn pick_defaults(&mut self) {
+        let pick = |cur: &str, dir: PathBuf, name: &str, all: &[String]| -> String {
+            if !cur.is_empty() && Path::new(cur).is_file() {
+                return cur.to_string();
+            }
+            let p = dir.join(name);
+            if p.is_file() {
+                return p.to_string_lossy().into_owned();
+            }
+            all.first().cloned().unwrap_or_default()
+        };
+        self.s.hex = pick(&self.s.hex, self.prog_dir(), "out2.hex", &self.hexes);
+        self.s.uf2 = pick(&self.s.uf2, self.fw_dir(), "cosmac_vdp.uf2", &self.uf2s);
     }
 
     fn save_settings(&self) {
+        if let Some(d) = self.dirs.settings.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
         if let Ok(t) = serde_json::to_string_pretty(&self.s) {
-            let _ = std::fs::write(Self::settings_path(&self.root), t);
+            let _ = std::fs::write(&self.dirs.settings, t);
         }
     }
 
-    fn out_dir(&self) -> PathBuf {
-        let d = self.root.join("build").join("console");
-        let _ = std::fs::create_dir_all(&d);
-        d
+    /// The output folder, made if missing; None (and said) if it cannot be.
+    fn out_dir(&mut self) -> Option<PathBuf> {
+        let d = or_default(&self.s.out_dir, &self.dirs.out);
+        match std::fs::create_dir_all(&d) {
+            Ok(()) => Some(d),
+            Err(e) => {
+                self.say(format!("output folder {}: {e} (set it under Folders)", d.display()));
+                None
+            }
+        }
+    }
+
+    fn list_files(&mut self) {
+        self.hexes = list(&self.prog_dir(), "hex");
+        self.uf2s = list(&self.fw_dir(), "uf2");
+        self.last_list = Instant::now();
     }
 
     fn rescan(&mut self) {
@@ -267,8 +352,7 @@ impl App {
                 self.s.loader = l;
             }
         }
-        self.hexes = list(&self.root.join("build"), "hex");
-        self.uf2s = list(&self.root.join("build").join("fw"), "uf2");
+        self.list_files();
     }
 
     fn say(&mut self, s: impl Into<String>) {
@@ -317,7 +401,8 @@ impl App {
         if !self.start("quick") {
             return;
         }
-        let (con, tx, dir) = (self.con.clone(), self.tx.clone(), self.out_dir());
+        let dir = self.out_dir();
+        let (con, tx) = (self.con.clone(), self.tx.clone());
         std::thread::spawn(move || {
             let at = con.mark();
             let r = run_keys(&con, &keys);
@@ -327,8 +412,8 @@ impl App {
                 con.wait_quiet(at, Duration::from_millis(quiet), Duration::from_millis(max));
                 let text = con.text_since(at);
                 let slug: String = title.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
-                let path = dir.join(format!("{slug}-{}.txt", stamp()));
-                let path = std::fs::write(&path, &text).ok().map(|_| path);
+                let path = dir.map(|d| d.join(format!("{slug}-{}.txt", stamp())));
+                let path = path.filter(|p| std::fs::write(p, &text).is_ok());
                 let _ = tx.send(Msg::Result { title, text, path });
             }
             let _ = tx.send(Msg::Done);
@@ -411,7 +496,8 @@ impl App {
             self.say(format!("capture saved: {}", p.display()));
             self.results.push(Shown { title: "Capture".into(), text, path: Some(p), open: true });
         } else {
-            let p = self.out_dir().join(format!("capture-{}.txt", stamp()));
+            let Some(d) = self.out_dir() else { return };
+            let p = d.join(format!("capture-{}.txt", stamp()));
             match std::fs::File::create(&p) {
                 Ok(f) => {
                     *self.con.capture.lock().unwrap() = Some(f);
@@ -490,7 +576,7 @@ impl App {
                 let label = if cap { "Stop capture" } else { "Capture" };
                 if ui
                     .button(label)
-                    .on_hover_text("record everything the console prints to build/console/capture-*.txt")
+                    .on_hover_text("record everything the console prints to capture-*.txt in the output folder")
                     .clicked()
                 {
                     self.toggle_capture();
@@ -575,6 +661,20 @@ impl App {
             if ui.add_enabled(idle, egui::Button::new("Flash").min_size([80.0, 26.0].into())).clicked() {
                 self.flash();
             }
+            ui.separator();
+
+            egui::CollapsingHeader::new("Folders").show(ui, |ui| {
+                let (dp, df, dout) = (self.dirs.prog.clone(), self.dirs.fw.clone(), self.dirs.out.clone());
+                let mut changed = false;
+                changed |= folder_row(ui, "Programs (.hex)", &mut self.s.prog_dir, &dp);
+                changed |= folder_row(ui, "Firmware (.uf2)", &mut self.s.fw_dir, &df);
+                folder_row(ui, "Output (captures)", &mut self.s.out_dir, &dout);
+                if changed {
+                    self.list_files();
+                    self.pick_defaults();
+                }
+                ui.label(egui::RichText::new(format!("settings: {}", self.dirs.settings.display())).weak().size(11.0));
+            });
             ui.separator();
 
             ui.heading("Activity");
@@ -662,6 +762,41 @@ impl App {
     }
 }
 
+/// A folder setting: shows the folder in use (the default when empty);
+/// Browse picks one, Default clears it, Open shows it. True if changed.
+fn folder_row(ui: &mut egui::Ui, label: &str, v: &mut String, default: &Path) -> bool {
+    let mut changed = false;
+    ui.label(label);
+    ui.horizontal(|ui| {
+        let shown = or_default(v, default);
+        let mut text = shown.to_string_lossy().into_owned();
+        let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(170.0));
+        if r.changed() {
+            *v = text;
+            changed = true;
+        }
+        if ui.small_button("Browse…").clicked() {
+            if let Some(p) = rfd::FileDialog::new().set_directory(&shown).pick_folder() {
+                *v = p.to_string_lossy().into_owned();
+                changed = true;
+            }
+        }
+        if ui.add_enabled(!v.is_empty(), egui::Button::new("Default").small()).clicked() {
+            v.clear();
+            changed = true;
+        }
+        if ui.small_button("Open").clicked() {
+            let _ = std::fs::create_dir_all(&shown);
+            let cmd = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+            let _ = std::process::Command::new(cmd).arg(&shown).spawn();
+        }
+    });
+    if !or_default(v, default).is_dir() {
+        ui.label(egui::RichText::new("(not there yet)").weak().size(11.0));
+    }
+    changed
+}
+
 fn port_box(ui: &mut egui::Ui, id: &str, v: &mut String, ports: &[String]) {
     egui::ComboBox::from_id_salt(id).selected_text(if v.is_empty() { "(none)" } else { v.as_str() }).width(130.0).show_ui(ui, |ui| {
         for p in ports {
@@ -672,7 +807,8 @@ fn port_box(ui: &mut egui::Ui, id: &str, v: &mut String, ports: &[String]) {
 
 fn file_pick(ui: &mut egui::Ui, id: &str, v: &mut String, files: &[String], kind: &str, ext: &str) {
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt(id).selected_text(file_name(v)).width(190.0).show_ui(ui, |ui| {
+        let shown = if v.is_empty() { "(none: Browse, or set Folders)".to_string() } else { file_name(v) };
+        egui::ComboBox::from_id_salt(id).selected_text(shown).width(190.0).show_ui(ui, |ui| {
             for f in files {
                 ui.selectable_value(v, f.clone(), file_name(f));
             }
@@ -693,6 +829,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain();
         self.keep_connected();
+        if self.last_list.elapsed() > Duration::from_secs(2) {
+            self.list_files();
+        }
         let ctx = ui.ctx().clone();
         egui::Panel::top("top").show(ui, |ui| {
             ui.add_space(4.0);
