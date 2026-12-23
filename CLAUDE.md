@@ -114,6 +114,18 @@ module); the spec is the contract and hardware conforms to it.
   the sky back a column at a time. Art and tables from
   `tools/artillery.py`; `model/test/artillery.test.js` checks every
   launch, flight step, crater, hit and fall against a reference.
+- `web/examples/vaults.asm` is VAULTS, a sliding-block puzzle for the
+  same Elf II: 9 4 6 1 send the explorer as far as it slides (or shove the
+  block next to it), 5 or IN undo, 0 the room again, F the title, C / D
+  on the title choose a room reached; blocks fill holes, plates hold
+  doors open, rough floor stops a slide. A 4 bpp tile map of 16 x 16
+  cells (each one blit of four map words) under an 8 bpp bitmap where the
+  explorer and a sliding block are blitted a pixel at a time. Rooms, art
+  and tables from `tools/vaults.py`, whose breadth-first solver gives each
+  room's par and the demo's moves (it fails on a room it cannot solve or
+  one too short for its place; a test fails if stale);
+  `model/test/vaults.test.js` plays every solution through the keypad
+  against a reference of the rules, move by move.
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU

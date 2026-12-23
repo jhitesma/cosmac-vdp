@@ -48,7 +48,7 @@ test('life5.asm tables are what tools/life5.py writes', () => {
   execFileSync('python3', [join(root, 'tools', 'life5.py'), '--check'], { stdio: 'pipe' });
 });
 
-for (const g of ['snake', 'gems', 'lander', 'artillery']) {
+for (const g of ['snake', 'gems', 'lander', 'artillery', 'vaults']) {
   test(`${g}.asm graphics and tables are what tools/${g}.py writes`, () => {
     execFileSync('python3', [join(root, 'tools', `${g}.py`), '--check'], { stdio: 'pipe' });
   });
