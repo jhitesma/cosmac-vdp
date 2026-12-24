@@ -252,21 +252,33 @@ pub fn uf2_drives() -> Vec<PathBuf> {
 pub fn flash(uf2: &Path, console_port: &str, say: &mut dyn FnMut(String)) -> Result<(), String> {
     let mut drives = uf2_drives();
     if drives.is_empty() {
-        say(format!("card to BOOTSEL ({console_port} at 1200 baud)"));
-        // try for a few seconds: a port just closed can take a moment to free
+        // the card's console port as it is listed now: the name kept from an
+        // earlier session can be stale (Windows renumbers COM ports)
+        let found = |fallback: &str| find_ports().0.unwrap_or_else(|| fallback.to_string());
+        let mut port = found(console_port);
+        say(format!("card to BOOTSEL ({port} at 1200 baud)"));
+        // try for a few seconds: a port just closed can take a moment to free.
+        // On Windows the open itself can set 1200 baud and reset the card, then
+        // fail as the port goes ("cannot find the file"): the drive tells.
         let t = Instant::now();
         loop {
-            match serialport::new(console_port, 1200).timeout(Duration::from_millis(100)).open() {
+            match serialport::new(&port, 1200).timeout(Duration::from_millis(100)).open() {
                 Ok(p) => {
                     std::thread::sleep(Duration::from_millis(200));
                     drop(p); // the port vanishes as the card resets: errors here are normal
                     break;
                 }
-                Err(e) if t.elapsed() > Duration::from_secs(4) => {
-                    return Err(format!("could not open {console_port} for the 1200 baud touch: {e}. \
+                Err(_) if !uf2_drives().is_empty() => break, // it went to BOOTSEL anyway
+                Err(e) if t.elapsed() > Duration::from_secs(8) => {
+                    let (_, _, all) = find_ports();
+                    let listed = if all.is_empty() { "none".to_string() } else { all.join(", ") };
+                    return Err(format!("could not open {port} for the 1200 baud touch: {e} (ports now: {listed}). \
                                         Close any other program using it, or hold BOOTSEL and tap RESET"));
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(250)),
+                Err(_) => {
+                    std::thread::sleep(Duration::from_millis(250));
+                    port = found(&port);
+                }
             }
         }
         let t = Instant::now();
