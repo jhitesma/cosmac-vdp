@@ -155,12 +155,18 @@ function game() {
   };
   const byte = a => g.out.get(a) ?? 0;
   g.at = label => m.cpu.p === 3 && m.cpu.r[3] === S[label];
-  // a key on the keypad as a player presses it: the same key a third time
-  // running would not change the byte INP 4 reads, so a spare key (2) first
+  // a key on the keypad as the user's ELF II shows it (2026-12-24, on the
+  // bench): the same key twice running is not seen at all, so the byte is
+  // taken as the new key in both nibbles, the worst case. The tests never
+  // press a key the Elf would not show.
+  g.key = k => { g.io.byte = (k << 4) | k; };
   g.press = k => {
-    if ((g.io.byte & 15) === k && g.io.byte >> 4 === k) { g.key(2); g.frames(2); }
+    assert.notEqual(g.io.byte & 15, k, `key ${k} twice running: the Elf would not see it`);
     g.key(k);
   };
+  // a direction as a player gives it: its key, or 5 (the last way again)
+  // when that key was the last one pressed
+  g.go = (d, label) => g.play((g.io.byte & 15) === KEYS[d] ? 5 : KEYS[d], label);
   // a key or IN at the top of the play loop, then until it is back there
   g.play = (k, label = 'a key') => {
     assert.ok(g.until(() => g.at('PLAY'), 300), `${label}: at play`);
@@ -273,7 +279,7 @@ test('VAULTS: every room solved in par through the keypad, the game against the 
     g.check(i, ref, `${room.name}: the start`);
     sol.forEach((k, j) => {
       ref.move(k);
-      g.play(KEYS[k], `${room.name} move ${j + 1}`);
+      g.go(k, `${room.name} move ${j + 1}`);
       g.check(i, ref, `${room.name} move ${j + 1}`);
       assert.equal(g.v('V_CLEAR'), +ref.won(), `${room.name} move ${j + 1}: cleared?`);
     });
@@ -281,7 +287,7 @@ test('VAULTS: every room solved in par through the keypad, the game against the 
     assert.match(g.row(28), new RegExp(`CLEARED IN ${String(room.par).padStart(3, '0')} +MOVES +PERFECT!`));
     assert.ok(g.row(28).includes(i === ROOMS.length - 1 ? 'IN: END' : 'IN: ON'));
     if (i < ROOMS.length - 1) assert.equal(g.v('V_MAXR'), i + 1, 'the next room is reached');
-    g.play(6, 'a direction once cleared');
+    g.play((g.io.byte & 15) === 6 ? 4 : 6, 'a direction once cleared');
     assert.equal(g.v('V_E'), ref.E, 'does nothing');
     if (i < ROOMS.length - 1) g.play('IN', 'IN: on');
     else g.pressIN();
@@ -304,36 +310,39 @@ test('VAULTS: undo (5 and IN) and the room again restore exactly what was', () =
     const half = Math.max(2, sol.length >> 1), seen = [];
     for (let j = 0; j < half; j++) {
       ref.move(sol[j]);
-      g.play(KEYS[sol[j]], `${room.name} move ${j + 1}`);
+      g.go(sol[j], `${room.name} move ${j + 1}`);
       seen.push(JSON.stringify(ref.state()));
     }
     for (let j = half - 1; j >= 1; j--) {
       ref.undo();
-      g.play(j % 2 ? 5 : 'IN', `${room.name}: undo to move ${j}`);
+      g.play('IN', `${room.name}: undo to move ${j}`);
       g.check(i, ref, `${room.name}: undone to move ${j}`);
       assert.equal(JSON.stringify(ref.state()), seen[j - 1]);
     }
-    for (let j = 1; j < sol.length; j++) { ref.move(sol[j]); g.play(KEYS[sol[j]], `${room.name}: again ${j + 1}`); }
+    for (let j = 1; j < sol.length; j++) { ref.move(sol[j]); g.go(sol[j], `${room.name}: again ${j + 1}`); }
     assert.equal(g.v('V_CLEAR'), 1, `${room.name}: cleared after the undo`);
     if (i === 0) {                             // over par: the par said
       g.play(0, 'the room again'); ref.reset();
       const path = longer(room.rows, room.par);
       assert.ok(path, 'a longer way to the stairs');
-      for (const k of path) { ref.move(k); g.play(KEYS[k], 'the longer way'); }
+      for (const k of path) { ref.move(k); g.go(k, 'the longer way'); }
       assert.equal(g.v('V_CLEAR'), 1);
       g.check(i, ref, 'cleared over par');
       assert.match(g.row(28), new RegExp(`CLEARED IN ${String(path.length).padStart(3, '0')} +MOVES +PAR ${String(room.par).padStart(3, '0')}`));
     }
+    if ((g.io.byte & 15) === 5) g.play(2, 'a spare key');
     g.play(5, 'undo the last move of a cleared room');
     ref.undo();
     assert.equal(g.v('V_CLEAR'), 0);
     g.check(i, ref, `${room.name}: the winning move undone`);
-    assert.ok(g.row(28).includes('START AGAIN'), 'the keys line again');
+    assert.ok(g.row(28).includes('RESET'), 'the keys line again');
     g.play(0, 'the room again');
     ref.reset();
     g.check(i, ref, `${room.name}: started again`);
-    g.play(5, 'undo with nothing to undo');
+    g.play('IN', 'undo with nothing to undo');
     g.check(i, ref, `${room.name}: nothing undone`);
+    g.play(5, 'again, with no way yet');
+    g.check(i, ref, `${room.name}: nothing done`);
     g.leave();
   });
   assert.equal(g.late, 0, `${g.late} of ${g.watched} frames of play ran past vertical blank`);
@@ -346,15 +355,20 @@ test('VAULTS: random keys in every room, move by move against the reference', ()
   ROOMS.forEach((room, i) => {
     const ref = new Ref(room.rows);
     g.toRoom(i);
+    let last = null;                           // the last way keyed: 5 does it again
     for (let j = 0; j < 70; j++) {
       const r = rnd(20), label = `${room.name}: random key ${j}`;
-      if (r < 3) { ref.undo(); g.play(r ? 5 : 'IN', label); }
-      else if (r === 3 && j > 40) { ref.reset(); g.play(0, label); }
-      else if (r === 4) g.play([2, 3, 7, 8, 10, 11, 14][rnd(7)], label);     // keys that do nothing
-      else {
+      if (r < 2) { ref.undo(); g.play('IN', label); }
+      else if (r === 2 && (g.io.byte & 15) !== 5) { if (last !== null) ref.move(last); g.play(5, label); }
+      else if (r === 3 && j > 40 && (g.io.byte & 15) !== 0) { ref.reset(); last = null; g.play(0, label); }
+      else if (r === 4) {                      // keys that do nothing
+        const spare = [2, 3, 7, 8, 10, 11, 14].filter(k => k !== (g.io.byte & 15));
+        g.play(spare[rnd(spare.length)], label);
+      } else {
         const k = rnd(4);
         ref.move(k);
-        g.play(KEYS[k], label);
+        last = k;
+        g.go(k, label);
       }
       g.check(i, ref, label);
       assert.equal(g.v('V_CLEAR'), +ref.won(), label);

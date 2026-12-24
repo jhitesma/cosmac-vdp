@@ -169,6 +169,7 @@ demo:
 	$(PY) tools/asm1802.py bringup/hwtest/vdatatest.asm $(BUILD)/vdatatest.hex
 	$(PY) tools/asm1802.py bringup/hwtest/irqshow.asm $(BUILD)/irqshow.hex
 	$(PY) tools/asm1802.py bringup/hwtest/busworst.asm $(BUILD)/busworst.hex
+	$(PY) tools/asm1802.py bringup/hwtest/keytest.asm $(BUILD)/keytest.hex
 	$(PY) bringup/hwtest/dmacheck.py $(BUILD)/dmacheck.hex
 
 site:

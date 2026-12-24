@@ -1575,6 +1575,19 @@ running (undo, or shoving a block on), and the keypad byte cannot show the
 same key a third time in a row: the game says to press a spare key between,
 and IN undoes any number of times. Whether that is livable on the real
 keypad is for the bench; the card-side key read above would remove it.
+**2026-12-24, on the Elf (user, rooms 1-5):** worse than modelled: the
+*second* press of a key is not seen (slide right to a block, then right
+again to shove it: nothing). So on this board the 74C173 seems to latch
+the new key too, not the one before (DA clocks it as the 922's outputs
+change), and no repeat of a key is ever visible; `model/test/elfgame.js`
+models the key before, so the tests could not catch it. VAULTS now has 5
+= the last way again (6 5 6 5 ... to keep shoving) and undo on IN only,
+and its test models the worst case (the new key in both nibbles) and never
+presses a key twice running. **To settle it:** `bringup/hwtest/keytest.asm`
+(`build/keytest.hex`) shows INP 4 live on the hex display: 9 then 6
+shows 96 (the key before) or 66 (the new key twice). Then fix elfgame.js
+for every game, and check SNAKE, GEMS (a row and column key alike),
+LANDER and ARTILLERY (angles and powers like 44) for repeats.
 
 ### Q-22 · Powering the host from the card's USB — shelved
 Raised 2026-12-07 (user). The AVI Elf II's supply: barrel jack → S5 →

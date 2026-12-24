@@ -897,13 +897,26 @@ LOGO_ROWS = [' '.join(''.join(chr(LOGO_T + 31) if LOGO_FONT[ch][r][c] == '1' els
 
 # ---------------------------------------------------------------- texts
 # TEXTS records: tile row, tile column, bank, the characters (32-95)
+def row_of(row, parts):
+    # records side by side from column 0, padded with spaces to 40
+    out, col = [], 0
+    for bank, t in parts:
+        out.append((row, col, bank, t))
+        col += len(t)
+    assert col <= 40, col
+    if col < 40:
+        out[-1] = (row, out[-1][1], out[-1][2], out[-1][3] + ' ' * (40 - col))
+    return out
+
 def centre(row, bank, s):
     return (row, (40 - len(s)) // 2, bank, s)
 
 TEXTS = {
     'T_STAT': [(1, 0, B_TEXT, ' ' * 40), (1, 21, B_DIM, 'MOVES'), (1, 32, B_DIM, 'PAR')],
-    'T_HELP': [(28, 0, B_DIM, ' ' * 40), (28, 1, B_TEXT, '9 4 6 1'), (28, 9, B_DIM, 'SLIDE'), (28, 17, B_TEXT, '5'),
-               (28, 19, B_DIM, 'UNDO'), (28, 26, B_TEXT, '0'), (28, 28, B_DIM, 'START AGAIN')],
+    # the keys: the whole row in one pass (no blank first: it is drawn in
+    # the frame that undoes a cleared room's last move, with little to spare)
+    'T_HELP': row_of(28, [(B_TEXT, ' 9 4 6 1'), (B_DIM, ' SLIDE  '), (B_TEXT, '5'), (B_DIM, ' AGAIN '),
+                          (B_TEXT, 'IN'), (B_DIM, ' UNDO  '), (B_TEXT, '0'), (B_DIM, ' RESET')]),
     'T_DEMO': [(28, 0, B_DIM, ' ' * 40), (28, 1, B_GOOD, 'DEMO'), (28, 7, B_DIM, 'EVERY ROOM IN PAR'),
                (28, 31, B_TEXT, 'ANY KEY')],
     'T_CLR': [(28, 0, B_GOOD, '  CLEARED IN'.ljust(40)), (28, 17, B_GOOD, 'MOVES')],
@@ -916,7 +929,7 @@ TEXTS = {
                 centre(14, B_DIM, 'YOU SLIDE UNTIL SOMETHING STOPS YOU.'),
                 centre(16, B_DIM, 'SHOVE BLOCKS, FILL PITS, PRESS PLATES,'),
                 centre(18, B_DIM, 'AND COME TO REST ON THE STAIRS.'),
-                centre(20, B_TEXT, '9 4 6 1 SLIDE  5 OR IN UNDO  0 AGAIN'),
+                centre(20, B_TEXT, '9461 SLIDE 5 AGAIN IN UNDO 0 RESET'),
                 centre(28, B_GOOD, 'PRESS IN')],
     'T_ALL': [centre(1, B_GOOD, 'EVERY VAULT IS OPEN. WELL DONE!')],
     'T_TROOM': [(23, 0, B_TEXT, ' ' * 40), (25, 0, B_TEXT, ' ' * 40), (23, 25, B_DIM, 'PAR')],

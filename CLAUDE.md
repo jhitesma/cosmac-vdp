@@ -49,7 +49,9 @@ module); the spec is the contract and hardware conforms to it.
   ok) and `dmacheck.hex` (`dmacheck.asm` + a pattern from `dmacheck.py`:
   load it by DMA; 00 = every byte of 0100-7FFF right) and `busworst.asm`
   (SPEC §3.2's back-to-back OUT/INP at full rate, five ways, Q-28; per-test
-  error totals on the HDMI screen, the round's errors in the right digit).
+  error totals on the HDMI screen, the round's errors in the right digit)
+  and `keytest.asm` (INP 4, the keypad byte, live on the hex display: which
+  key the 74C173 keeps in the high digit).
 - Bench tools for Windows (PowerShell, nothing to install):
   `tools/vdp-dmaload.ps1` (DMA load, as `vdp-dmaload.py`),
   `tools/console-log.ps1` (record the card's console to `build/console/`),
@@ -116,7 +118,8 @@ module); the spec is the contract and hardware conforms to it.
   launch, flight step, crater, hit and fall against a reference.
 - `web/examples/vaults.asm` is VAULTS, a sliding-block puzzle in 14 rooms
   for the same Elf II: 9 4 6 1 send the explorer as far as it slides (or shove the
-  block next to it), 5 or IN undo, 0 the room again, F the title, C / D
+  block next to it), 5 the last way again (the Elf II's keypad does not
+  show one key twice running), IN undo, 0 the room again, F the title, C / D
   on the title choose a room reached; blocks fill holes, plates hold
   doors open, rough floor stops a slide. A 4 bpp tile map of 16 x 16
   cells (each one blit of four map words) under an 8 bpp bitmap where the
@@ -125,7 +128,8 @@ module); the spec is the contract and hardware conforms to it.
   room's par and the demo's moves (it fails on a room it cannot solve or
   one too short for its place; a test fails if stale);
   `model/test/vaults.test.js` plays every solution through the keypad
-  against a reference of the rules, move by move.
+  against a reference of the rules, move by move, never pressing a key
+  twice running.
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
