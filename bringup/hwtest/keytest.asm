@@ -3,8 +3,8 @@
 ; 74C173 that drives D4-D7. Which key does the 74C173 take: the one before
 ; (our games' model: press 9 then 6 and the display shows 96) or the new one
 ; again (66)? Press 9, then 6, then 6 again, and note what the display shows
-; while each key is held and after it is let go. VAULTS (2026-12-24) found
-; a second 6 unseen, so the answer decides model/test/elfgame.js's keypad.
+; while each key is held and after it is let go. On the user's Elf
+; (2026-12-24): 69, 96, 66: the key before, as model/test/elfgame.js has it.
 
         .org 0
         LDI  HIGH(buf)

@@ -155,13 +155,13 @@ function game() {
   };
   const byte = a => g.out.get(a) ?? 0;
   g.at = label => m.cpu.p === 3 && m.cpu.r[3] === S[label];
-  // a key on the keypad as the user's ELF II shows it (2026-12-24, on the
-  // bench): the same key twice running is not seen at all, so the byte is
-  // taken as the new key in both nibbles, the worst case. The tests never
-  // press a key the Elf would not show.
-  g.key = k => { g.io.byte = (k << 4) | k; };
+  // a key on the keypad as the Elf II wires it (keytest on the user's Elf,
+  // 2026-12-24: 9 6 6 read 69 96 66): the new key on D0-D3, the one before
+  // on D4-D7. A key pressed a third time running changes nothing, so the
+  // tests never press one the Elf would not show.
+  g.key = k => { g.io.byte = ((g.io.byte << 4) | k) & 0xFF; };
   g.press = k => {
-    assert.notEqual(g.io.byte & 15, k, `key ${k} twice running: the Elf would not see it`);
+    assert.notEqual(((g.io.byte << 4) | k) & 0xFF, g.io.byte, `key ${k} a third time running: the Elf would not see it`);
     g.key(k);
   };
   // a direction as a player gives it: its key, or 5 (the last way again)

@@ -7,9 +7,9 @@
 ;  Steer with the keypad's cross:      9 up
 ;                                4 left        6 right
 ;                                      1 down
-;  5 goes the last way again (the keypad cannot show the same key twice
-;  running on the ELF II, so to slide and then shove the same way press
-;  6 then 5, and 6 5 6 5 ... to keep shoving).  IN undoes the last move
+;  5 goes the last way again (the keypad cannot show the same key three
+;  times running on the ELF II, so 6 5 6 5 ... keeps going right however
+;  long it takes).  IN undoes the last move
 ;  (up to 64 of them, as often as it is pressed), 0 starts the room
 ;  again, F goes back to the title.  On the title C and D choose among
 ;  the rooms reached so far and IN enters.  A cleared room shows the
@@ -63,11 +63,11 @@
 ;    the room chosen on the title.
 ;  The keypad (AVI ELF II schematic, 2023-10-23): its MM74C922 puts the
 ;  last key on D0-D3 of INP 4 and its 74C173 the key before on D4-D7.
-;  No line says a key is down, so a change of that byte is a key.  On
-;  the user's ELF II the same key twice running is not seen at all (the
-;  74C173 is clocked by the 922's DA and seems to take the new key too:
-;  bringup/hwtest/keytest.asm shows the byte), hence 5 = the last way
-;  again, and undo on IN, which can be pressed any number of times.
+;  No line says a key is down, so a change of that byte is a key: a key
+;  twice running shows (46 then 66) but a third time does not (66
+;  again; bringup/hwtest/keytest.asm on the user's ELF II, 2026-12-24),
+;  hence 5 = the last way again, and undo on IN, which can be pressed
+;  any number of times.
 ;  Q stays off: on the ELF II it reaches the card's Q terminal.
 ; ---------------------------------------------------------------------
 ;  Memory (CPU)                   VRAM
@@ -1552,7 +1552,7 @@ PLD:    LDI V_CLEAR             ; (not once the room is cleared)
         BR PLAY
 PL3:    LBNZ PL4
         LDI V_CLEAR             ; 5: the last direction again (the keypad
-        PLO RD                  ; cannot show one key twice running), or
+        PLO RD                  ; cannot show one key 3 times running), or
         LDN RD                  ; on a cleared room, undo
         LBNZ PLU
         LDI V_LAST

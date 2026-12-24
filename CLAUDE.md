@@ -119,7 +119,7 @@ module); the spec is the contract and hardware conforms to it.
 - `web/examples/vaults.asm` is VAULTS, a sliding-block puzzle in 14 rooms
   for the same Elf II: 9 4 6 1 send the explorer as far as it slides (or shove the
   block next to it), 5 the last way again (the Elf II's keypad does not
-  show one key twice running), IN undo, 0 the room again, F the title, C / D
+  show one key three times running), IN undo, 0 the room again, F the title, C / D
   on the title choose a room reached; blocks fill holes, plates hold
   doors open, rough floor stops a slide. A 4 bpp tile map of 16 x 16
   cells (each one blit of four map words) under an 8 bpp bitmap where the
@@ -129,7 +129,7 @@ module); the spec is the contract and hardware conforms to it.
   one too short for its place; a test fails if stale);
   `model/test/vaults.test.js` plays every solution through the keypad
   against a reference of the rules, move by move, never pressing a key
-  twice running.
+  the keypad would not show.
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
