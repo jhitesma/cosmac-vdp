@@ -30,7 +30,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
 const frames = +opt('--frames', 3600), settle = +opt('--settle', 60);
-const at = opt('--at', '') ? opt('--at', '').split(',').map(Number) : null;
+const atArg = opt('--at', ''), at = atArg ? atArg.split(',').map(Number) : null;
 const outDir = opt('--out', join(root, 'build', 'scenes'));
 const [prog, name = basename(prog || '').replace(/\.\w+$/, '')] = args;
 if (!prog) { console.error('usage: node tools/scene-snap.mjs PROGRAM.asm|.hex NAME [--frames N] [--settle F] [--at F,...]'); process.exit(2); }
