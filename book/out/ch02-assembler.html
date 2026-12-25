@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What an assembler does · Programming the 1802</title>
+<meta name="claude:search" content="What an assembler does · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 2 of a book on programming the RCA CDP1802 on an AVI ELF II: the 1802's opcode format, assembling a program by hand, labels and the assembler's two passes, constants and expressions, the listing, the stack prologue, pages and short branches, and reading the assembler's errors.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+.opmap td:first-child,.opmap td:nth-child(2){font-family:"JetBrains Mono",monospace;white-space:nowrap}
+.opmap tr.reg td:first-child{color:var(--green);font-weight:600}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 2 · Part I: The bare machine</div>
+    <h1>What an assembler does</h1>
+    <p class="stand">Assemble a program by hand from the opcode table, then let the assembler do it: labels, constants and expressions in two passes, the listing it prints, and the <b>errors</b> it stops on.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 360" style="color:#e8ecf4" role="img" aria-label="Two instruction bytes split into their nibbles. 0xB2 is 1011 0010: I = B, PHI, puts D in a register's high byte; N = 2 says the register is R2. 0x64 is 0110 0100: I = 6, the input and output group; N = 4 says port 4.">
+     <g font-family="JetBrains Mono, monospace" fill="currentColor">
+      <text x="20" y="40" font-size="15" opacity=".7">byte</text>
+      <text x="150" y="40" font-size="15" opacity=".7">I, the high nibble</text>
+      <text x="400" y="40" font-size="15" opacity=".7">N, the low nibble</text>
+      <text x="20" y="104" font-size="44" font-weight="600">B2</text>
+      <rect x="140" y="62" width="220" height="60" rx="8" fill="none" stroke="#3aa655" stroke-width="2.5"/>
+      <rect x="390" y="62" width="220" height="60" rx="8" fill="none" stroke="currentColor" stroke-width="2" opacity=".8"/>
+      <text x="160" y="104" font-size="34">1011</text>
+      <text x="300" y="104" font-size="34" fill="#3aa655">B</text>
+      <text x="410" y="104" font-size="34">0010</text>
+      <text x="550" y="104" font-size="34">2</text>
+      <text x="20" y="250" font-size="44" font-weight="600">64</text>
+      <rect x="140" y="208" width="220" height="60" rx="8" fill="none" stroke="#3aa655" stroke-width="2.5"/>
+      <rect x="390" y="208" width="220" height="60" rx="8" fill="none" stroke="currentColor" stroke-width="2" opacity=".8"/>
+      <text x="160" y="250" font-size="34">0110</text>
+      <text x="300" y="250" font-size="34" fill="#3aa655">6</text>
+      <text x="410" y="250" font-size="34">0100</text>
+      <text x="550" y="250" font-size="34">4</text>
+     </g>
+     <g font-family="Literata, serif" fill="currentColor" font-size="17">
+      <text x="140" y="150">PHI: D into a register's</text>
+      <text x="140" y="172">high byte</text>
+      <text x="390" y="150">which register: R2</text>
+      <text x="140" y="296">the input/output group;</text>
+      <text x="140" y="318">N = 1 to 7 is OUT</text>
+      <text x="390" y="296">which port: 4, the</text>
+      <text x="390" y="318">hex display</text>
+     </g>
+    </svg>
+    <figcaption>Every 1802 opcode is read this way: the high nibble picks the operation, the low nibble a register or a port.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#format">Two nibbles</a><a href="#hand">By hand</a><a href="#passes">Two passes</a><a href="#expressions">Constants and expressions</a><a href="#table">A table</a><a href="#listing">The listing</a><a href="#stack">Through memory</a><a href="#pages">Pages</a><a href="#errors">Errors</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="format"><div class="wrap"><div class="col">
+ <h2>One byte, two nibbles</h2>
+ <p>Chapter 1 wrote <code>walk.asm</code> twice, once as bytes and once as mnemonics, and claimed that the two were the same program. The program that turns the second into the first is the assembler. Before letting it do the work we will do it by hand, because the 1802 makes hand assembly unusually pleasant, and because a programmer who knows what the assembler produces can make sense of what it says when it refuses.</p>
+ <p>The pleasant part comes from the shape of the opcodes. When the 1802 fetches an instruction it splits the byte in two. The high nibble goes into a 4-bit register RCA calls I, and the low nibble into one called N. I says what to do. N, for most values of I, says which of the 1802's sixteen 16-bit registers to do it to. Those registers are named R0 to RF, and for now it is enough to know that a program keeps addresses in a few of them and uses those as pointers; chapter 3 is about them in detail. So <code>0xB2</code> is I = <code>B</code>, "copy D into the high byte of a register", with N = 2, "R2". D is the one 8-bit register through which nearly every byte the 1802 handles passes; it too belongs to chapter 3.</p>
+ <p>Eleven of the sixteen values of I work this way, which accounts for 176 of the 256 possible opcodes (one of them, <code>0x00</code>, is an exception that the end of this section explains). Each of those eleven operations exists once for every register, and none of them needs a second byte to say which register it means, because the register is already in the opcode. The other five values of I use N differently. For I = 3 (short branches) and I = <code>C</code> (long branches and skips), N is the condition tested. For I = 7 and I = <code>F</code>, N picks one of sixteen unrelated operations, mostly arithmetic. For I = 6, N is an I/O port, so <code>0x61</code> to <code>0x67</code> are <code>OUT 1</code> to <code>OUT 7</code>, and <code>0x69</code> to <code>0x6F</code> are <code>INP 1</code> to <code>INP 7</code>, with bit 3 of N giving the direction. The two leftovers in that row are <code>0x60</code>, which is a different instruction altogether (<code>IRX</code>, chapter 7), and <code>0x68</code>, which RCA left undefined.</p>
+ <table class="opmap">
+  <tr><th>I</th><th>Opcodes</th><th>Operation</th><th>N means</th></tr>
+  <tr class="reg"><td>0</td><td>01-0F</td><td><code>LDN</code>: load D from the byte a register points at (<code>00</code> is <code>IDL</code>)</td><td>register</td></tr>
+  <tr class="reg"><td>1</td><td>10-1F</td><td><code>INC</code>: add one to a register</td><td>register</td></tr>
+  <tr class="reg"><td>2</td><td>20-2F</td><td><code>DEC</code>: subtract one from a register</td><td>register</td></tr>
+  <tr><td>3</td><td>30-3F</td><td>short branches</td><td>condition</td></tr>
+  <tr class="reg"><td>4</td><td>40-4F</td><td><code>LDA</code>: <code>LDN</code>, then add one to the register</td><td>register</td></tr>
+  <tr class="reg"><td>5</td><td>50-5F</td><td><code>STR</code>: store D where a register points</td><td>register</td></tr>
+  <tr><td>6</td><td>60-6F</td><td><code>IRX</code>, <code>OUT 1-7</code>, <code>INP 1-7</code></td><td>port and direction</td></tr>
+  <tr><td>7</td><td>70-7F</td><td>control and arithmetic with carry: <code>SEQ</code> is <code>7B</code>, <code>REQ</code> <code>7A</code></td><td>operation</td></tr>
+  <tr class="reg"><td>8</td><td>80-8F</td><td><code>GLO</code>: a register's low byte into D</td><td>register</td></tr>
+  <tr class="reg"><td>9</td><td>90-9F</td><td><code>GHI</code>: a register's high byte into D</td><td>register</td></tr>
+  <tr class="reg"><td>A</td><td>A0-AF</td><td><code>PLO</code>: D into a register's low byte</td><td>register</td></tr>
+  <tr class="reg"><td>B</td><td>B0-BF</td><td><code>PHI</code>: D into a register's high byte</td><td>register</td></tr>
+  <tr><td>C</td><td>C0-CF</td><td>long branches, long skips, <code>NOP</code></td><td>condition</td></tr>
+  <tr class="reg"><td>D</td><td>D0-DF</td><td><code>SEP</code>: make a register the program counter</td><td>register</td></tr>
+  <tr class="reg"><td>E</td><td>E0-EF</td><td><code>SEX</code>: make a register the data pointer</td><td>register</td></tr>
+  <tr><td>F</td><td>F0-FF</td><td>loads, logic, arithmetic and shifts on D; <code>F8</code>-<code>FD</code> and <code>FF</code> take their operand from the byte after the opcode (<code>F8</code> is <code>LDI</code>)</td><td>operation</td></tr>
+ </table>
+ <p>The consequence a programmer feels first is size. Of the 255 defined opcodes, 223 are complete instructions in one byte. Twenty-five take a second byte, a value or a branch address; they are the fifteen short branches and the ten instructions with an immediate operand, such as <code>LDI</code>. Only seven take three bytes, the long branches, which carry a full 16-bit address. Nothing on the 1802 is longer than three bytes, and every instruction's length can be read off its opcode, which matters to the assembler a few sections from now.</p>
+ <p>The price of fitting a register into four bits is that nothing else fits. There is no instruction that loads a 16-bit value into R7, because an opcode with R7 in it has no room left to say "and the value follows"; the way to set R7 to <code>0x0019</code> is to load <code>0x00</code> into D, copy D into R7's high byte, load <code>0x19</code>, copy it into the low byte. That is four instructions and six bytes, and you will type that pattern more often than any other in Part I. For the same reason no instruction copies one register into another; a register's contents reach anywhere else by way of D, a byte at a time.</p>
+ <p>One corner of the map deserves a note now because the assembler has an error message for it. <code>LDN R0</code> would be opcode <code>0x00</code>, but <code>0x00</code> is <code>IDL</code>, so there is no way to load D through R0 with <code>LDN</code>. The assembler refuses to pretend otherwise, and <code>LDN R0</code> gets the error <code>LDN R0 is IDL</code> instead of quietly assembling a stop.</p>
+</div></div></section>
+
+<section id="hand"><div class="wrap"><div class="col">
+ <h2>Assembling by hand</h2>
+ <p>Chapter 1's programs had no choice about where their data was. <code>OUT 4</code> sends the byte R(X) points at, and with X and P both 0 after reset R(X) was the program counter and the byte sent was the one right after the opcode. That works for constants written into the program, and for nothing else. To show a value that the program has in D, the program has to put the value in memory and point a register at it. The table below has the instructions for that, and with <code>SEQ</code> and <code>BR</code> from chapter 1 they make a complete program.</p>
+ <p>The table uses chapter 1's notation for R(X) and M(R(X)), with two additions. R(N) is the register the instruction's N names, so for <code>PHI R2</code> it is R2, and <code>.1</code> and <code>.0</code> are a register's high and low bytes. Every instruction here takes two machine cycles, one instruction time (chapter 1).</p>
+ <table>
+  <tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr>
+  <tr><td><code>LDI b</code></td><td><code>F8 b</code></td><td>M(R(P)) → D; R(P) + 1 → R(P)</td><td>2</td></tr>
+  <tr><td><code>PHI Rn</code></td><td><code>Bn</code></td><td>D → R(N).1</td><td>2</td></tr>
+  <tr><td><code>PLO Rn</code></td><td><code>An</code></td><td>D → R(N).0</td><td>2</td></tr>
+  <tr><td><code>SEX Rn</code></td><td><code>En</code></td><td>N → X</td><td>2</td></tr>
+  <tr><td><code>STR Rn</code></td><td><code>5n</code></td><td>D → M(R(N))</td><td>2</td></tr>
+  <tr><td><code>OUT p</code></td><td><code>6p</code>, p = 1-7</td><td>M(R(X)) → BUS; R(X) + 1 → R(X); N lines = p</td><td>2</td></tr>
+  <tr><td><code>DEC Rn</code></td><td><code>2n</code></td><td>R(N) − 1 → R(N)</td><td>2</td></tr>
+ </table>
+ <p><code>LDI</code>'s description reads oddly at first because the fetch has already stepped the program counter past the opcode by the time the instruction executes, so M(R(P)) is the byte after it; the instruction takes that byte and steps the program counter over it so it is not run as an opcode. Chapter 1's use of <code>OUT 4</code> was exactly this with X = P. <code>SEX</code> is RCA's mnemonic for "set X".</p>
+ <p>The program we will assemble puts <code>0x2A</code> on the display and lights Q. In words, it points R2 at <code>0x7FFF</code>, the last byte of the ELF II's 32 KB, makes R2 the data pointer, loads <code>0x2A</code> into D, stores it where R2 points, sends it with <code>OUT 4</code>, and stops with Q on. Hand assembly means working down the program with a pencil, keeping a running address that starts at the <code>.org</code>, and for each line looking up the opcode, filling in N, appending the operand byte if there is one, and adding the instruction's length to the address.</p>
+ <table>
+  <tr><th>Address</th><th>Instruction</th><th>Bytes</th><th>How</th></tr>
+  <tr><td><code>0x0000</code></td><td><code>LDI 0x7F</code></td><td><code>F8 7F</code></td><td><code>LDI</code> is <code>F8</code>; the high byte of <code>0x7FFF</code> follows</td></tr>
+  <tr><td><code>0x0002</code></td><td><code>PHI R2</code></td><td><code>B2</code></td><td>I = <code>B</code>, N = 2</td></tr>
+  <tr><td><code>0x0003</code></td><td><code>LDI 0xFF</code></td><td><code>F8 FF</code></td><td>the low byte</td></tr>
+  <tr><td><code>0x0005</code></td><td><code>PLO R2</code></td><td><code>A2</code></td><td>R2 is now <code>0x7FFF</code></td></tr>
+  <tr><td><code>0x0006</code></td><td><code>SEX R2</code></td><td><code>E2</code></td><td>X = 2, so R(X) is R2</td></tr>
+  <tr><td><code>0x0007</code></td><td><code>LDI 0x2A</code></td><td><code>F8 2A</code></td><td></td></tr>
+  <tr><td><code>0x0009</code></td><td><code>STR R2</code></td><td><code>52</code></td><td>M(<code>0x7FFF</code>) = <code>0x2A</code></td></tr>
+  <tr><td><code>0x000A</code></td><td><code>OUT 4</code></td><td><code>64</code></td><td>sends it; R2 becomes <code>0x8000</code></td></tr>
+  <tr><td><code>0x000B</code></td><td><code>DEC R2</code></td><td><code>22</code></td><td>R2 back to <code>0x7FFF</code></td></tr>
+  <tr><td><code>0x000C</code></td><td><code>SEQ</code></td><td><code>7B</code></td><td>from chapter 1</td></tr>
+  <tr><td><code>0x000D</code></td><td><code>BR 0x0D</code></td><td><code>30 0D</code></td><td>a branch to its own address</td></tr>
+ </table>
+ <p>The last line is the only one that needed thought. Like <code>walk.asm</code> in chapter 1, the program ends in a branch to itself rather than <code>IDL</code>, so the 1802 keeps fetching and can still be paused and stepped. To write that branch you need its own address, and you know it only because you kept the running address down the left-hand column. The result is fifteen bytes, which as a program is Listing 2.2. Listing 2.1 is the same program as you would write it for the assembler.</p>
+ <div class="listing" data-file="handasm.asm" data-cap="Listing 2.1, handasm.asm. The hand-assembly program in mnemonics, with the stack address as a named constant."><pre>; handasm.asm (chapter 2): the program of the hand-assembly section,
+; written with mnemonics. handdb.asm is the same 15 bytes typed in
+; from the opcode table. The display shows 2A and Q lights.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2                          ; R2 = 0x7FFF, the top of RAM
+        SEX R2                          ; OUT will read through R2
+        LDI 0x2A
+        STR R2                          ; OUT sends memory, not D
+        OUT 4
+        DEC R2                          ; OUT moved R2 on; put it back
+        SEQ
+DONE:   BR DONE</pre></div>
+ <div class="listing" data-file="handdb.asm" data-cap="Listing 2.2, handdb.asm. The same program as bytes looked up in the opcode table. On a real ELF II these are the bytes you would key in through LOAD mode, as the ELF II manual describes."><pre>; handdb.asm (chapter 2): handasm.asm assembled by hand, one opcode
+; table lookup at a time, and entered as bytes. The same 15 bytes:
+; the display shows 2A and Q lights.
+
+        .org 0
+        .db 0xF8, 0x7F, 0xB2            ; 0000 LDI HIGH(STACK), PHI R2
+        .db 0xF8, 0xFF, 0xA2            ; 0003 LDI LOW(STACK), PLO R2
+        .db 0xE2                        ; 0006 SEX R2
+        .db 0xF8, 0x2A                  ; 0007 LDI 0x2A
+        .db 0x52, 0x64, 0x22            ; 0009 STR R2, OUT 4, DEC R2
+        .db 0x7B                        ; 000C SEQ
+        .db 0x30, 0x0D                  ; 000D BR to its own address</pre></div>
+ <p>Type either into the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and press Ctrl+Enter. The display shows <code>2A</code> and the Q LED lights. The status line under the editor says "Assembled 15 bytes" for both, and the Listing tab shows the same fifteen bytes at the same addresses. The book's test checks that the two files assemble to identical bytes, which is the strongest statement available that hand assembly and the assembler agree. In the register panel, R2 reads <code>7FFF</code>, because the <code>DEC R2</code> undid what <code>OUT 4</code> did to it, and R0, the program counter, reads <code>000D</code> for ever.</p>
+ <p>Two things in Listing 2.1 have no counterpart in the bytes. <code>STACK = 0x7FFF</code> generates nothing; it gives a name to a number, and <code>HIGH(STACK)</code> and <code>LOW(STACK)</code> pick out its two bytes so the number is written once. <code>DONE:</code> generates nothing either; it names the address of the line it is on, and <code>BR DONE</code> uses that name where the hand-assembled version had to use <code>0x0D</code>. Those two features, names for numbers and names for addresses, are most of what an assembler is for, and both cost it some work.</p>
+</div></div></section>
+
+<section id="passes"><div class="wrap"><div class="col">
+ <h2>Labels, and why there are two passes</h2>
+ <p>A label is a name followed by a colon at the start of a line. It stands for the address at which the line's first byte will go, and it can be used anywhere a number can. In <code>handasm.asm</code> every label is defined before or on the line that uses it, so an assembler reading the file once from the top always knows the value when it needs it. Programs are not always that polite. Listing 2.3, a few sections down, contains these lines:</p>
+ <div class="listing" data-from="table.asm" data-cap="Excerpt from table.asm. A pointer to data that comes after the code."><pre>SHOW:   LDI HIGH(SQUARES)               ; SQUARES is further down: pass 2
+        PHI R7                          ; fills in its address
+        LDI LOW(SQUARES)
+        PLO R7</pre></div>
+ <p><code>SQUARES</code> is the address of a table at the end of the program. Its value depends on how many bytes come between here and there, and when the assembler meets this line it has not seen them yet. The table could have been put first and the code after it, but the 1802 starts running at <code>0x0000</code> after reset, and data put there would be executed as instructions. Forward references cannot be avoided, and an assembler can handle them in one of two ways. It can leave a hole and a note to come back to it, or it can read the source twice. <code>tools/asm1802.py</code>, and the emulator's assembler, a JavaScript port of it that the project tests byte for byte against the original, take the second way.</p>
+ <p>The first pass produces no code. It walks the source with an address counter, as you did with the pencil, and does only two things on each line. If there is a label, it records the counter's value under that name in the <em>symbol table</em>, and then it adds the line's length to the counter. Where an operand uses a name it has not seen, the first pass uses 0 and moves on, which is safe because on the 1802 an instruction's length never depends on its operand. <code>LDI HIGH(SQUARES)</code> is two bytes whatever <code>SQUARES</code> becomes. At the end of the pass every label has its final value. The second pass starts again from the top with the full symbol table and produces the bytes, now with every operand known.</p>
+ <figure>
+  <svg viewBox="0 0 680 250" role="img" aria-label="Pass 1 reads table.asm and records SHOW at 0x0007 and SQUARES at 0x0019 in the symbol table, writing no bytes. Pass 2 reads it again and encodes LDI HIGH(SQUARES) as F8 00 and LDI LOW(SQUARES) as F8 19.">
+   <g font-family="Literata, serif" fill="currentColor" font-size="16">
+    <text x="10" y="24" font-weight="600">Pass 1: addresses only</text>
+    <text x="250" y="24" font-weight="600">Symbol table</text>
+    <text x="450" y="24" font-weight="600">Pass 2: bytes</text>
+   </g>
+   <g font-family="JetBrains Mono, monospace" fill="currentColor" font-size="13.5">
+    <text x="10" y="56">0000  LDI HIGH(STACK)</text>
+    <text x="10" y="78" opacity=".6">  ...</text>
+    <text x="10" y="100">0007  SHOW: LDI ...</text>
+    <text x="10" y="122">0009  PHI R7</text>
+    <text x="10" y="144" opacity=".6">  ...</text>
+    <text x="10" y="166">0017  BR SHOW</text>
+    <text x="10" y="188">0019  SQUARES:</text>
+    <text x="10" y="210">0019  .db 0, 1, 4, ...</text>
+    <rect x="240" y="80" width="170" height="70" rx="6" fill="none" stroke="#3aa655" stroke-width="2"/>
+    <text x="252" y="106">SHOW</text><text x="330" y="106">0x0007</text>
+    <text x="252" y="132">SQUARES</text><text x="330" y="132">0x0019</text>
+    <text x="252" y="190" opacity=".7">STACK</text><text x="330" y="190" opacity=".7">0x7FFF</text>
+    <text x="450" y="100">0007  F8 00</text>
+    <text x="450" y="122">0009  B7</text>
+    <text x="450" y="144">000A  F8 19</text>
+    <text x="450" y="166">0017  30 07</text>
+    <text x="450" y="210">0019  00 01 04 ...</text>
+   </g>
+   <g stroke="currentColor" stroke-width="1.5" fill="none" opacity=".75">
+    <path d="M150 96 L236 104"/><path d="M150 184 L236 130"/>
+    <path d="M414 104 L444 160"/><path d="M414 128 L444 140"/>
+   </g>
+  </svg>
+  <figcaption>Pass 1 fills the symbol table from the addresses alone; pass 2 reads the source again and uses it. <code>STACK</code> is a constant, entered when its line is read.</figcaption>
+ </figure>
+ <p>The first pass can place every line only if it can also evaluate every <code>.org</code>. <code>.org</code> sets the address counter, so its value decides the address of every line after it. If <code>.org</code> used a label defined further down, the first pass could not place anything that follows. The assembler does not try; <code>.org</code> evaluates its operand in the first pass and stops if it cannot. The message is the ordinary one for a name it does not know, <code>name 'X' is not defined</code>, even though <code>X</code> is defined, a few lines later. The fix is to give <code>.org</code> a number, or a constant defined above it.</p>
+ <p>One more consequence shows up in the errors section. Because the first pass reads every line, a mistake that the first pass can detect, such as a misspelled mnemonic whose length it cannot know, is reported before any mistake that only the second pass sees, wherever the two are in the file.</p>
+</div></div></section>
+
+<section id="expressions"><div class="wrap"><div class="col">
+ <h2>Constants and expressions</h2>
+ <p>A line of the form <code>NAME = value</code> defines a constant. It generates no bytes and takes no address; it only puts the name in the symbol table. The book writes constants in capitals and puts them after the header comment, before the code, so a reader finds the numbers a program depends on in one place. <code>STACK = 0x7FFF</code> is the first; Part III programs have dozens, one for each of the card's registers.</p>
+ <p>Anywhere the assembler wants a number, it takes an expression, and the expression syntax is Python's, because the assembler hands the text to Python to evaluate (the JavaScript port has its own small evaluator that gives the same answers). So numbers are decimal (<code>25</code>), hex (<code>0x19</code>) or binary (<code>0b00011001</code>), and the operators are Python's, <code>+</code>, <code>-</code>, <code>*</code>, <code>//</code> for division, <code>%</code>, the shifts <code>&lt;&lt;</code> and <code>&gt;&gt;</code>, and the bitwise <code>&amp;</code>, <code>|</code>, <code>^</code> and <code>~</code>, with parentheses. The precedence is Python's too, which is not always what intuition says. The shifts bind more loosely than addition, so <code>1 + 2 &lt;&lt; 4</code> is <code>0x30</code>, not <code>0x21</code>. When in doubt, use parentheses. Register names <code>R0</code> to <code>RF</code> are numbers in an expression, 0 to 15, which is how <code>PHI R2</code> gets its N; the letters must be capitals.</p>
+ <p>Two functions do most of the work in real programs. <code>HIGH(x)</code> is bits 8 to 15 of <code>x</code> and <code>LOW(x)</code> is bits 0 to 7, so <code>HIGH(0x7FFF)</code> is <code>0x7F</code> and <code>LOW(0x7FFF)</code> is <code>0xFF</code>. They exist because of the four-instruction pattern from the first section, since a 16-bit address has to reach a register one byte at a time and these split it. Both take any expression. <code>HIGH(SQUARES + 8)</code> is the high byte of the address just past the table, which is a different thing from <code>HIGH(SQUARES) + 8</code>, and the difference is exactly the kind of mistake the assembler cannot catch for you.</p>
+ <p>None of this arithmetic happens on the 1802. The assembler computes every expression while it assembles and writes the result into the program as a constant byte. <code>LDI 0x5A ^ 0xFF</code> assembles to <code>F8 A5</code>, the same two bytes as <code>LDI 0xA5</code>; the 1802 never sees an exclusive or. Expressions make the source say why a number has the value it has, which matters when you come back to the program a month later, and they cost nothing when it runs.</p>
+ <p>An 8-bit operand keeps the low eight bits of whatever the expression gives, and the assembler says nothing. <code>LDI 300</code> assembles to <code>F8 2C</code>, because 300 is <code>0x12C</code>; <code>LDI 0x1234</code> to <code>F8 34</code>; <code>.db 256</code> to a single <code>00</code>. Usually that is what you want, since <code>LDI -1</code> giving <code>0xFF</code> is convenient, but it means that loading a 16-bit address with <code>LDI SQUARES</code> instead of <code>LDI LOW(SQUARES)</code> assembles without complaint and silently drops the high byte. The book always writes <code>HIGH()</code> and <code>LOW()</code> for the two halves of an address, even where <code>LOW()</code> would make no difference, so the source says which half is meant.</p>
+ <p>The other directive that defines data is <code>.db</code>, "define bytes". It takes a list of expressions separated by commas, each giving one byte, and strings in double quotes, each character giving the byte of its character code, so <code>.db "HI", 0</code> is <code>48 49 00</code>. Nothing is added to a string; if a program needs a zero at the end, as Part II's printing routines will, the source says so. There are no character constants in expressions, so a single character in an instruction is written as its code with a comment, <code>LDI 0x41</code> with <code>; 'A'</code>. Chapter 9 has the table of codes.</p>
+ <p>A semicolon starts a comment that runs to the end of the line, except inside a string, so <code>.db "A;B"</code> is three bytes. A line that begins with a semicolon in column 1 is also shown by the emulator's "About this program" tab, which is why every book program opens with a few such lines saying what it does and what to press.</p>
+</div></div></section>
+
+<section id="table"><div class="wrap"><div class="col">
+ <h2>A pointer into a table</h2>
+ <p><code>handasm.asm</code> showed one byte, and the work of getting it into memory first cost more than the <code>OUT</code> itself. When the bytes are already in memory, as constants in a table, none of that is needed. Point a register at the table, make it the data pointer with <code>SEX</code>, and each <code>OUT 4</code> sends one byte and moves the pointer on to the next, with nothing in between.</p>
+ <div class="listing" data-file="table.asm" data-cap="Listing 2.3, table.asm. Eight squares sent to the hex display by eight OUT 4 instructions in a row, with X = 7."><pre>; table.asm (chapter 2): R7 points at a table of eight bytes, the
+; squares of 0 to 7, and with X = 7 each OUT 4 sends the next one.
+; Press Pause, then Step: the display shows 00 01 04 09 10 19 24 31,
+; and the program starts over.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+SHOW:   LDI HIGH(SQUARES)               ; SQUARES is further down: pass 2
+        PHI R7                          ; fills in its address
+        LDI LOW(SQUARES)
+        PLO R7
+        SEX R7                          ; X = 7 while the table goes out
+        OUT 4
+        OUT 4
+        OUT 4
+        OUT 4
+        OUT 4
+        OUT 4
+        OUT 4
+        OUT 4                           ; R7 is now past the table
+        SEX R2
+        BR SHOW
+
+SQUARES:
+        .db 0, 1, 4, 9, 16, 25, 36, 49  ; decimal in, hex on the display</pre></div>
+ <p>Press Ctrl+Enter, then Pause, then Step repeatedly. Each press runs one instruction. The loop from <code>SHOW</code> to <code>BR SHOW</code> is fifteen instructions, five to load R7 with the table's address and make it the data pointer, eight <code>OUT 4</code>s, and two to set X back and branch. During the eight <code>OUT</code>s the display steps through <code>00 01 04 09 10 19 24 31</code>, the squares of 0 to 7 written in hex, so 16 shows as <code>10</code> and 25 as <code>19</code>. Watch R7 in the register panel at the same time. It starts at <code>0019</code>, the address of <code>SQUARES</code>, and ends at <code>0021</code>, one past the last byte of the table. At full speed the loop takes 15 instruction times and runs 7,457 times a second, and the display is a blur of the eight values.</p>
+ <p>The <code>SEX R7</code> makes X = 7 for ten instructions and <code>SEX R2</code> puts it back to 2, the value every program in this book keeps in X outside short, marked stretches like this one. Nothing in this program needs X = 2, and it would run the same without the <code>SEX R2</code>, but from chapter 5 on, arithmetic reads its second operand through R(X), and from chapter 7 on R2 is the stack; a program that leaves X pointing into a table is a program in which the next <code>OUT</code> or addition reads the wrong byte, and the one byte of <code>SEX R2</code> is cheap insurance against that.</p>
+ <p>This is the most important idiom in the book for the card. When Part III sets up the card, it sends tables of register values and tile data with exactly this shape, a register pointed at a table in RAM, <code>SEX</code> to it, and a run of <code>OUT</code>s. Because <code>OUT</code> both sends and steps the pointer, each byte costs one instruction time, the least the 1802 can spend on anything, and this is how SNAKE sends its setup to the card.</p>
+ <p>The table is written in decimal because that is how squares are usually thought of, and the assembler converts. It could have been written <code>.db 0x00, 0x01, 0x04, 0x09, 0x10, 0x19, 0x24, 0x31</code> with the same result. The book picks whichever base makes the source easiest to check against what the number means, decimal for counts and quantities, hex for addresses and bit patterns, binary (in chapter 1's notation) for the bit patterns of a picture.</p>
+</div></div></section>
+
+<section id="listing"><div class="wrap"><div class="col">
+ <h2>Reading the listing</h2>
+ <p>The assembler's second pass also writes a <em>listing</em>, every line of the source with the address of its first byte and the bytes it generated in front of it. The emulator shows it in the Listing tab, and <code>tools/asm1802.py</code> puts it in the JSON file it writes. Here is the listing of <code>table.asm</code> from its first constant on.</p>
+ <div class="listing" data-kind="other" data-cap="The listing of table.asm, as the emulator's Listing tab shows it."><pre>                STACK   = 0x7FFF
+
+                        .org 0
+0000  F8 7F             LDI HIGH(STACK)
+0002  B2                PHI R2
+0003  F8 FF             LDI LOW(STACK)
+0005  A2                PLO R2
+0006  E2                SEX R2
+0007  F8 00     SHOW:   LDI HIGH(SQUARES)               ; SQUARES is further down: pass 2
+0009  B7                PHI R7                          ; fills in its address
+000A  F8 19             LDI LOW(SQUARES)
+000C  A7                PLO R7
+000D  E7                SEX R7                          ; X = 7 while the table goes out
+000E  64                OUT 4
+000F  64                OUT 4
+0010  64                OUT 4
+0011  64                OUT 4
+0012  64                OUT 4
+0013  64                OUT 4
+0014  64                OUT 4
+0015  64                OUT 4                           ; R7 is now past the table
+0016  E2                SEX R2
+0017  30 07             BR SHOW
+
+0019            SQUARES:
+0019  00 01 04 09 10 19 24 31         .db 0, 1, 4, 9, 16, 25, 36, 49  ; decimal in, hex on the display</pre></div>
+ <p>Each line has three columns, four hex digits of address, up to three bytes, and the source line exactly as typed. A line that generates bytes shows where they went. A constant, a <code>.org</code>, a comment or a blank line generates none and has an empty address column, because it does not occupy memory. A label on a line by itself, like <code>SQUARES:</code>, shows the address it names but no bytes. A <code>.db</code> line shows all its bytes, even when there are more than three, which pushes its source text to the right.</p>
+ <p>Reading the listing answers most questions about a program's layout before they become bugs. The address of every label is there, so you can check that a table starts where you expect (<code>SQUARES</code> at <code>0x0019</code>) and that the operand of each <code>LDI</code> is what you meant (<code>F8 00</code> then <code>F8 19</code>). Branches show their target as the second byte, so <code>30 07</code> confirms that <code>BR SHOW</code> goes to <code>0x0007</code>. The last address plus the length of the last line gives the size of the program; <code>table.asm</code> ends at <code>0x0020</code>, 33 bytes, and the status line agrees.</p>
+ <p>The listing is also the bridge to a real ELF II. To key a program in by hand, you read the bytes column from top to bottom and ignore everything else. To load it from a PC, <code>python3 tools/asm1802.py table.asm table.hex</code> writes the same bytes as an Intel HEX file for the card's loader (SPEC 3.4) or cosmac-loader.</p>
+</div></div></section>
+
+<section id="stack"><div class="wrap"><div class="col">
+ <h2>A byte by way of memory</h2>
+ <p><code>OUT</code> sends a byte from memory. A value in D has to be stored somewhere first, and the somewhere has to be the byte R(X) points at, and the pointer has to be put back afterwards, because <code>OUT</code> moved it. In <code>handasm.asm</code> that came to three instructions, <code>STR R2</code>, <code>OUT 4</code>, <code>DEC R2</code>, and it is how every program in Part I shows a value it has computed.</p>
+ <figure>
+  <svg viewBox="0 0 680 210" role="img" aria-label="Three snapshots of R2 and memory. After STR R2, R2 is 0x7FFF and the byte at 0x7FFF holds the value. After OUT 4 the value has gone to the display and R2 is 0x8000, past the end of RAM. After DEC R2, R2 is 0x7FFF again.">
+   <g font-family="Literata, serif" fill="currentColor" font-size="15">
+    <text x="20" y="22" font-weight="600">after STR R2</text>
+    <text x="250" y="22" font-weight="600">after OUT 4</text>
+    <text x="480" y="22" font-weight="600">after DEC R2</text>
+    <text x="250" y="196" opacity=".8">the display shows A5</text>
+   </g>
+   <g font-family="JetBrains Mono, monospace" font-size="14" fill="currentColor">
+    <text x="20" y="62">7FFE  ..</text><text x="250" y="62">7FFE  ..</text><text x="480" y="62">7FFE  ..</text>
+    <text x="20" y="102">7FFF  A5</text><text x="250" y="102">7FFF  A5</text><text x="480" y="102">7FFF  A5</text>
+    <text x="20" y="142" opacity=".5">8000  no RAM</text><text x="250" y="142" opacity=".5">8000  no RAM</text><text x="480" y="142" opacity=".5">8000  no RAM</text>
+    <text x="140" y="102" fill="#3aa655">◀ R2</text>
+    <text x="370" y="142" fill="#3aa655">◀ R2</text>
+    <text x="600" y="102" fill="#3aa655">◀ R2</text>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.2" opacity=".5">
+    <rect x="12" y="44" width="200" height="110" rx="5"/><rect x="242" y="44" width="200" height="110" rx="5"/><rect x="472" y="44" width="200" height="110" rx="5"/>
+   </g>
+  </svg>
+  <figcaption>The three instructions that show a value in D. R2 spends one instruction pointing past the end of a 32 KB ELF II's memory; nothing reads or writes there while it does.</figcaption>
+ </figure>
+ <p>The register used for this is R2, and its home is <code>0x7FFF</code>, the last byte of RAM. Chapter 7 makes R2 a proper stack that grows down from there; for now it is one byte of scratch memory that nothing else uses, at an address that will not collide with a program loaded from <code>0x0000</code> however long it grows. The seven bytes that set it up open every program from here to chapter 7. They are the <em>prologue</em>:</p>
+ <div class="listing" data-from="poke.asm" data-cap="Excerpt from poke.asm. The prologue of every program in chapters 2 to 7: R2 at the top of RAM, X = 2."><pre>STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2</pre></div>
+ <p>The <code>DEC</code> comes after the <code>OUT</code>, rather than R2 being kept at <code>0x8000</code> and decremented before each <code>STR</code>, because the convention, which chapter 7 depends on, is that R2 points at a byte the program may write, not one past it; and on a 32 KB ELF II there is no byte at <code>0x8000</code>. Between uses, R2 always holds <code>0x7FFF</code>, and the one instruction in which it does not is an instruction that touches no memory. Each value shown this way costs three instructions and three bytes on top of the <code>LDI</code> that produced it, three instruction times against one for a byte already in a table; that difference is why Part III keeps data in tables wherever it can.</p>
+ <div class="listing" data-file="poke.asm" data-cap="Listing 2.4, poke.asm. Three values worked out by the assembler, each shown by STR R2, OUT 4, DEC R2."><pre>; poke.asm (chapter 2): the stack prologue, then three bytes shown
+; through memory with STR R2 / OUT 4 / DEC R2. The assembler works
+; out all three: 7F, FF, then A5, where the 1802 stops at IDL.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(STACK)                 ; 0x7F
+        STR R2
+        OUT 4
+        DEC R2
+        LDI LOW(STACK)                  ; 0xFF
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 0x5A ^ 0xFF                 ; 0xA5, every bit of 0x5A flipped
+        STR R2
+        OUT 4
+        DEC R2
+        IDL</pre></div>
+ <p>Run it and the display shows <code>A5</code>, with the 1802 stopped at <code>IDL</code>. The three values pass through the display in eighteen instructions, 161 µs from reset to the <code>IDL</code>, far too fast to see the first two. To watch them, change <code>IDL</code> to <code>BR 0x07</code> so the program repeats, and Step: <code>7F</code>, <code>FF</code>, <code>A5</code>, again and again. In the register panel R2 reads <code>7FFF</code> at every step except the one right after each <code>OUT</code>, where it reads <code>8000</code> until the <code>DEC</code>.</p>
+ <p>All three values were computed, but not by the 1802. <code>HIGH(STACK)</code>, <code>LOW(STACK)</code> and <code>0x5A ^ 0xFF</code> were evaluated by the assembler and stored as the operands of three <code>LDI</code>s, so the 1802 loads three constants. A program that computes at run time needs the arithmetic instructions of chapter 5.</p>
+</div></div></section>
+
+<section id="pages"><div class="wrap"><div class="col">
+ <h2>Pages and the short branch</h2>
+ <p>Chapter 1 defined a page, and its last exercise showed a <code>BR</code> failing to leave one. <code>BR</code> and its fourteen conditional relatives are two bytes, an opcode and one address byte, and one byte cannot hold a 16-bit address. What the 1802 does with it is replace only the low byte of the program counter. The high byte stays as it was, and so the branch can only go somewhere in the page it is already in.</p>
+ <p>"The page it is already in" has a precise meaning that matters at the edges. When the branch's address byte is read, the program counter points at that byte, not at the opcode, and the low byte of that address is what gets replaced. So the page that counts is the page of the address byte. A <code>BR</code> at <code>0x00FE</code> has its address byte at <code>0x00FF</code> and can reach anything in page 0. A <code>BR</code> at <code>0x00FF</code> has its address byte at <code>0x0100</code> and branches within page 1, even though its opcode is in page 0.</p>
+ <figure>
+  <svg viewBox="0 0 680 150" role="img" aria-label="Memory from 0x00FD to 0x0102. A BR opcode at 0x00FF with its address byte at 0x0100: the address byte is in page 1, so the branch goes to an address in page 1.">
+   <g font-family="JetBrains Mono, monospace" font-size="14" fill="currentColor" text-anchor="middle">
+    <text x="70" y="36">00FD</text><text x="170" y="36">00FE</text><text x="270" y="36">00FF</text>
+    <text x="390" y="36">0100</text><text x="490" y="36">0101</text><text x="590" y="36">0102</text>
+    <text x="70" y="76">22</text><text x="170" y="76">7B</text><text x="270" y="76">30</text>
+    <text x="390" y="76" fill="#3aa655">40</text><text x="490" y="76">..</text><text x="590" y="76">..</text>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.2">
+    <rect x="25" y="50" width="90" height="40" rx="4" opacity=".6"/><rect x="125" y="50" width="90" height="40" rx="4" opacity=".6"/><rect x="225" y="50" width="90" height="40" rx="4"/>
+    <rect x="345" y="50" width="90" height="40" rx="4" stroke="#3aa655" stroke-width="2"/><rect x="445" y="50" width="90" height="40" rx="4" opacity=".6"/><rect x="545" y="50" width="90" height="40" rx="4" opacity=".6"/>
+    <path d="M330 20 V130" stroke-dasharray="5 4" opacity=".7"/>
+   </g>
+   <g font-family="Literata, serif" font-size="15" fill="currentColor">
+    <text x="30" y="122">page 0</text><text x="345" y="122">page 1: BR opcode at 00FF, address byte at 0100,</text>
+    <text x="345" y="142">so it goes to 0x0140</text>
+   </g>
+  </svg>
+  <figcaption>The page of a short branch is the page of its address byte.</figcaption>
+ </figure>
+ <p>The assembler checks every short branch and stops with <code>crosses page</code> if the target is in a different page from the address byte. Here is a loop that has been pushed to the end of page 0, as it would be by 240-odd bytes of code before it (the <code>.org</code> stands in for them):</p>
+ <div class="listing" data-kind="other" data-name="cross" data-cap="A loop whose closing branch lands in page 1."><pre>; cross.asm: a loop at the end of page 0, as a longer program
+; would leave it. It does not assemble.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        BR LOOP
+        .org 0x00FB
+LOOP:   LDI 0x77
+        STR R2
+        OUT 4
+        DEC R2
+        BR LOOP</pre></div>
+ <p>The loop body is <code>LDI</code>, <code>STR</code>, <code>OUT</code>, <code>DEC</code> at <code>0x00FB</code> to <code>0x00FF</code>, and the closing <code>BR LOOP</code> is at <code>0x0100</code>. Its target, <code>0x00FB</code>, is in page 0; its address byte is in page 1. The assembler says:</p>
+ <div class="listing" data-kind="other" data-name="crossmsg" data-cap="The emulator's message for cross.asm."><pre>line 18: short branch BR LOOP from 0100 to 00FB crosses page</pre></div>
+ <p>Without the check the program would assemble to <code>30 FB</code> at <code>0x0100</code>, and the 1802 would branch to <code>0x01FB</code>, into whatever happened to be there. The two-byte branch is worth keeping despite the rule, because it saves a byte and half an instruction time over the long branches of chapter 4, which carry a whole address in three bytes. Loops are where a program spends its time, and every pass of a loop runs its branch, so the book uses short branches everywhere they fit and fixes the places where they do not. Exercise 7 is about the ways to fix one.</p>
+ <p>The directive <code>.page</code> moves the address counter up to the start of the next page, or leaves it alone if it is already at one. Its main use is for tables, in chapter 7. A table that lies within one page can be indexed by changing only the low byte of a pointer, and <code>.page</code> before it guarantees that. It is also one of the fixes for a branch that crosses, since a routine shorter than a page that starts on a page boundary cannot straddle one. <code>.org</code> is the blunter tool, setting the counter to any value, forwards or backwards. The book's programs use <code>.org 0</code> once at the top, and the bytes the counter skips over with a later <code>.org</code> or <code>.page</code> are not part of the program; in the emulator, and after the card's DMA load, they are <code>00</code>, which is <code>IDL</code>, so a program that runs into a gap stops there.</p>
+</div></div></section>
+
+<section id="errors"><div class="wrap"><div class="col">
+ <h2>Reading the assembler's errors</h2>
+ <p>The assembler stops at the first error it finds and reports it as <code>line N:</code> followed by what went wrong. The emulator puts the message in the status line in red and selects line N in the editor. There is never more than one message, so the process is to fix that line, press Ctrl+Enter again, and repeat. Here is a short program with three mistakes in it.</p>
+ <div class="listing" data-kind="other" data-name="broken" data-cap="A program that does not assemble, and why: three messages, one at a time."><pre>; show.asm, with three mistakes in it
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        plo r2
+        SEX R2
+        LDI 0x42
+        STR R2
+        OUT 0
+        DEC R2
+LOOP    BR LOOP</pre></div>
+ <p>The first Ctrl+Enter gives the message for the last line:</p>
+ <div class="listing" data-kind="other" data-name="msg1" data-cap="The first message."><pre>line 15: unknown LOOP</pre></div>
+ <p>The label has no colon, so the assembler reads <code>LOOP</code> as the mnemonic and <code>BR LOOP</code> as its operand, and there is no instruction called <code>LOOP</code>. This is reported before the mistakes on lines 9 and 13 because it is a first-pass error. To place the lines after it, the first pass needs the length of every line, and the length of an unknown instruction cannot be known. Errors in an instruction's operand only surface in the second pass. With the colon added, the second pass reaches line 9:</p>
+ <div class="listing" data-kind="other" data-name="msg2" data-cap="The second message, after the colon is added."><pre>line 9: name 'r2' is not defined</pre></div>
+ <p>Mnemonics may be in any case (<code>plo</code> is accepted), but register names must be capitals, and <code>r2</code> is read as a name the program never defined. The same message appears for any misspelled label or constant, and for <code>R10</code> written where <code>RA</code> was meant, since register names are a single hex digit. With <code>R2</code>, the next run stops at line 13:</p>
+ <div class="listing" data-kind="other" data-name="msg3" data-cap="The third message, after r2 becomes R2."><pre>line 13: OUT port 0 outside 1-7</pre></div>
+ <p>The opcode map explains this one. <code>OUT</code> is <code>0x60</code> plus the port, and <code>0x60</code> is <code>IRX</code>, a different instruction; port 8 would be <code>0x68</code>, which is no output at all. The ELF II's display is port 4. With <code>OUT 4</code> the program assembles, and the display shows <code>42</code>.</p>
+ <p>Two more messages come from earlier sections, <code>LDN R0 is IDL</code> from the first and <code>crosses page</code> from the last. The section on passes showed one more way to earn <code>is not defined</code>, a <code>.org</code> that uses a name defined further down. Two mistakes give no message at all, and the program each one produces is wrong in a quiet way. An 8-bit operand keeps its low byte, so <code>LDI 0x1234</code> is <code>F8 34</code>. And an instruction that takes no operand ignores one if you write it, so <code>SEQ 5</code> assembles to <code>7B</code> like <code>SEQ</code>.</p>
+ <p>The last trap is a name defined twice. The assembler accepts it, and which of the two addresses a reference gets depends on where in the file the reference is. One between the two definitions gets the first, and one before the first or after the second gets the second. That is too subtle to rely on and too likely to happen by accident when a block of code is copied, so the book's test harness, which assembles every program in this book, refuses a source that defines any name twice, with the message <code>line N: NAME is already defined on line M</code>. The emulator does not check; if you suspect a duplicate, search for the name.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>Assemble this program by hand: give the address and bytes of every line, and say what the display and Q show when it runs. Then check your answer against the emulator's Listing tab.</p>
+   <div class="listing" data-file="ex1-pair.asm" data-cap="Exercise 2.1, the program to assemble."><pre>; ex1-pair.asm (chapter 2, exercise 1): assemble this by hand.
+; R9 points at two bytes, which go to the display; then Q lights.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(PAIR)
+        PHI R9
+        LDI LOW(PAIR)
+        PLO R9
+        SEX R9
+        OUT 4
+        OUT 4
+        SEX R2
+        SEQ
+HOLD:   BR HOLD
+PAIR:   .db 0x19, 0x02</pre></div>
+   <details><summary>Answer</summary>
+    <div class="listing" data-kind="other" data-name="ex1ans" data-cap="Exercise 2.1, the bytes."><pre>0000  F8 7F B2 F8 FF A2 E2            the prologue, as before
+0007  F8 00 B9 F8 14 A9               R9 = PAIR = 0x0014
+000D  E9 64 64 E2                     SEX R9, OUT 4, OUT 4, SEX R2
+0011  7B                              SEQ
+0012  30 12                           HOLD: BR HOLD
+0014  19 02                           PAIR</pre></div>
+    <p>The only address that needs care is <code>PAIR</code>. The code occupies <code>0x0000</code> to <code>0x0013</code>, twenty bytes, so <code>PAIR</code> is <code>0x0014</code> and <code>LDI LOW(PAIR)</code> is <code>F8 14</code>. The display shows <code>19</code> and then <code>02</code>, which stays, and Q lights.</p>
+   </details></li>
+  <li><p>This source has three mistakes. Without running it, write down the three messages the assembler gives, in the order it gives them, and the fix for each. What does the corrected program show?</p>
+   <div class="listing" data-kind="other" data-name="ex2" data-cap="Exercise 2.2."><pre>; ex2: three mistakes
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(DATA)
+        PHI R10
+        LDI LOW(DATA)
+        PLO R10
+        SEX R10
+        OUT 4
+        SEX R2
+        LDN R0
+DATA    .db 0x3C</pre></div>
+   <details><summary>Answer</summary>
+    <div class="listing" data-kind="other" data-name="ex2ans" data-cap="Exercise 2.2, the three messages."><pre>line 19: unknown DATA
+line 12: name 'R10' is not defined
+line 18: LDN R0 is IDL</pre></div>
+    <p>The missing colon after <code>DATA</code> is a first-pass error and comes first, although it is on the last line. <code>R10</code> should be <code>RA</code> (all three times; the message names the first). <code>LDN R0</code> was meant to stop the program, which is <code>IDL</code>. Corrected, the program shows <code>3C</code> and stops.</p>
+   </details></li>
+  <li><p>What are <code>HIGH(0x1234 + 0x10)</code>, <code>LOW(0x1234 + 0x10)</code> and <code>HIGH(0x12F8 + 0x10)</code>? What bytes does <code>LDI 0x1234</code> assemble to, and does the assembler warn?</p>
+   <details><summary>Answer</summary><p><code>0x1234 + 0x10</code> is <code>0x1244</code>, so <code>0x12</code> and <code>0x44</code>. <code>0x12F8 + 0x10</code> is <code>0x1308</code>; adding to the low byte carried into the high byte, so <code>HIGH</code> gives <code>0x13</code>, which is why the book writes <code>HIGH(X + n)</code> and not <code>HIGH(X)</code> when it means the high byte of <code>X + n</code>. <code>LDI 0x1234</code> is <code>F8 34</code>, with no warning.</p></details></li>
+  <li><p>Write a program that keeps a table of five bytes at <code>0x0100</code> (use <code>.org</code>) and sends them to the display in turn, so that Pause and Step show them counting down from <code>05</code> to <code>01</code>.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex4-five.asm" data-cap="Exercise 2.4, a solution."><pre>; ex4-five.asm (chapter 2, exercise 4): five bytes from a table that
+; .org puts at 0x0100, one OUT 4 each. Press Pause, then Step: the
+; display counts down 05 04 03 02 01, and the program starts over.
+
+STACK   = 0x7FFF
+TABLE   = 0x0100
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+AGAIN:  LDI HIGH(TABLE)
+        PHI RA
+        LDI LOW(TABLE)
+        PLO RA
+        SEX RA                          ; X = RA for the five OUTs
+        OUT 4
+        OUT 4
+        OUT 4
+        OUT 4
+        OUT 4
+        SEX R2
+        BR AGAIN
+
+        .org TABLE                      ; 0x0016-0x00FF stay unused
+        .db 5, 4, 3, 2, 1</pre></div>
+    <p>The code ends at <code>0x0015</code>; the bytes from there to <code>0x00FF</code> are not part of the program. The pointer is RA rather than R7 to make the point that any register will do, and <code>TABLE</code> is a constant so that <code>.org</code> and the <code>LDI</code>s agree. <code>LDI LOW(TABLE)</code> assembles to <code>F8 00</code>; it is still written out, so the source would stay right if the table moved.</p>
+   </details></li>
+  <li><p>In <code>table.asm</code>, change <code>SQUARES</code> to <code>0</code> in the two <code>LDI</code> lines, so that R7 points at <code>0x0000</code>. What eight values does Step show now, and why?</p>
+   <details><summary>Answer</summary><p><code>F8 7F B2 F8 FF A2 E2 F8</code>, the first eight bytes of the program itself, the prologue and the opcode of the next <code>LDI</code>. <code>OUT</code> does not know or care whether the bytes it sends are data or code; a program is bytes in memory like any other.</p></details></li>
+  <li><p>Delete the three <code>DEC R2</code> lines from <code>poke.asm</code>. In the emulator the display still ends at <code>A5</code>. What does the program now do that it should not, and why would a 32 KB ELF II behave differently?</p>
+   <details><summary>Answer</summary><p>Each <code>OUT</code> leaves R2 one higher, so the second <code>STR R2</code> writes to <code>0x8000</code> and the third to <code>0x8001</code>, and R2 ends at <code>0x8002</code>. The emulator has 64 KB, so the stores and the <code>OUT</code>s that read them back work. An ELF II with 32 KB has no memory at <code>0x8000</code>, and what a read there returns depends on the hardware, not on the program; the book's test harness fails any program that touches it.</p></details></li>
+  <li><p>Harder. Fix <code>cross.asm</code> from the section on pages in two different ways, using only short branches. For the first, keep the loop in page 0; explain why <code>.org 0x00F9</code> works and <code>.org 0x00FA</code> does not. For the second, put the whole loop in page 1, and find a way to get there from the code at <code>0x0000</code> without a short branch crossing.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex7-fix1.asm" data-cap="Exercise 2.7, a solution: the loop kept in page 0."><pre>; ex7-fix1.asm (chapter 2, exercise 7): the loop moved back two bytes,
+; so its last byte, BR's address byte, is at 0x00FF in page 0 with
+; LOOP. The display shows 77.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        BR LOOP
+        .org 0x00F9                     ; was 0x00FB
+LOOP:   LDI 0x77
+        STR R2
+        OUT 4
+        DEC R2
+        BR LOOP                         ; BR at 0x00FE, its address at 0x00FF</pre></div>
+    <p>From <code>0x00F9</code> the loop's seven bytes end at <code>0x00FF</code>, so the closing <code>BR</code> is at <code>0x00FE</code> and its address byte at <code>0x00FF</code>, in page 0 with <code>LOOP</code>. From <code>0x00FA</code> the <code>BR</code> opcode would be at <code>0x00FF</code>, still page 0, but its address byte at <code>0x0100</code>, and the address byte is what counts.</p>
+    <div class="listing" data-file="ex7-fix2.asm" data-cap="Exercise 2.7, a solution: the loop in page 1, reached by running into it."><pre>; ex7-fix2.asm (chapter 2, exercise 7): the loop moved wholly into
+; page 1. No short branch can reach page 1 from page 0, so the
+; startup sits at the end of page 0 and runs on into the loop.
+; The display shows 77.
+
+STACK   = 0x7FFF
+
+        .org 0
+        BR START                        ; reset starts at 0x0000
+        .org 0x0100 - 7                 ; the prologue is seven bytes
+START:  LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2                          ; the last byte of page 0
+LOOP:   LDI 0x77                        ; 0x0100
+        STR R2
+        OUT 4
+        DEC R2
+        BR LOOP                         ; all of it in page 1</pre></div>
+    <p>No short branch in page 0 can reach page 1, but execution itself runs from <code>0x00FF</code> to <code>0x0100</code> like any other pair of addresses. So the code at <code>0x0000</code> branches (within page 0) to the prologue, placed so that its last byte is at <code>0x00FF</code>, and the prologue runs on into <code>LOOP</code>. The listing shows <code>BR LOOP</code> as <code>30 00</code>, the low byte of <code>0x0100</code>, which the 1802 applies in page 1. The usual third fix, a long branch, which holds a whole address, comes in chapter 4.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 3 takes the registers used here as pointers and looks at them properly, with the halves, <code>INC</code> and <code>DEC</code> as 16-bit counters, and what it means that P and X can name any of the sixteen. Every program there starts with the prologue from this chapter.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch01-binary-hex.html" rel="prev">← Chapter 1: Binary, hex and the byte</a> · <a href="index.html">Contents</a> · <a href="ch03-registers.html" rel="next">Chapter 3: Registers, P and X →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch02-assembler/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

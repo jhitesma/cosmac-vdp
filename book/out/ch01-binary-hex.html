@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binary, hex and the byte · Programming the 1802</title>
+<meta name="claude:search" content="Binary, hex and the byte · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 1 of a book on programming the RCA CDP1802 on an AVI ELF II: binary, hexadecimal and decimal, bits, nibbles, bytes and addresses, and a first program of three bytes that puts a number on the hex display.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+table.num td,table.num th{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+table.num td:first-child{font-weight:600}
+.fig-mem text{font-family:"JetBrains Mono",monospace}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 1 · Part I: The bare machine</div>
+    <h1>Binary, hex and the byte</h1>
+    <p class="stand">Eight wires, each high or low, make a byte, and a byte is all the 1802 ever reads or writes at once. Converting between binary, hex and decimal comes first, then <b>a program of three bytes</b> that puts a number on the ELF II's hex display.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 360" role="img" aria-label="The byte 0100 0010 in binary: eight bit cells with their weights 128 down to 1, grouped into two nibbles, 0100 which is hex 4 and 0010 which is hex 2, shown on a two-digit hex display as 42; its decimal value is 64 plus 2, 66." style="color:#e8ecf4">
+     <g font-family="JetBrains Mono, monospace" text-anchor="middle">
+      <g font-size="15" fill="#9ba5ba">
+       <text x="76" y="40">128</text><text x="146" y="40">64</text><text x="216" y="40">32</text><text x="286" y="40">16</text>
+       <text x="356" y="40">8</text><text x="426" y="40">4</text><text x="496" y="40">2</text><text x="566" y="40">1</text>
+      </g>
+      <g font-size="13" fill="#9ba5ba">
+       <text x="76" y="132">bit 7</text><text x="146" y="132">bit 6</text><text x="216" y="132">bit 5</text><text x="286" y="132">bit 4</text>
+       <text x="356" y="132">bit 3</text><text x="426" y="132">bit 2</text><text x="496" y="132">bit 1</text><text x="566" y="132">bit 0</text>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="2">
+       <rect x="46" y="54" width="60" height="56" rx="6"/><rect x="116" y="54" width="60" height="56" rx="6" stroke="#3aa655" stroke-width="3"/>
+       <rect x="186" y="54" width="60" height="56" rx="6"/><rect x="256" y="54" width="60" height="56" rx="6"/>
+       <rect x="326" y="54" width="60" height="56" rx="6"/><rect x="396" y="54" width="60" height="56" rx="6"/>
+       <rect x="466" y="54" width="60" height="56" rx="6" stroke="#3aa655" stroke-width="3"/><rect x="536" y="54" width="60" height="56" rx="6"/>
+      </g>
+      <g font-size="32" font-weight="600" fill="currentColor">
+       <text x="76" y="94">0</text><text x="146" y="94" fill="#7be04a">1</text><text x="216" y="94">0</text><text x="286" y="94">0</text>
+       <text x="356" y="94">0</text><text x="426" y="94">0</text><text x="496" y="94" fill="#7be04a">1</text><text x="566" y="94">0</text>
+      </g>
+      <g stroke="#9ba5ba" stroke-width="2" fill="none">
+       <path d="M46 150 v10 h270 v-10"/><path d="M326 150 v10 h270 v-10"/>
+       <path d="M181 160 L262 222"/><path d="M461 160 L378 222"/>
+      </g>
+      <g font-size="15" fill="#9ba5ba">
+       <text x="128" y="186">high nibble 0100 = 4</text><text x="512" y="186">low nibble 0010 = 2</text>
+      </g>
+      <rect x="236" y="222" width="168" height="102" rx="8" fill="#0b0e14" stroke="#27314b" stroke-width="2"/>
+      <text x="320" y="300" font-size="76" font-weight="600" fill="#ff5a4a">42</text>
+      <g font-size="15" fill="#9ba5ba" text-anchor="start">
+       <text x="424" y="262">the hex display</text>
+       <text x="424" y="286">64 + 2 = 66</text>
+      </g>
+     </g>
+    </svg>
+    <figcaption>One byte, three ways: binary <code>0100 0010</code>, hex <code>0x42</code>, decimal 66. The display shows a byte as two hex digits, one per nibble.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#bits">Bits</a><a href="#hex">Hex</a><a href="#bytes">Bytes and addresses</a><a href="#code">A program</a><a href="#emulator">The emulator</a><a href="#q">Q</a><a href="#walk">A walking bit</a><a href="#mnemonics">Mnemonics</a><a href="#step">Stepping</a><a href="#elf">On an ELF II</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="bits"><div class="wrap"><div class="col">
+ <h2>Bits and place value</h2>
+ <p>A bit is the smallest thing a computer stores. Inside the RCA CDP1802 it is a voltage on a wire or the state of a storage cell, high or low, and on paper it is 1 or 0. The 1802 reads and writes memory eight bits at a time, on eight data wires, and everything in this book, from the first program in this chapter to the snake in the last, is made of those eight-bit groups. Before any instruction makes sense you need to be fluent in what a row of bits means as a number, and fluent enough that you stop translating.</p>
+ <p>Decimal works by place value. In 407 the 4 stands for four hundreds because of where it sits, and each column to the left is worth ten times the one to its right. Binary uses the same rule with two digits instead of ten, so each column is worth twice the one to its right. Reading from the right, the columns of an eight-bit number weigh 1, 2, 4, 8, 16, 32, 64 and 128. The binary number <code>1101</code> is therefore 8 + 4 + 0 + 1 = 13. Bits are numbered from the right starting at 0, so bit <i>n</i> weighs 2<sup><i>n</i></sup>: bit 0 is the least significant bit (LSB), and in an eight-bit number bit 7, weight 128, is the most significant bit (MSB). The figure at the top of the page shows a byte with its weights over it.</p>
+ <p>Counting in binary follows from the same rule. You add one to the rightmost column; when a column holding 1 receives another 1 it becomes 0 and carries into the next column, as 9 + 1 does in decimal. So the count runs <code>0</code>, <code>1</code>, <code>10</code>, <code>11</code>, <code>100</code>, <code>101</code>, <code>110</code>, <code>111</code>, <code>1000</code>. Each time the count reaches a power of two, a new column starts and every column below it falls back to 0. With <i>n</i> bits there are 2<sup><i>n</i></sup> patterns, and if they stand for counts from zero they cover 0 to 2<sup><i>n</i></sup> − 1. Four bits give 16 values, 0 to 15; eight bits give 256, 0 to 255.</p>
+ <h3>Binary to decimal</h3>
+ <p>Add up the weights of the columns that hold a 1. The byte in the hero figure, binary <code>0100 0010</code>, has 1s in bit 6 and bit 1, so it is 64 + 2 = 66. With practice you stop adding and start recognizing: <code>1000 0000</code> is 128, <code>1111 1111</code> is 255 because it is one less than <code>1 0000 0000</code>, which is 256, and <code>0111 1111</code> is 127 for the same reason.</p>
+ <h3>Decimal to binary</h3>
+ <p>There are two methods, and both come back later in the book. The first takes away powers of two, largest first. To convert 200, notice that 128 fits, leaving 72; 64 fits, leaving 8; 32 and 16 do not; 8 fits, leaving 0; 4, 2 and 1 do not. Writing a 1 for each power that fitted and a 0 for each that did not gives <code>1100 1000</code>. Chapter 10 prints numbers in decimal the same way, taking away powers of ten instead of powers of two.</p>
+ <p>The second divides by two again and again and keeps the remainders:</p>
+ <div class="scroll"><table class="num">
+  <tr><th>Divide</th><th>Quotient</th><th>Remainder</th></tr>
+  <tr><td>200 ÷ 2</td><td>100</td><td>0 (bit 0)</td></tr>
+  <tr><td>100 ÷ 2</td><td>50</td><td>0 (bit 1)</td></tr>
+  <tr><td>50 ÷ 2</td><td>25</td><td>0 (bit 2)</td></tr>
+  <tr><td>25 ÷ 2</td><td>12</td><td>1 (bit 3)</td></tr>
+  <tr><td>12 ÷ 2</td><td>6</td><td>0 (bit 4)</td></tr>
+  <tr><td>6 ÷ 2</td><td>3</td><td>0 (bit 5)</td></tr>
+  <tr><td>3 ÷ 2</td><td>1</td><td>1 (bit 6)</td></tr>
+  <tr><td>1 ÷ 2</td><td>0</td><td>1 (bit 7)</td></tr>
+ </table></div>
+ <p>Read the remainders from the bottom up and you have <code>1100 1000</code> again. The method works because dividing a binary number by two moves every bit one column to the right, and the remainder is the bit that falls off the right-hand end. The 1802 has an instruction that does exactly that to an eight-bit value and keeps the bit that falls off (chapter 5).</p>
+</div></div></section>
+
+<section id="hex"><div class="wrap"><div class="col">
+ <h2>Hexadecimal</h2>
+ <p>Binary is what the hardware has, but a string such as <code>1100 1000</code> is hard to read at a glance, and a dropped or doubled digit is hard to spot. Decimal reads well, but the conversion to binary takes the arithmetic of the last section every time. Hexadecimal, base 16, sits between them. It needs sixteen digits, so after 0 to 9 it borrows the letters A to F for ten to fifteen. Because 16 is 2<sup>4</sup>, one hex digit stands for exactly four bits, and converting between hex and binary needs no arithmetic at all. You split the bits into groups of four from the right and replace each group by its digit.</p>
+ <div class="scroll"><table class="num">
+  <tr><th>Hex</th><th>Binary</th><th>Decimal</th><th>Hex</th><th>Binary</th><th>Decimal</th></tr>
+  <tr><td>0</td><td>0000</td><td>0</td><td>8</td><td>1000</td><td>8</td></tr>
+  <tr><td>1</td><td>0001</td><td>1</td><td>9</td><td>1001</td><td>9</td></tr>
+  <tr><td>2</td><td>0010</td><td>2</td><td>A</td><td>1010</td><td>10</td></tr>
+  <tr><td>3</td><td>0011</td><td>3</td><td>B</td><td>1011</td><td>11</td></tr>
+  <tr><td>4</td><td>0100</td><td>4</td><td>C</td><td>1100</td><td>12</td></tr>
+  <tr><td>5</td><td>0101</td><td>5</td><td>D</td><td>1101</td><td>13</td></tr>
+  <tr><td>6</td><td>0110</td><td>6</td><td>E</td><td>1110</td><td>14</td></tr>
+  <tr><td>7</td><td>0111</td><td>7</td><td>F</td><td>1111</td><td>15</td></tr>
+ </table></div>
+ <p>Every chapter after this one reads hex against this table without looking it up. The binary <code>1100 1000</code> splits as <code>1100</code> and <code>1000</code>, which are C and 8, so 200 in hex is <code>0xC8</code>. Going the other way, <code>0x7F</code> is <code>0111 1111</code>.</p>
+ <p>Hex to decimal uses place value with columns of 1, 16, 256 and 4,096. The number <code>0x1F4</code> is 1 × 256 + 15 × 16 + 4 = 256 + 240 + 4 = 500. Decimal to hex works by dividing by 16 and keeping remainders, the same as the division method for binary: 1,000 ÷ 16 is 62 remainder 8, and 62 ÷ 16 is 3 remainder 14, which is E, so 1,000 is <code>0x3E8</code>. In binary that is <code>0011 1110 1000</code>, and you can check it by adding 512 + 256 + 128 + 64 + 32 + 8. In practice you will rarely convert to decimal at all. Addresses, opcodes and register contents are all read in hex, and decimal appears mostly where a person needs it, such as a score or a time.</p>
+ <h3>Why hex suits the 1802</h3>
+ <p>Some machines of the 1970s were documented in octal, three bits to a digit, which suited computers whose instruction fields were three bits wide. The 1802's are four bits wide. Almost every 1802 instruction is one byte whose high four bits say what to do and whose low four bits say which of the sixteen registers, or which I/O port, to do it with. In hex those two fields are the two digits. The byte <code>0x64</code> reads as "6, which with a second digit from 1 to 7 means output, and 4, which is the port", and <code>0x42</code> as "4, load and advance, using register 2". Chapter 2 lays out the whole opcode table this way. Once the table is familiar you can read a hex dump of an 1802 program almost as you would read the source.</p>
+ <h3>How this book writes numbers</h3>
+ <p>The book's assembler, <code>tools/asm1802.py</code>, reads numbers the way Python does, so in source code hex is written <code>0x7F</code>, binary <code>0b01111111</code>, and decimal plain. Prose follows the code. A hex value appears in code font with its prefix, <code>0x7F</code>, and a CPU address always with four digits, <code>0x0100</code>. Binary in prose is written in groups of four, <code>0111 1111</code>, with the word "binary" beside it so there is no confusion with a four-digit hex number. Decimal is plain text, with commas in the thousands: 1,866. Two forms are exceptions to the prefix rule. A run of machine code is written as bare hex pairs, "the bytes <code>64 42 00</code>", because that is how dumps and listings show it, and what the hex display shows is written as its two digits, "the display shows <code>42</code>".</p>
+</div></div></section>
+
+<section id="bytes"><div class="wrap"><div class="col">
+ <h2>Bytes, nibbles and addresses</h2>
+ <p>Eight bits make a byte. Read as a count, a byte holds 0 to 255, which in hex is <code>0x00</code> to <code>0xFF</code>, two hex digits exactly. Four bits, half a byte and one hex digit, make a nibble, and a byte has a high nibble (bits 4 to 7) and a low nibble (bits 0 to 3). In <code>0x42</code> the high nibble is 4 and the low nibble is 2. The ELF II's hex display has two digits because it shows one byte, one nibble per digit, and it has no way to show more than <code>FF</code> because a byte has no more to give.</p>
+ <p>Memory is a long row of bytes, each identified by a number called its address. The 1802 forms addresses of sixteen bits, so it can name 2<sup>16</sup> = 65,536 bytes, addresses <code>0x0000</code> to <code>0xFFFF</code>. That is 64 KB, where a KB here means 1,024 bytes, because 1,024 is 2<sup>10</sup> and memory comes in powers of two. A sixteen-bit address is two bytes, a high byte and a low byte. In <code>0x7FFF</code> the high byte is <code>0x7F</code> and the low byte is <code>0xFF</code>. The 256 addresses that share one high byte form a page, so page 0 is <code>0x0000</code> to <code>0x00FF</code> and page 1 is <code>0x0100</code> to <code>0x01FF</code>. Pages matter more on the 1802 than on many processors, for a reason the <code>BR</code> instruction below shows.</p>
+ <p>The AVI ELF II this book is written for has 32 KB of RAM, addresses <code>0x0000</code> to <code>0x7FFF</code>. In binary, <code>0x7FFF</code> is <code>0111 1111 1111 1111</code> and <code>0x8000</code> is <code>1000 0000 0000 0000</code>, so the RAM is exactly the addresses whose top bit is 0. The emulator gives you all 64 KB, but no program in this book uses an address of <code>0x8000</code> or above, and the tests that check the book's programs fail any that does, so everything here runs on a real 32 KB machine.</p>
+ <p>A byte in memory carries no label that says what it is. The byte <code>0x42</code> can be the number 66, or the letter B in the ASCII code that chapter 9 uses to print text, or the 1802 instruction <code>LDA R2</code> that chapter 3 introduces. Which of these it is depends entirely on what reads it. If the 1802 fetches it as the next instruction, it is an instruction, and if an instruction reads it as data, it is data. Exercise 3 has a byte that is each of these in turn, in a program of five bytes.</p>
+</div></div></section>
+
+<section id="code"><div class="wrap"><div class="col">
+ <h2>A program is bytes</h2>
+ <p>The 1802 runs a program by fetching. It reads the byte at the address held in its program counter, adds one to the program counter, and then does what the byte says. When it has finished, it fetches again. A program, from the 1802's side, is nothing more than bytes in memory that it reaches in that way, and machine code is the name for those bytes.</p>
+ <p>The program counter on the 1802 is less fixed than on most processors. The 1802 has sixteen registers of sixteen bits each, R0 to RF, and a four-bit register called P names the one that is the program counter at the moment. A second four-bit register, X, names the one that some instructions, <code>OUT</code> among them, use to address data in memory. Chapter 3 is about what that arrangement makes possible; the programs here depend only on what reset does. Reset sets P to 0, X to 0 and R0 to <code>0x0000</code>, sets IE, the interrupt enable, to 1, and turns Q off. After reset, then, R0 is the program counter, the first instruction comes from <code>0x0000</code>, and R0 is also the register that X names. Reset does not clear the 1802's other registers. The emulator starts them at 0, but on an ELF II they hold whatever they held before, so a program that works in the emulator only because a register started at 0 has a bug that will show up on the bench.</p>
+ <h3>Three bytes</h3>
+ <p>The first program is three bytes, and the source below writes them as bytes.</p>
+ <div class="listing" data-file="show42.asm" data-cap="Listing 1.1, show42.asm. The display shows 42 and the 1802 stops."><pre>; show42.asm (chapter 1): the hex display shows 42, then the 1802 stops.
+; Three bytes: 64 is OUT 4, 42 is the byte it sends, 00 is IDL.
+
+        .org 0
+        .db 0x64, 0x42, 0x00</pre></div>
+ <p>Lines starting with <code>;</code> are comments, which the assembler ignores. <code>.org 0</code> tells it to put what follows at address <code>0x0000</code>, and <code>.db</code> ("define bytes") tells it to put the listed bytes there one after another. So the program is <code>64</code> at <code>0x0000</code>, <code>42</code> at <code>0x0001</code> and <code>00</code> at <code>0x0002</code>. What the 1802 does with them, from reset:</p>
+ <ol>
+  <li>It fetches <code>0x64</code> from <code>0x0000</code>, and R0 moves on to <code>0x0001</code>. The byte <code>0x64</code> is <code>OUT 4</code>, which sends the byte at the address in the register X names to output port 4, then adds one to that register. X is 0, so that register is R0, and R0 now holds <code>0x0001</code>. The byte at <code>0x0001</code> is <code>0x42</code>; it goes out to port 4, which on the ELF II is the hex display, and R0 moves on to <code>0x0002</code>.</li>
+  <li>It fetches <code>0x00</code> from <code>0x0002</code>, and R0 moves on to <code>0x0003</code>. The byte <code>0x00</code> is <code>IDL</code>, "idle", which stops the 1802 from fetching anything more until an interrupt or a DMA request arrives. Nothing in this program asks for either, so it stays there.</li>
+ </ol>
+ <figure class="fig-mem">
+  <svg viewBox="0 0 640 210" role="img" aria-label="Memory from address 0000 to 0005 holding 64, 42, 00 and then zeros. R0 points at 0000 at reset, at 0002 after OUT 4 has sent the 42, and at 0003 after IDL has been fetched.">
+   <g font-family="JetBrains Mono, monospace" text-anchor="middle">
+    <g font-size="14" fill="currentColor" opacity="0.7">
+     <text x="80" y="38">0000</text><text x="176" y="38">0001</text><text x="272" y="38">0002</text><text x="368" y="38">0003</text><text x="464" y="38">0004</text><text x="560" y="38">0005</text>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="2">
+     <rect x="36" y="48" width="88" height="56" rx="5"/><rect x="132" y="48" width="88" height="56" rx="5"/><rect x="228" y="48" width="88" height="56" rx="5"/>
+     <rect x="324" y="48" width="88" height="56" rx="5" opacity="0.4"/><rect x="420" y="48" width="88" height="56" rx="5" opacity="0.4"/><rect x="516" y="48" width="88" height="56" rx="5" opacity="0.4"/>
+    </g>
+    <g font-size="26" font-weight="600" fill="currentColor">
+     <text x="80" y="86">64</text><text x="176" y="86" fill="#3aa655">42</text><text x="272" y="86">00</text>
+     <text x="368" y="86" opacity="0.4">00</text><text x="464" y="86" opacity="0.4">00</text><text x="560" y="86" opacity="0.4">00</text>
+    </g>
+    <g font-size="13" fill="currentColor" opacity="0.8">
+     <text x="80" y="124">OUT 4</text><text x="176" y="124">its byte</text><text x="272" y="124">IDL</text><text x="464" y="124">(not loaded)</text>
+    </g>
+    <g stroke="#3aa655" stroke-width="2.5" fill="#3aa655">
+     <path d="M80 176 V140" /><path d="M74 146 L80 136 L86 146 Z"/>
+     <path d="M272 176 V140" /><path d="M266 146 L272 136 L278 146 Z"/>
+     <path d="M368 176 V140" /><path d="M362 146 L368 136 L374 146 Z"/>
+    </g>
+    <g font-size="13" fill="currentColor">
+     <text x="80" y="196">R0 at reset</text><text x="272" y="196">after OUT 4</text><text x="368" y="196" text-anchor="start" dx="-30">after IDL is fetched</text>
+    </g>
+   </g>
+  </svg>
+  <figcaption>show42.asm in memory. The fetch moves R0 past <code>64</code>, <code>OUT 4</code> sends the byte R0 then points at and moves it past that too, and the next fetch finds <code>00</code>.</figcaption>
+ </figure>
+ <p>The 1802 has no instruction that means "send this constant to a port". <code>OUT</code> always sends a byte from memory, from wherever the register X names is pointing. The program above works because, straight after reset, X and P both name R0, so the register that addresses data is the same register that is walking through the program, and the byte <code>OUT 4</code> sends is the one that follows it. The same opcode in a program that has set X to another register sends a byte from somewhere else entirely, and from chapter 2 on that is how every program in the book uses it. The program works only because of the reset state, and it shows the thing that sets the 1802 apart from most processors of its time: the registers that fetch instructions and the registers that address data are the same sixteen, chosen by P and X.</p>
+ <h3>Five instructions</h3>
+ <p>The table gives the five instructions the programs below use, with RCA's own description of each. In that notation R(X) means "the register X names", M(R(X)) "the byte in memory at the address in that register", and R(P).0 "the low byte of the program counter"; the arrow means "goes to". Chapter 3 uses this notation throughout. A machine cycle is eight clock periods of the 1802; every instruction here takes two.</p>
+ <div class="scroll"><table>
+  <tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr>
+  <tr><td><code>OUT 4</code></td><td><code>0x64</code></td><td>M(R(X)) → BUS; R(X) + 1 → R(X). The low digit, 4, selects port 4, the hex display on the ELF II</td><td>2</td></tr>
+  <tr><td><code>SEQ</code></td><td><code>0x7B</code></td><td>1 → Q</td><td>2</td></tr>
+  <tr><td><code>REQ</code></td><td><code>0x7A</code></td><td>0 → Q</td><td>2</td></tr>
+  <tr><td><code>IDL</code></td><td><code>0x00</code></td><td>Wait for DMA or interrupt; M(R(0)) → BUS</td><td>2</td></tr>
+  <tr><td><code>BR</code> <i>a</i></td><td><code>0x30</code></td><td>M(R(P)) → R(P).0: the byte after the opcode replaces the low byte of the program counter</td><td>2</td></tr>
+ </table></div>
+ <p>Every instruction starts with the fetch, M(R(P)) → opcode; R(P) + 1 → R(P), which the table leaves out. <code>BR</code> is two bytes, the opcode and an address byte. Only the low byte of the program counter changes, so the branch lands in the page that holds the address byte; it cannot leave that page. Chapter 2 calls it a short branch and gives the rule in full, and exercise 7 shows what happens when a program forgets it.</p>
+</div></div></section>
+
+<section id="emulator"><div class="wrap"><div class="col">
+ <h2>Running it in the emulator</h2>
+ <p>Open the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a>. It is an AVI ELF II with the COSMAC VDP card, the video card this book uses from Part III on, running in the browser on the same model of the 1802 that checked every program in this book. The top of the page has the card's screen on one side and the ELF II's front panel on the other. The bottom has the source editor and, beside it, two tabs.</p>
+ <p>The front panel has the two-digit hex display with the Q LED next to it, eight toggle switches, the sixteen-key keypad, and a row of buttons: IN, Pause, Step and Reset, and a menu for the clock. Leave the clock at 1.79 MHz, the speed of a real ELF II. Under the buttons is the register panel, which shows P, X, D, DF, IE, Q, T, whether the 1802 is idle, and R0 to RF. The switches, the keypad and IN wait until chapters 4 and 6, and the card's screen until Part III. For now it shows the card's power-on text, a blue screen whose top line reads <code>COSMAC VDP v0.2  256K</code>.</p>
+ <p>Clear the editor, type Listing 1.1 into it, and press Ctrl+Enter (or the "Assemble and run" button). In the editor the Tab key inserts eight spaces, so one Tab at the start of a line puts you in column 9, where this book puts mnemonics and directives. The message line under the tabs should read "Assembled 3 bytes. Running from 0000.", and the display shows <code>42</code>.</p>
+ <p>Look at the register panel. P and X are both 0, idle says yes, and R0 holds <code>0003</code>, which is the address after the <code>IDL</code>. The 1802 fetched <code>IDL</code> from <code>0x0002</code>, moved R0 on as every fetch does, and stopped. The other registers read 0 because the emulator starts them that way.</p>
+ <p>The "About this program" tab shows the lines of the source that begin with <code>;</code> in the first column, which is why every program in this book starts with a few lines saying what it does. The "Listing" tab shows what the assembler made of the source, one line per source line, with the address and the bytes in front:</p>
+ <div class="listing" data-kind="other" data-cap="The Listing tab for show42.asm."><pre>                ; show42.asm (chapter 1): the hex display shows 42, then the 1802 stops.
+                ; Three bytes: 64 is OUT 4, 42 is the byte it sends, 00 is IDL.
+
+                        .org 0
+0000  64 42 00          .db 0x64, 0x42, 0x00</pre></div>
+ <p>Reset starts the assembled program again from <code>0x0000</code>, as a reset does on an ELF II. Ctrl+Enter assembles whatever is in the editor and then does the same. Try changing <code>0x42</code> to another value, <code>0xA5</code> say, and run it again; the display follows. Then change it to plain <code>42</code> without the prefix and run that. The display shows <code>2A</code>, because 42 in decimal is <code>0x2A</code>, binary <code>0010 1010</code>. The assembler stores the number you wrote, in whatever base you wrote it, and the display always shows the byte in hex.</p>
+</div></div></section>
+
+<section id="q"><div class="wrap"><div class="col">
+ <h2>Q, one bit of output</h2>
+ <p>Q is a single output pin of the 1802. Two instructions control it directly: <code>SEQ</code>, opcode <code>0x7B</code>, sets it to 1, and <code>REQ</code>, opcode <code>0x7A</code>, resets it to 0. Reset turns it off. On the ELF II, Q drives an LED on the front panel, which makes it the simplest output the machine has and the first sign of life a program can give.</p>
+ <div class="listing" data-file="qon.asm" data-cap="Listing 1.2, qon.asm. Two bytes that light the Q LED."><pre>; qon.asm (chapter 1): the Q LED lights and stays lit.
+; Two bytes: 7B is SEQ, 00 is IDL.
+
+        .org 0
+        .db 0x7B, 0x00</pre></div>
+ <p>Run it, and the Q LED next to the display lights and stays lit. The register panel shows Q at 1 and R0 at <code>0002</code>. The display shows <code>00</code>, the emulator's display at power-on, because nothing has been sent to port 4.</p>
+ <p>Write the two opcodes in binary and they differ only in bit 0: <code>0111 1011</code> for <code>SEQ</code> and <code>0111 1010</code> for <code>REQ</code>. The low bit of the opcode is the value that goes to Q. No program depends on that, but regularities of the kind run all through the opcode table, and chapter 2's layout of the table makes them plain.</p>
+ <p>On this machine Q also leads somewhere else. The card watches Q and decodes it as serial text, so a program can print on the card's screen by switching Q on and off with the right timing. That is the Q terminal, and Part II is built on it. A Q that stays on for good, as here, is no character at all, and the terminal prints nothing. Programs in Part I keep Q to slow blinks, which the terminal also ignores.</p>
+</div></div></section>
+
+<section id="walk"><div class="wrap"><div class="col">
+ <h2>A bit walks left</h2>
+ <p>Doubling a number in binary moves each of its bits one column to the left, because each column weighs twice the one on its right. A power of two has exactly one 1 bit, so the powers of two from 1 to 128 are a single bit stepping from bit 0 to bit 7. The next program sends those eight values to the display.</p>
+ <div class="listing" data-file="walk.asm" data-cap="Listing 1.3, walk.asm. Eight OUT 4s, each followed by the byte it sends, and a branch that holds the 1802 where it is."><pre>; walk.asm (chapter 1): one bit walks left across the hex display.
+; Eight OUT 4s show 01 02 04 08 10 20 40 80; then BR holds the 1802
+; at 0x0010 for ever. At full speed only 80 is seen.
+
+        .org 0
+        .db 0x64, 0x01          ; 0000 0001
+        .db 0x64, 0x02          ; 0000 0010
+        .db 0x64, 0x04          ; 0000 0100
+        .db 0x64, 0x08          ; 0000 1000
+        .db 0x64, 0x10          ; 0001 0000
+        .db 0x64, 0x20          ; 0010 0000
+        .db 0x64, 0x40          ; 0100 0000
+        .db 0x64, 0x80          ; 1000 0000
+        .db 0x30, 0x10          ; BR to 0x0010, its own address</pre></div>
+ <p>The comments give each byte in binary, and the column of 1s steps across them. In hex the same values read <code>01 02 04 08</code> and then <code>10 20 40 80</code>; the bit crosses from the low nibble to the high one between <code>08</code> and <code>10</code>, and inside each nibble the digit runs 1, 2, 4, 8.</p>
+ <p>The last two bytes, <code>30 10</code>, sit at <code>0x0010</code> and <code>0x0011</code>. <code>0x30</code> is <code>BR</code>, and its address byte <code>0x10</code> replaces the low byte of R0. R0 was <code>0x0011</code> after the fetch (it pointed at the address byte), and with its low byte replaced it is <code>0x0010</code> again, the address of the <code>BR</code> itself. The 1802 fetches the same branch for ever. This is a different way to end a program from <code>IDL</code>. A program held by a branch to itself keeps fetching, two machine cycles at a time, and it can be stopped and stepped; one that has run <code>IDL</code> fetches nothing more.</p>
+ <p>Run it. The display shows <code>80</code>, and only <code>80</code>, because of how little time the walk takes. The 1802 in the ELF II runs from a 1.79 MHz clock (1,789,773 Hz, the 3.579545 MHz color-television crystal divided by two). A machine cycle is eight clock periods, 4.47 µs, and almost every instruction takes two machine cycles, a period this book calls an <dfn>instruction time</dfn>: 16 clock periods, 8.94 µs, and 111,861 instruction times make a second. Chapter 4 makes a study of time. The eight <code>OUT 4</code> instructions take eight instruction times, 71.5 µs, and the display holds whatever byte was written last, so <code>01</code> to <code>40</code> each stand for a single instruction time before the next <code>OUT</code> replaces them. The emulator redraws its panel when the browser draws a new frame, long after the walk has ended.</p>
+</div></div></section>
+
+<section id="mnemonics"><div class="wrap"><div class="col">
+ <h2>Mnemonics and the assembler</h2>
+ <p>Writing programs as <code>.db</code> lines means looking up every opcode in a table and writing it in hex, which is slow and hides mistakes well. An assembler does the looking up. You write each instruction as its mnemonic, a short name such as <code>OUT 4</code> or <code>BR</code>, and the assembler writes the opcode. walk2.asm is walk.asm in that form.</p>
+ <div class="listing" data-file="walk2.asm" data-cap="Listing 1.4, walk2.asm. walk.asm with mnemonics; it assembles to the same 18 bytes."><pre>; walk2.asm (chapter 1): walk.asm written with mnemonics.
+; The same 18 bytes; the assembler looks up 64 and 30 for us.
+
+        .org 0
+        OUT 4
+        .db 0x01                ; 0000 0001
+        OUT 4
+        .db 0x02                ; 0000 0010
+        OUT 4
+        .db 0x04                ; 0000 0100
+        OUT 4
+        .db 0x08                ; 0000 1000
+        OUT 4
+        .db 0x10                ; 0001 0000
+        OUT 4
+        .db 0x20                ; 0010 0000
+        OUT 4
+        .db 0x40                ; 0100 0000
+        OUT 4
+        .db 0x80                ; 1000 0000
+        BR 0x10                 ; its own address</pre></div>
+ <p>The assembler turns each <code>OUT 4</code> into <code>0x64</code> and <code>BR 0x10</code> into <code>30 10</code>. The bytes that <code>OUT 4</code> sends are still written with <code>.db</code>, because they are data and have no mnemonic; the assembler puts them wherever the source puts them, which here is straight after each <code>OUT 4</code>. Its listing shows the result line by line.</p>
+ <div class="listing" data-kind="other" data-cap="The first and last lines of the Listing tab for walk2.asm."><pre>                        .org 0
+0000  64                OUT 4
+0001  01                .db 0x01                ; 0000 0001
+0002  64                OUT 4
+0003  02                .db 0x02                ; 0000 0010
+...
+000E  64                OUT 4
+000F  80                .db 0x80                ; 1000 0000
+0010  30 10             BR 0x10                 ; its own address</pre></div>
+ <p>Laid side by side with walk.asm's listing, every address holds the same byte; the book's test compares the two assembled programs byte for byte. Mnemonics change nothing about the program, only how quickly a person can write and read it. The assembler does not know or care which bytes will be fetched as instructions and which will be read as data. A <code>.db 0x64</code> is an <code>OUT 4</code> if the 1802 happens to fetch it, and an <code>OUT 4</code> line is the byte <code>0x64</code> if something reads it as data.</p>
+ <p>The source follows a fixed layout that the rest of the book keeps. Labels, which chapter 2 introduces, start in column 1. Mnemonics and directives such as <code>.org</code> and <code>.db</code> start in column 9, eight spaces in. Comments start with <code>;</code> in column 33, or in column 1 for whole-line comments such as the header. The assembler is not strict about columns, but a listing laid out this way can be read down its columns, and the book's listings are all laid out the same.</p>
+ <p>Two directives are enough for now. <code>.org</code> sets the address where the assembler puts the next byte; every program in the book starts with <code>.org 0</code> because the ELF II starts at <code>0x0000</code>. <code>.db</code> puts one byte for each value in its list. The values can be written in hex, binary or decimal, and each must fit in a byte, a point exercise 6 takes further. Chapter 2 covers the rest of the assembler, including labels, named constants, expressions and its error messages.</p>
+</div></div></section>
+
+<section id="step"><div class="wrap"><div class="col">
+ <h2>Stepping through</h2>
+ <p>The emulator's Step button pauses the 1802 and runs exactly one instruction each time you press it, and the register panel shows the result. Step does not help with walk.asm as it stands, because the walk is over before you can press anything; all you would see is the <code>BR</code> running again, with R0 staying at <code>0010</code>. The next program changes one byte. Its branch goes back to <code>0x0000</code> instead of to itself, so the walk repeats for ever, and you can stop it anywhere.</p>
+ <div class="listing" data-file="walkstep.asm" data-cap="Listing 1.5, walkstep.asm. walk2.asm with its branch sent back to the start, so the walk repeats for ever."><pre>; walkstep.asm (chapter 1): walk2.asm with BR back to 0x0000, so the
+; walk repeats for ever. Press Pause, then Step: each press runs one
+; instruction, and each OUT 4 puts the next value on the display.
+
+        .org 0
+        OUT 4
+        .db 0x01                ; 0000 0001
+        OUT 4
+        .db 0x02                ; 0000 0010
+        OUT 4
+        .db 0x04                ; 0000 0100
+        OUT 4
+        .db 0x08                ; 0000 1000
+        OUT 4
+        .db 0x10                ; 0001 0000
+        OUT 4
+        .db 0x20                ; 0010 0000
+        OUT 4
+        .db 0x40                ; 0100 0000
+        OUT 4
+        .db 0x80                ; 1000 0000
+        BR 0x00                 ; back to the first OUT 4</pre></div>
+ <p>Run it, press Pause, and then press Step a few times. Each press runs one instruction, and each <code>OUT 4</code> puts the next power of two on the display, so the bit moves one place left per press. Watch R0 as you go. After each <code>OUT 4</code> it has moved on by two, past the opcode and past the byte that was sent; after the <code>BR</code> it is back at <code>0000</code>.</p>
+ <div class="scroll"><table class="num">
+  <tr><th>Instruction</th><th>R0 after it</th><th>Display</th><th>Binary</th></tr>
+  <tr><td><code>OUT 4</code> at 0000</td><td>0002</td><td>01</td><td>0000 0001</td></tr>
+  <tr><td><code>OUT 4</code> at 0002</td><td>0004</td><td>02</td><td>0000 0010</td></tr>
+  <tr><td><code>OUT 4</code> at 0004</td><td>0006</td><td>04</td><td>0000 0100</td></tr>
+  <tr><td><code>OUT 4</code> at 0006</td><td>0008</td><td>08</td><td>0000 1000</td></tr>
+  <tr><td><code>OUT 4</code> at 0008</td><td>000A</td><td>10</td><td>0001 0000</td></tr>
+  <tr><td><code>OUT 4</code> at 000A</td><td>000C</td><td>20</td><td>0010 0000</td></tr>
+  <tr><td><code>OUT 4</code> at 000C</td><td>000E</td><td>40</td><td>0100 0000</td></tr>
+  <tr><td><code>OUT 4</code> at 000E</td><td>0010</td><td>80</td><td>1000 0000</td></tr>
+  <tr><td><code>BR</code> at 0010</td><td>0000</td><td>80</td><td>1000 0000</td></tr>
+ </table></div>
+ <p>Now press Run. One pass of the loop is nine instruction times, eight <code>OUT</code>s and the <code>BR</code>, so the walk goes round about 12,400 times a second and the display flickers through all eight values. It does not show them equally often. <code>80</code> stays on the display through the <code>BR</code> as well as through its own instruction time, two instruction times of every nine, while each of the others lasts one. A redraw that catches the display at an arbitrary moment therefore finds <code>80</code> about twice as often as any other value.</p>
+</div></div></section>
+
+<section id="elf"><div class="wrap"><div class="col">
+ <h2>On a real ELF II</h2>
+ <p>A program reaches an ELF II's memory in one of two ways. The first is by hand, in the ELF II's LOAD mode, which takes bytes from the keypad into memory as the ELF II manual describes. For a program of three bytes such as show42.asm, or eighteen such as walk.asm, that is the quickest way, and it is a good way to learn what a program is, because the listing's bytes column is exactly what you type.</p>
+ <p>The second is the card's loader, which sends the program from a PC (SPEC §3.4 in the <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">COSMAC VDP specification</a>). It takes a file in Intel HEX format, which the book's assembler writes when the output name ends in <code>.hex</code>:</p>
+ <div class="listing" data-kind="other" data-cap="Assembling show42.asm to Intel HEX, from the repository's top folder."><pre>$ python3 tools/asm1802.py book/examples/ch01-binary-hex/show42.asm show42.hex
+assembled 3 bytes; top 0x3
+$ cat show42.hex
+:0300000064420057
+:00000001FF</pre></div>
+ <p>Intel HEX is itself a good exercise in reading hex. Each line is a record, a colon followed by pairs of hex digits. In the first record, <code>03</code> is the count of data bytes, <code>0000</code> the address of the first one, <code>00</code> the record type (data), then the three bytes <code>64 42 00</code>, and last a checksum, <code>57</code>. The checksum is chosen so that all the bytes of the record add up to a multiple of 256: <code>0x03</code> + <code>0x64</code> + <code>0x42</code> is <code>0xA9</code>, and <code>0x100</code> − <code>0xA9</code> is <code>0x57</code>. A loader that adds up a record and does not get <code>00</code> in the low byte knows a digit was lost. The second record, type <code>01</code>, marks the end of the file.</p>
+ <p>The repository's <code>tools/vdp-dmaload.py show42.hex</code> loads the file by DMA through the card. When the ELF II is taken from reset to RUN, the card writes the whole of memory before the 1802 fetches its first instruction (SPEC §3.4 gives the sequence). RAM outside the program gets a fill byte, <code>00</code> unless you pass another with <code>--fill</code>. The card can also act as a cosmac-loader bridge, which sends the same file bit by bit on its loader clock and data lines (EF3 and EF1 on the ELF II) to a short bootstrap program keyed into the 1802 first; cosmac-loader's own documentation gives the bootstrap. Keying a program in through LOAD mode, by contrast, changes only the bytes you type, and the rest of RAM keeps whatever it held, which is worth remembering when a program runs off its own end, as the one in exercise 6 does.</p>
+ <p>Once the program is in, it runs from reset exactly as in the emulator, with X = 0, P = 0, R0 = <code>0x0000</code> and Q off, and the registers reset leaves alone hold whatever they held.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>Convert each number to the other two bases: binary <code>1011 0110</code>; decimal 200; <code>0x3F</code>; decimal 42; <code>0x7FFF</code>.</p>
+   <details><summary>Answer</summary><p>Binary <code>1011 0110</code> is <code>0xB6</code> (groups <code>1011</code> = B and <code>0110</code> = 6), which is 11 × 16 + 6 = 182. Decimal 200 is binary <code>1100 1000</code>, <code>0xC8</code>. <code>0x3F</code> is binary <code>0011 1111</code>, 3 × 16 + 15 = 63. Decimal 42 is binary <code>0010 1010</code>, <code>0x2A</code>. <code>0x7FFF</code> is binary <code>0111 1111 1111 1111</code>, 7 × 4,096 + 15 × 256 + 15 × 16 + 15 = 32,767, the last address of the ELF II's RAM.</p></details></li>
+  <li><p>What is the largest value a nibble can hold, a byte, and a sixteen-bit address? How many different values does each have, and how many bytes of RAM does the ELF II have, counted in decimal?</p>
+   <details><summary>Answer</summary><p>A nibble holds up to <code>0xF</code>, 15, and has 16 values. A byte holds up to <code>0xFF</code>, 255, and has 256. Sixteen bits hold up to <code>0xFFFF</code>, 65,535, and have 65,536 values, which is why the 1802 can address 64 KB. The ELF II's RAM runs from <code>0x0000</code> to <code>0x7FFF</code>, which is <code>0x8000</code> = 32,768 bytes, 32 KB.</p></details></li>
+  <li><p>Each of these byte sequences is loaded at <code>0x0000</code> and run from reset. Say what the display and Q do, and where the 1802 ends up. (a) <code>64 64 64 00 00</code>. (b) <code>64 30 30 00</code>. (c) <code>7B 64 7A 30 00</code>. Then type each in as a <code>.db</code> line and check.</p>
+   <details><summary>Answer</summary><p>(a) The first <code>64</code> sends the byte after it, which is also <code>0x64</code>, so the display shows <code>64</code>, and R0 moves to <code>0x0002</code>. The 1802 fetches the <code>64</code> there as <code>OUT 4</code> and sends the <code>00</code> at <code>0x0003</code>, so the display shows <code>00</code>. The next fetch is the <code>00</code> at <code>0x0004</code>, <code>IDL</code>, and the 1802 stops with R0 at <code>0x0005</code>. The middle <code>64</code> was data the first time and an instruction the second time it was used.</p>
+   <p>(b) <code>OUT 4</code> sends <code>0x30</code>, then the 1802 fetches the <code>30</code> at <code>0x0002</code> as <code>BR</code>, whose address byte is <code>00</code>. It branches to <code>0x0000</code> and does it all again for ever. The display shows <code>30</code>.</p>
+   <p>(c) <code>SEQ</code> lights Q. <code>OUT 4</code> sends the <code>7A</code>, so the display shows <code>7A</code> and R0 skips past it to the <code>BR</code> at <code>0x0003</code>, which goes back to <code>0x0000</code>. Q stays on for good, because the <code>7A</code> that looks like <code>REQ</code> is only ever read as data and never fetched.</p></details></li>
+  <li><p>Without running them, say what each of these shows: <code>.db 0x64, 10, 0x00</code>, then <code>.db 0x64, 0b00010000, 0x00</code>, then <code>.db 0x64, 25, 0x00</code>. How would you make the display read <code>25</code>?</p>
+   <details><summary>Answer</summary><p>Decimal 10 is <code>0x0A</code>, so the first shows <code>0A</code>. Binary <code>0001 0000</code> is <code>0x10</code>, so the second shows <code>10</code>. Decimal 25 is <code>0x19</code>, so the third shows <code>19</code>. To see <code>25</code> on the display, send the byte <code>0x25</code>, which is decimal 37. The display only ever shows hex digits; making it read like a decimal number means choosing bytes whose hex digits are the decimal digits you want, an idea chapter 5 returns to when it counts in decimal.</p></details></li>
+  <li><p>Write a program that shows a date on the display, the month and then the day, and stops. Use only <code>.org</code> and <code>.db</code>.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-date.asm" data-cap="Exercise 1.5, a solution."><pre>; ex5-date.asm (chapter 1, exercise 5): a date on the hex display.
+; Shows 12, then 25 (December 25), then stops at IDL.
+
+        .org 0
+        .db 0x64, 0x12          ; the month, written in hex digits
+        .db 0x64, 0x25          ; the day: 0x25, not 25 (0x19)
+        .db 0x00                ; IDL</pre></div>
+    <p>Five bytes. The day is written <code>0x25</code> so that the display reads <code>25</code>; a <code>25</code> in decimal would show <code>19</code>. At full speed you see only the day, for the reason walk.asm shows only <code>80</code>. The program stops at <code>IDL</code> before you can press Step, so to see the month, change the final <code>0x00</code> to <code>0x30, 0x00</code>, a branch back to the start, and step that.</p>
+   </details></li>
+  <li><p>(Harder.) Write a program that shows the same eight values as walk.asm but counting down, <code>80 40 20 10 08 04 02 01</code>, in exactly 16 bytes. Where does the 1802 go after the last one, and why does the program still stop? Then explain why no program can add a ninth step to either walk that shows <code>0x100</code>, and say what the assembler does with <code>.db 0x64, 0x100</code>.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex6-down.asm" data-cap="Exercise 1.6, a solution."><pre>; ex6-down.asm (chapter 1, exercise 6): the walk from 80 down to 01 in
+; exactly 16 bytes. Nothing stops it; the 1802 goes on to whatever byte
+; is at 0x0010, which is 00 (IDL) in the emulator and after a DMA load
+; with the usual fill of 00.
+
+        .org 0
+        .db 0x64, 0x80          ; 1000 0000
+        .db 0x64, 0x40          ; 0100 0000
+        .db 0x64, 0x20          ; 0010 0000
+        .db 0x64, 0x10          ; 0001 0000
+        .db 0x64, 0x08          ; 0000 1000
+        .db 0x64, 0x04          ; 0000 0100
+        .db 0x64, 0x02          ; 0000 0010
+        .db 0x64, 0x01          ; 0000 0001</pre></div>
+    <p>Eight <code>OUT 4</code>s and their bytes fill <code>0x0000</code> to <code>0x000F</code> with no room for an <code>IDL</code> or a <code>BR</code>. After the last <code>OUT 4</code>, R0 is <code>0x0010</code>, and the 1802 fetches whatever byte is there as its next instruction. In the emulator, and after a DMA load with the usual fill, that byte is <code>00</code>, so it is <code>IDL</code> and the 1802 stops with R0 at <code>0x0011</code>. The program has borrowed its last instruction from memory it did not write. After keying it in by LOAD mode on an ELF II, <code>0x0010</code> holds whatever it held before, and if that happened to be <code>64</code>, the display would go on to show the byte at <code>0x0011</code>; the 17-byte version with its own <code>IDL</code> has no such dependence.</p>
+    <p>The ninth value of the walk would be 256, <code>0x100</code>, binary <code>1 0000 0000</code>: the bit has moved into a ninth column. A byte has eight, so the value cannot be stored at all, and <code>OUT 4</code> sends a byte, so there is nothing to send. The hex display also has only two digits. The assembler keeps the low eight bits of a <code>.db</code> value without complaint, so <code>.db 0x64, 0x100</code> assembles to <code>64 00</code> and the display shows <code>00</code>, the 1 bit having fallen off the top. Chapter 5 meets the same thing in arithmetic, where a carry out of the top of an eight-bit sum is kept in a one-bit flag instead of being lost.</p>
+   </details></li>
+  <li><p>(Harder.) This program branches from page 0 to <code>0x00FA</code>, runs four <code>OUT 4</code>s that cross into page 1, and ends with the bytes <code>30 00</code>, which look like a branch back to the start. Predict the display, step after step, and where the 1802 spends the rest of its time. The emulator starts running as soon as the program is assembled, so Pause and Step show only where it ends up; the steps before that are for working out on paper. Then replace the last line with the mnemonic <code>BR 0x00</code> and assemble it.</p>
+   <div class="listing" data-file="ex7-page.asm" data-cap="Exercise 1.7, the program to predict."><pre>; ex7-page.asm (chapter 1, exercise 7): a walk that crosses into page 1.
+; Predict the display, then run it; Pause and Step show where it ends.
+
+        .org 0
+        BR 0xFA                 ; to 0x00FA
+        .org 0xFA
+        OUT 4
+        .db 0x01
+        OUT 4
+        .db 0x02
+        OUT 4
+        .db 0x04
+        OUT 4                   ; this OUT 4 is at 0x0100
+        .db 0x08
+        .db 0x30, 0x00          ; BR "to 0x0000"</pre></div>
+   <details><summary>Answer</summary><p>The <code>BR 0xFA</code> at <code>0x0000</code> replaces the low byte of R0, giving <code>0x00FA</code>; the bytes between <code>0x0002</code> and <code>0x00F9</code> are never fetched. Then the display shows <code>01</code>, <code>02</code>, <code>04</code> and <code>08</code>, the last from the <code>OUT 4</code> at <code>0x0100</code>, which the 1802 reached by counting R0 up past <code>0x00FF</code>. The <code>30 00</code> at <code>0x0102</code> is a <code>BR</code> whose address byte sits at <code>0x0103</code>, in page 1. It replaces only the low byte of R0, so it goes to <code>0x0100</code>, not <code>0x0000</code>. From then on the 1802 runs the <code>OUT 4</code> at <code>0x0100</code> and the branch at <code>0x0102</code> for ever, and the display shows <code>08</code> again and again. A <code>BR</code> cannot leave its page in either direction, and nothing in the bytes <code>30 00</code> says which page was meant.</p>
+   <p>The assembler knows this. Written as <code>BR 0x00</code>, the last line is refused:</p>
+   <div class="listing" data-kind="other" data-cap="The assembler's message for BR 0x00 at 0x0102."><pre>line 15: short branch BR 0x00 from 0102 to 0000 crosses page</pre></div>
+   <p>Writing the branch as <code>.db 0x30, 0x00</code> gets it past the assembler, because <code>.db</code> is only bytes and the assembler cannot tell they will be fetched. Chapter 2 explains the rule the assembler is enforcing, and chapter 4 introduces the long branch, three bytes with a full sixteen-bit address, which can go anywhere.</p></details></li>
+  <li><p>Write out the Intel HEX record for qon.asm by hand, checksum included, then check it with the assembler.</p>
+   <details><summary>Answer</summary><p>Two data bytes at <code>0x0000</code>: count <code>02</code>, address <code>0000</code>, type <code>00</code>, data <code>7B 00</code>. The bytes add up to <code>0x02</code> + <code>0x7B</code> = <code>0x7D</code>, and <code>0x100</code> − <code>0x7D</code> = <code>0x83</code>, so the record is <code>:020000007B0083</code>, followed by the end record <code>:00000001FF</code>.</p></details></li>
+ </ol>
+ <p>Chapter 2 gives branches labels to name their targets and lays out the opcode table in full. It also sets X to a register of the program's own choosing, after which <code>OUT 4</code> sends whatever byte that register points at.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="index.html">Contents</a> · <a href="ch02-assembler.html" rel="next">Chapter 2: What an assembler does →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch01-binary-hex/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

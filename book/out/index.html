@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contents · Programming the 1802</title>
+<meta name="claude:search" content="Contents and preface of a book on programming the CDP1802 microprocessor in assembly language, from binary and hex through the hex keypad, serial output on Q and video with the COSMAC VDP card, to a complete SNAKE game. Eighteen chapters with tested example programs and exercises for an AVI ELF II or a browser emulator.">
+<meta name="description" content="A book on programming the RCA CDP1802 in assembly language on an AVI ELF II with the COSMAC VDP video card, from binary and hex to SNAKE, a complete video game. Eighteen chapters, every program tested, every one runnable in the browser emulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+.toc{list-style:none;padding:0;margin:8px 0 24px}
+.toc li{display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:4px 12px;padding:14px 0;border-top:1px solid var(--rule)}
+.toc li:last-child{border-bottom:1px solid var(--rule)}
+.toc .n{font:800 26px/1 Fraunces,serif;color:var(--green);padding-top:2px}
+.toc a{font:600 19px/1.3 Fraunces,serif;color:var(--ink);text-decoration:none}
+.toc a:hover,.toc a:focus-visible{color:var(--green);text-decoration:underline}
+.toc p{grid-column:2;margin:4px 0 0;font-size:15.5px;line-height:1.5;color:var(--muted)}
+.part{font:600 15px/1.3 Literata,serif;color:var(--muted);margin:36px 0 6px;letter-spacing:.02em}
+.part:first-of-type{margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">A book in three parts and eighteen chapters</div>
+    <h1>Programming the 1802</h1>
+    <p class="stand">Assembly language for the RCA CDP1802 on an AVI ELF II, starting from a byte on a two-digit hex display and ending inside <b>SNAKE</b>, a complete video game for the COSMAC VDP card.</p>
+   </div>
+   <figure class="shot">
+    <img src="img/contents/snake.png" width="640" height="480" alt="SNAKE in play on the COSMAC VDP: a green shaded snake on a dark checked floor inside a blue brick wall, a red apple, and a status bar along the bottom.">
+    <figcaption>SNAKE, the program of chapter 18, as the project's reference model draws it.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#preface">Preface</a><a href="#part1">Part I: The bare machine</a><a href="#part2">Part II: A serial console</a><a href="#part3">Part III: Video</a>
+</div></nav>
+
+<main>
+<section id="preface"><div class="wrap"><div class="col">
+ <h2>Preface</h2>
+ <p>RCA's CDP1802 is one of the stranger processors to program. It has sixteen 16-bit registers and no fixed program counter, an accumulator of eight bits, no call instruction and no instruction that carries a data address, and it spends sixteen clock cycles on almost every instruction. The original Popular Electronics ELF that made it a hobbyist's machine had 256 bytes of RAM, toggle switches and a two-digit hex display. Writing for a machine like that means knowing what every byte and every instruction time is for, and the habit carries over to any processor you program afterwards.</p>
+ <p>This book is for someone who has written a little Python or C and has not written assembly language, or has and not on this processor. It starts from binary and hexadecimal and assumes nothing about how a CPU works. By the end you will have read every routine of a game of 3,174 lines that draws a moving 640 × 480 picture on a CPU running at 1.79 MHz, and you will have written smaller games of your own on the way.</p>
+ <p>The machine throughout is a stock ELF II with 32 KB of RAM and the 1802 clocked at 1.79 MHz, plus the COSMAC VDP, a modern video card on two of the 1802's I/O ports. You can run every program in the book in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">browser emulator</a>, which has the ELF II's keypad, IN button, hex display and Q LED beside the card's screen, an editor, and an assembler behind Ctrl+Enter. Nothing needs installing. If you have a real ELF II and the card, the programs run there unchanged; chapter 1 describes how to get them into its memory.</p>
+ <p>Each part adds a way for the program to show you something. Part I uses only the ELF II's own front panel, the keypad, the IN button, Q and the hex display, and it covers the instruction set and RCA's standard way of calling subroutines. Part II turns Q into a serial line, so that programs can print text on a terminal, which the card provides by decoding Q. Part III programs the card itself: its registers, its video memory, bitmaps, tiles, the palette and the blitter, and the problem of fitting a game's work into the 1,866 instruction times between one frame and the next.</p>
+ <p>Each chapter ends with exercises. Some check that a point landed, and the answers are folded under them. Others ask for a program, and each of those has a worked solution that, like every listing in the book, is assembled and run by the book's tests against the project's reference model, so the numbers in the text are the numbers the machine gives. The programs are also in <code>book/examples/</code> in the <a href="https://github.com/jhitesma/cosmac-vdp">COSMAC VDP repository</a>.</p>
+</div></div></section>
+
+<section id="part1"><div class="wrap"><div class="col">
+ <h2>Part I: The bare machine</h2>
+ <p>The hex display, the keypad, the IN button and Q. The card is there but unused.</p>
+ <ol class="toc">
+  <li><span class="n">1</span><a href="ch01-binary-hex.html">Binary, hex and the byte</a><p>Binary, hex and decimal and the conversions between them, memory as numbered bytes, the emulator, and a program of three bytes that puts <code>42</code> on the display.</p></li>
+  <li><span class="n">2</span><a href="ch02-assembler.html">What an assembler does</a><p>A program assembled by hand from the opcode table, then by the assembler, with labels, constants, its two passes, its listing and the errors it stops on.</p></li>
+  <li><span class="n">3</span><a href="ch03-registers.html">Registers, P and X</a><p>Sixteen 16-bit registers, any of which can be the program counter or the data pointer, and D, the one register that computes.</p></li>
+  <li><span class="n">4</span><a href="ch04-branches.html">Branches, loops and time</a><p>Every branch and skip, the IN button, and delays that last exactly as long as they were meant to on a CPU with no timer.</p></li>
+  <li><span class="n">5</span><a href="ch05-arithmetic.html">Arithmetic in D</a><p>Addition and subtraction of any width with one flag, signed and unsigned comparison, multiplication, decimal counting and the random numbers SNAKE uses.</p></li>
+  <li><span class="n">6</span><a href="ch06-keypad.html">The keypad and the IN button</a><p>A keypad that reports the last two keys and never says when one is down, entering data with it, a guessing game and a dot steered by 9 4 6 1.</p></li>
+  <li><span class="n">7</span><a href="ch07-memory.html">Memory, tables and the stack</a><p>Reaching every byte through a register, page-aligned lookup tables, a stack growing down from <code>0x7FFF</code>, and a grid addressed by bit arithmetic.</p></li>
+  <li><span class="n">8</span><a href="ch08-subroutines.html">Subroutines without a call instruction</a><p>From <code>SEP</code> to RCA's standard call and return, nested to any depth, and a memory game that closes Part I.</p></li>
+ </ol>
+</div></div></section>
+
+<section id="part2"><div class="wrap"><div class="col">
+ <h2>Part II: A serial console</h2>
+ <p>Q switched on and off as a serial line, decoded by the card and shown as text. Input stays on the keypad.</p>
+ <ol class="toc">
+  <li><span class="n">9</span><a href="ch09-serial.html">Bits down a wire: serial on Q</a><p>Asynchronous serial sent by switching Q every 93 instruction times, folded into <code>PUTC</code> and <code>PRINT</code>, and a test of how far off the timing can be before the receiver gives up.</p></li>
+  <li><span class="n">10</span><a href="ch10-numbers.html">Printing numbers</a><p>Bytes as hex digits and memory dumps, binary to decimal without a divide instruction, and counters kept in ASCII.</p></li>
+  <li><span class="n">11</span><a href="ch11-monitor.html">A monitor: keypad in, terminal out</a><p>A resident program to set an address, enter, dump and run bytes, and a call to an address known only at run time.</p></li>
+ </ol>
+</div></div></section>
+
+<section id="part3"><div class="wrap"><div class="col">
+ <h2>Part III: Video</h2>
+ <p>The COSMAC VDP through its two ports: registers, VRAM, layers, the palette, the blitter, and the frame as a budget.</p>
+ <ol class="toc">
+  <li><span class="n">12</span><a href="ch12-card.html">Talking to the card</a><p>Selecting, writing and reading the card's registers, writing VRAM, colored text on the power-on screen, and setup from a table of register writes.</p></li>
+  <li><span class="n">13</span><a href="ch13-frames.html">Frames, the vertical blank and interrupts</a><p>Waiting for the vertical blank, the 1,866 instruction times of a frame, changes that do not tear the picture, and the card's interrupt.</p></li>
+  <li><span class="n">14</span><a href="ch14-bitmaps.html">Bitmaps and the palette</a><p>Where a pixel lives at each color depth, plotting, lines drawn by byte arithmetic, and motion made by rewriting the palette.</p></li>
+  <li><span class="n">15</span><a href="ch15-tiles.html">Tiles, maps and layers</a><p>A picture built from 8 × 8 tiles and a map, palette banks, a second layer over the first, and text in the card's own font.</p></li>
+  <li><span class="n">16</span><a href="ch16-blitter.html">The blitter and the window</a><p>Fills and copies done by the card while the 1802 works, a 16 × 16 cell drawn by one blit, an iris made of the window, and a ball that leaves no trail.</p></li>
+  <li><span class="n">17</span><a href="ch17-budget.html">A game on a budget</a><p>TRAIL, a light-cycle game against the 1802, with every frame of it measured against the budget.</p></li>
+  <li><span class="n">18</span><a href="snake.html">Inside SNAKE</a><p>The whole of SNAKE read routine by routine: metacells, a snake kept as a linked list in its grid, light run along the body by the palette, and a demo that plays itself.</p></li>
+ </ol>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch01-binary-hex.html" rel="next">Chapter 1: Binary, hex and the byte →</a></p>
+ <p>The book's programs are in <code>book/examples/</code> in the <a href="https://github.com/jhitesma/cosmac-vdp">COSMAC VDP repository</a>. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted in the book was measured on the project's reference model. The card's behavior is defined by its <a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">specification</a>.</p>
+</div></div></footer>
+</body>
+</html>

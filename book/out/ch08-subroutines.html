@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subroutines without a call instruction · Programming the 1802</title>
+<meta name="claude:search" content="Subroutines without a call instruction · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 8 of a book on programming the RCA CDP1802 on an AVI ELF II: subroutines with SEP alone, RCA's standard call and return technique (SCRT) line by line, arguments in D, in registers and after the call, the first shared routines, and ECHOES, a memory game for the keypad.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 8 · Part I: The bare machine</div>
+    <h1>Subroutines without a call instruction</h1>
+    <p class="stand">The 1802 calls a subroutine by changing which register is the program counter, and does nothing else. From that one instruction come <b>RCA's standard call and return</b>, with calls nested to any depth, and a memory game for the keypad that closes Part I.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 360" role="img" aria-label="A timeline of one SCRT call. The program counter is R3 while MAIN runs, R4 during CALL, R3 again while the subroutine runs, R5 during RET and R3 when MAIN continues. CALL with its SEP R4 costs 18 instruction times, RET with its SEP R5 costs 15.">
+     <g font-family="JetBrains Mono, monospace" font-size="15" fill="#c9d1e0">
+      <text x="14" y="95">R3</text><text x="14" y="185">R4</text><text x="14" y="275">R5</text>
+     </g>
+     <g stroke="#3a4560" stroke-width="1">
+      <line x1="56" y1="90" x2="630" y2="90"/><line x1="56" y1="180" x2="630" y2="180"/><line x1="56" y1="270" x2="630" y2="270"/>
+     </g>
+     <g stroke="#7be04a" stroke-width="9" stroke-linecap="round">
+      <line x1="64" y1="90" x2="160" y2="90"/>
+      <line x1="178" y1="180" x2="282" y2="180"/>
+      <line x1="300" y1="90" x2="432" y2="90"/>
+      <line x1="450" y1="270" x2="534" y2="270"/>
+      <line x1="552" y1="90" x2="622" y2="90"/>
+     </g>
+     <g stroke="#9ba5ba" stroke-width="1.5" stroke-dasharray="4 4" fill="none">
+      <path d="M169 90 V180"/><path d="M291 180 V90"/><path d="M441 90 V270"/><path d="M543 270 V90"/>
+     </g>
+     <g font-family="Literata, serif" font-size="15" fill="#e8ecf4" text-anchor="middle">
+      <text x="112" y="72">MAIN</text>
+      <text x="230" y="162">CALL</text>
+      <text x="366" y="72">the subroutine</text>
+      <text x="492" y="252">RET</text>
+      <text x="587" y="72">MAIN</text>
+     </g>
+     <g font-family="JetBrains Mono, monospace" font-size="13" fill="#9ba5ba" text-anchor="middle">
+      <text x="169" y="128">SEP R4</text>
+      <text x="291" y="128">SEP R3</text>
+      <text x="441" y="128">SEP R5</text>
+      <text x="543" y="128">SEP R3</text>
+      <text x="230" y="208">push R6</text>
+      <text x="492" y="298">pop R6</text>
+     </g>
+     <g font-family="Literata, serif" font-size="14" fill="#7be04a" text-anchor="middle">
+      <path d="M164 322 V330 H296 V322" stroke="#7be04a" fill="none"/>
+      <text x="230" y="350">18 instruction times</text>
+      <path d="M436 322 V330 H548 V322" stroke="#7be04a" fill="none"/>
+      <text x="492" y="350">15</text>
+     </g>
+    </svg>
+    <figcaption>One call and return under SCRT: four <code>SEP</code>s, and which register is the program counter in between.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#sep">One SEP</a><a href="#limits">Limits</a><a href="#startup">R3</a><a href="#scrt">CALL and RET</a><a href="#nesting">Nesting</a><a href="#inline">Arguments</a><a href="#contract">The contract</a><a href="#library">The library</a><a href="#echoes">ECHOES</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="sep"><div class="wrap"><div class="col">
+ <h2>A call is one SEP</h2>
+ <p>In chapter 3, <code>twopc.asm</code> ran a few instructions on R0, handed over to code at R3 with <code>SEP R3</code>, and took control back with <code>SEP R0</code>. Seen from the code that issued it, the <code>SEP R3</code> behaved like a call. Its own program counter stopped on the byte after the <code>SEP</code>, and when the other code did <code>SEP R0</code>, execution picked up from exactly there. The 1802 has no instruction that saves a return address, and for this kind of call it needs none, because the caller's program counter is the return address and nobody touches it while another register is in charge.</p>
+ <p>The awkward part is what the call does to the other register. Say a subroutine lives at <code>SHOW</code> and R7 holds that address. <code>SEP R7</code> makes R7 the program counter, and R7 then moves through the routine one instruction at a time. When the routine's last instruction, a <code>SEP R3</code> back to the caller, has been fetched, R7 points at the byte after it. If that <code>SEP R3</code> sat at the bottom of the routine, R7 would now point past the end, and the next <code>SEP R7</code> would run whatever happens to follow. The caller would have to reload R7 before every call.</p>
+ <p>The shape used everywhere in this book, including the two routines SCRT is built on, avoids the reload. The <code>SEP R3</code> goes in the byte <em>before</em> the entry label, and the routine ends with a branch back to it. When the <code>SEP R3</code> runs, R7 steps past it onto the entry label again, ready for the next call. Figure 8.1 shows the bytes of <code>SHOW</code> in <code>fastcall.asm</code>, the first program below.</p>
+ <figure>
+  <svg viewBox="0 0 640 170" role="img" aria-label="Memory from 0x0050: the byte D3, SEP R3, at 0x0050; SHOW starts at 0x0051 with 52 and 64; the routine ends at 0x0069 with 30 50, BR SHOW-1, which branches back to 0x0050. R7 points at 0x0051 before a call and after it.">
+   <g font-family="JetBrains Mono, monospace" font-size="14" fill="currentColor" text-anchor="middle">
+    <g fill="none" stroke="currentColor" stroke-width="1.2">
+     <rect x="40" y="60" width="80" height="44"/><rect x="120" y="60" width="80" height="44"/><rect x="200" y="60" width="80" height="44"/>
+     <rect x="380" y="60" width="80" height="44"/><rect x="460" y="60" width="80" height="44"/>
+    </g>
+    <rect x="40" y="60" width="80" height="44" fill="#3aa655" fill-opacity="0.18"/>
+    <text x="80" y="88">D3</text><text x="160" y="88">52</text><text x="240" y="88">64</text>
+    <text x="330" y="88">. . .</text>
+    <text x="420" y="88">30</text><text x="500" y="88">50</text>
+    <g font-size="12" fill-opacity="0.75">
+     <text x="80" y="50">0050</text><text x="160" y="50">0051</text><text x="240" y="50">0052</text>
+     <text x="420" y="50">0069</text><text x="500" y="50">006A</text>
+     <text x="80" y="122">SEP R3</text><text x="160" y="122">STR R2</text><text x="240" y="122">OUT 4</text>
+     <text x="460" y="122">BR SHOW-1</text>
+    </g>
+   </g>
+   <path d="M460 104 V150 H80 V112" fill="none" stroke="#3aa655" stroke-width="2"/>
+   <path d="M74 120 L80 110 L86 120 Z" fill="#3aa655"/>
+   <g font-family="Literata, serif" font-size="14" fill="currentColor">
+    <text x="160" y="22" text-anchor="middle">SHOW:  R7 points here before a call and after it</text>
+    <path d="M160 28 V40" stroke="currentColor"/>
+    <text x="270" y="166" text-anchor="middle" fill="#3aa655">the branch runs the SEP R3, which leaves R7 at 0051</text>
+   </g>
+  </svg>
+  <figcaption>Figure 8.1. The fast-call shape in <code>fastcall.asm</code>: the return sits in front of the entry, and the routine branches back to it.</figcaption>
+ </figure>
+ <p>This book calls a subroutine entered with a bare <code>SEP Rn</code> a <dfn>fast call</dfn>, because nothing else is quite as cheap. <code>SEP</code> was in chapter 3's table; it is repeated here with the one other instruction this chapter adds, which the startup block uses.</p>
+ <table>
+  <tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr>
+  <tr><td><code>SEP Rn</code></td><td><code>0xDN</code></td><td>N → P</td><td>2</td></tr>
+  <tr><td><code>DIS</code></td><td><code>0x71</code></td><td>M(R(X)) → X, P (high nibble to X, low to P); R(X) + 1 → R(X); 0 → IE</td><td>2</td></tr>
+ </table>
+ <p><code>SEP</code> changes P and nothing else. D, DF, X and every register other than the new program counter are the same on both sides of the call, so a fast-call routine takes its arguments in D and in registers and hands its results back the same way, at no cost. <code>fastcall.asm</code> passes one byte in D to a routine that shows it on the display and waits half a second.</p>
+ <div class="listing" data-file="fastcall.asm" data-cap="Listing 8.1, fastcall.asm. SHOW is called four times with a bare SEP R7."><pre>; fastcall.asm (chapter 8): a subroutine called with a bare SEP R7.
+; SHOW puts D on the hex display and waits half a second; MAIN calls
+; it four times. Watch the display: 11, 22, 33, 44, then the CPU stops.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SHOW)          ; R7 is SHOW's own program counter
+        PHI R7
+        LDI LOW(SHOW)
+        PLO R7
+        LDI 0x11
+        SEP R7
+        LDI 0x22
+        SEP R7
+        LDI 0x33
+        SEP R7
+        LDI 0x44
+        SEP R7
+        IDL
+
+; SHOW: D to the display, then half a second. Call with SEP R7 (R7 =
+; SHOW); returns by SEP R3 with R7 = SHOW again. Uses RE, RF.
+        SEP R3                  ; the return, placed before the entry
+SHOW:   STR R2
+        OUT 4
+        DEC R2
+        LDI 50                  ; 50 hundredths
+        PLO RF
+SH1:    LDI 0                   ; chapter 4's loop: 1,120 a hundredth
+        PLO RE
+SH2:    DEC RE
+        GLO RE
+        BNZ SH2
+        LDI 115
+        PLO RE
+SH3:    DEC RE
+        GLO RE
+        BNZ SH3
+        DEC RF
+        GLO RF
+        BNZ SH1
+        BR SHOW-1               ; out through the SEP R3: R7 = SHOW</pre></div>
+ <p>Everything above <code>MAIN</code> is <code>book/lib/scrt.asm</code>, which every program from here on starts with. It holds a startup block of 24 lines and the routines <code>CALL</code> and <code>RET</code>. The section after next takes it apart. For now it is enough that they set R2 to <code>0x7FFF</code> as the stack pointer, set X to 2 and leave the main program running at <code>MAIN</code> with R3 as its program counter, which is why <code>SHOW</code> goes back with <code>SEP R3</code>.</p>
+ <p>Paste the listing into the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and press Ctrl+Enter. The display shows <code>11</code>, <code>22</code>, <code>33</code> and <code>44</code>, half a second each, and the CPU stops at the <code>IDL</code>. To watch the mechanism, press Pause and Step through a call. The register panel shows P go from 3 to 7 at the <code>SEP R7</code>, R7 count up through the routine, and after the <code>SEP R3</code> R7 holds <code>0x0051</code> again while P is back at 3. The <code>SEP R3</code> lines in front of <code>CALL</code> and <code>RET</code>, further up the listing, are the same shape, which will matter in a few pages.</p>
+ <p>From one <code>OUT 4</code> to the next the model measures 56,009 instruction times, 0.5007 s. Almost all of that is the delay loop, 50 passes of chapter 4's hundredth at 1,120 instruction times each, 56,000 in all. The call itself adds three instruction times, one each for <code>SEP R7</code>, <code>BR SHOW-1</code> and the <code>SEP R3</code> it lands on.</p>
+ <p>A short branch holds only the low byte of its target, so <code>BR SHOW-1</code> must sit in the same page as <code>SHOW-1</code>. If a routine of this shape starts on the first byte of a page, its <code>SEP R3</code> falls into the page before, and the assembler stops with "crosses page". A <code>.page</code> in front of the <code>SEP R3</code>, or a long branch at the end, fixes it.</p>
+</div></div></section>
+
+<section id="limits"><div class="wrap"><div class="col">
+ <h2>Where the fast call runs out</h2>
+ <p><code>SHOW</code> carries its own copy of the delay loop. The obvious improvement is to write the wait once, as a routine of its own, and have <code>SHOW</code> call it. <code>SHOW</code> runs on R7, and the new routine cannot also run on R7, so it needs R8. Its return is the line that changes. The code that calls it is running on R7, so it has to end with <code>SEP R7</code>, not <code>SEP R3</code>.</p>
+ <div class="listing" data-file="chain.asm" data-cap="Listing 8.2, chain.asm. SHOW on R7 calls PAUSE on R8, which returns with SEP R7."><pre>; chain.asm (chapter 8): one fast-call routine calling another.
+; SHOW (on R7) shows D, then calls PAUSE (on R8) for the wait. PAUSE
+; returns with SEP R7, so only code running on R7 may call it.
+; The display shows 11, 22, 33, 44, half a second each, then stops.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SHOW)
+        PHI R7
+        LDI LOW(SHOW)
+        PLO R7
+        LDI HIGH(PAUSE)
+        PHI R8
+        LDI LOW(PAUSE)
+        PLO R8
+        LDI 0x11
+        SEP R7
+        LDI 0x22
+        SEP R7
+        LDI 0x33
+        SEP R7
+        LDI 0x44
+        SEP R7
+        IDL
+
+; SHOW: D to the display, then PAUSE. SEP R7 from code on R3.
+        SEP R3
+SHOW:   STR R2
+        OUT 4
+        DEC R2
+        LDI 50
+        SEP R8                  ; PAUSE comes back here, on R7
+        BR SHOW-1
+
+; PAUSE: wait D hundredths. SEP R8 from code on R7 only. Uses RE, RF.
+        SEP R7                  ; back to SHOW, not to MAIN
+PAUSE:  PLO RF
+PA1:    LDI 0
+        PLO RE
+PA2:    DEC RE
+        GLO RE
+        BNZ PA2
+        LDI 115
+        PLO RE
+PA3:    DEC RE
+        GLO RE
+        BNZ PA3
+        DEC RF
+        GLO RF
+        BNZ PA1
+        BR PAUSE-1</pre></div>
+ <p>It runs exactly as <code>fastcall.asm</code> does, showing <code>11</code>, <code>22</code>, <code>33</code> and <code>44</code> half a second apart. The model measures 56,012 instruction times between the values, three more than before, which is the second fast call (<code>SEP R8</code>, <code>BR PAUSE-1</code>, <code>SEP R7</code>). At the <code>IDL</code>, R7 holds <code>SHOW</code> and R8 holds <code>PAUSE</code>, so both routines are ready for another call.</p>
+ <p>The program works, but <code>PAUSE</code>'s last instruction names the register its caller runs on, so code on any other register may not call it. If <code>MAIN</code> wanted a pause of its own and executed <code>SEP R8</code>, <code>PAUSE</code> would finish with <code>SEP R7</code> and hand control to <code>SHOW</code> at its entry, with whatever <code>PAUSE</code> left in D. Try it by changing the first <code>SEP R7</code> in <code>MAIN</code> to <code>SEP R8</code>. The display shows <code>00</code> where <code>11</code> was (the <code>0x11</code> became a wait of 17 hundredths, and <code>PAUSE</code> leaves D at 0), then <code>22</code>, <code>33</code>, <code>44</code> as before, because <code>SHOW</code>'s own return happens to bring control back to <code>MAIN</code> on the byte after the <code>SEP R8</code>.</p>
+ <p>A routine's return is fixed in its code, so every caller of a fast-call routine must run on the same program counter, and a routine wanted by code on two different registers needs two copies. Each routine also occupies a register for the whole run, and sixteen go quickly when R0, R1 and R2 have jobs of their own and the arguments need registers too.</p>
+ <p>Nor can a routine call itself, so recursion is out. <code>SEP R7</code> executed while P is already 7 sets P to 7, which changes nothing; the instruction is a no-op, and the routine carries on as if no call had happened.</p>
+ <p>What is missing is somewhere to keep return addresses that grows as calls go deeper and shrinks as they come back. That is a stack, and chapter 7 already has one on R2. RCA's answer is to keep the program counter in one fixed register for all ordinary code, main program and subroutines alike, and to write two small fast-call routines that save and restore it on the stack. Those two routines are <code>CALL</code> and <code>RET</code>, and together with their conventions they are called SCRT, RCA's standard call and return technique.</p>
+</div></div></section>
+
+<section id="startup"><div class="wrap"><div class="col">
+ <h2>The main program moves to R3</h2>
+ <p>Until now every program ran on R0, because the 1802 comes out of reset with P = 0 and R0 = 0. From here on, R0 runs only the first nineteen instructions after reset, which set up the machine and hand over to R3. This is the startup block from <code>book/lib/scrt.asm</code>, the first lines of every program from here to SNAKE.</p>
+ <div class="listing" data-from="fastcall.asm" data-cap="Excerpt from fastcall.asm. The startup block, the first part of book/lib/scrt.asm."><pre>; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC</pre></div>
+ <p>The first instruction is <code>DIS</code>. At reset X = 0 and P = 0, so R(X) and R(P) are the same register, R0, which already points at the byte after the <code>DIS</code>. <code>DIS</code> reads that byte, <code>0x00</code>, and splits it into the new X (high nibble) and P (low nibble). Both are 0, so execution goes on where it was; R0 has stepped over the data byte, and IE is now 0. The 1802 leaves reset with interrupts enabled, and a program that has no interrupt routine has no reason to leave them so. Chapter 13 explains interrupts, and with them the 1802's own instruction called <code>RET</code> (<code>0x70</code>), which has nothing to do with the SCRT routine of the same name below. Where both could be meant, the book writes "the <code>RET</code> instruction" and "SCRT's <code>RET</code>"; in a chapter that takes no interrupts, this one included, <code>RET</code> on its own is the routine.</p>
+ <p>Then come four register loads in the chapter 2 manner. R2 gets <code>STACK</code>, <code>0x7FFF</code>, the last byte of the ELF II's 32 KB, so the stack grows down from the top of memory, away from the program at the bottom. R4 gets the address of <code>CALL</code> and R5 the address of <code>RET</code>; because both are fast-call routines with the <code>SEP R3</code> in front, these two registers are set once and never again. R3 gets <code>MAIN</code>. <code>SEX R2</code> makes the stack pointer the data pointer, as every program since chapter 2 has had it, and <code>SEP R3</code> starts <code>MAIN</code>.</p>
+ <p>Nothing in the block sets R0. It stops on the byte after the final <code>SEP R3</code>, which is the <code>SEP R3</code> in front of <code>CALL</code>, and it is never a program counter again, on purpose. R0 is also the 1802's DMA pointer. A DMA cycle reads or writes memory at R(0) and adds one to it, and the card's loader puts programs into an ELF II's memory that way (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">SPEC</a> 3.4). The book's conventions keep R0 free so a program never has its program counter in the register DMA uses. R1 is the program counter for interrupts (chapter 13) and R2 is the stack pointer, which makes R3 the first register with no other claim on it.</p>
+ <p>The choice of R3 is not a matter of taste once <code>CALL</code> exists, because <code>CALL</code> has to find the return address in the program counter of whoever called it, and it can only look in a register it knows in advance. Under SCRT every subroutine runs on R3, and so does the main program, so any routine can call any other.</p>
+</div></div></section>
+
+<section id="scrt"><div class="wrap"><div class="col">
+ <h2>CALL and RET, line by line</h2>
+ <p>A call under SCRT is three bytes: <code>SEP R4</code>, then the subroutine's address, high byte first, written <code>.db HIGH(NAME), LOW(NAME)</code>. A return is one byte, <code>SEP R5</code>. One more register takes part, R6, the <dfn>link register</dfn>, which holds the current subroutine's return address. Here is <code>CALL</code>.</p>
+ <div class="listing" data-from="fastcall.asm" data-cap="Excerpt from fastcall.asm. CALL, from book/lib/scrt.asm."><pre>; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1</pre></div>
+ <p>When the caller's <code>SEP R4</code> executes, R3 has already stepped past it and points at the high byte of the address. P becomes 4 and <code>CALL</code> starts.</p>
+ <p><code>PHI RF</code> parks D in RF.1. <code>CALL</code> needs D to move bytes between registers, and the caller may have put an argument there, so it is kept in the one place the conventions promise no caller will mind. <code>SEX R2</code> makes sure the next two stores go to the stack. Then <code>GHI R6</code> / <code>STXD</code> / <code>GLO R6</code> / <code>STXD</code> pushes the link register, high byte first, so the high byte lands at the higher address. This is the return address of the routine that is making the call, which is about to be overwritten and will be needed again when that routine returns. <code>GHI R3</code> / <code>PHI R6</code> / <code>GLO R3</code> / <code>PLO R6</code> copies R3 into R6, so R6 now points at the two address bytes. <code>LDA R6</code> twice reads them into R3.1 and R3.0, and each <code>LDA</code> moves R6 on by one, which leaves R6 on the byte after the call, the return address. <code>GHI RF</code> brings D back. <code>BR CALL-1</code> goes to the <code>SEP R3</code> before the label, which starts the subroutine with R3 as its program counter and leaves R4 at <code>CALL</code> for next time.</p>
+ <div class="listing" data-from="fastcall.asm" data-cap="Excerpt from fastcall.asm. RET, from book/lib/scrt.asm."><pre>RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1</pre></div>
+ <p><code>RET</code> undoes the work in reverse, with the same opening. It parks D, sets X to 2, and copies R6 into R3, so the caller will resume after its two address bytes. Then it pops the old link. <code>INC R2</code> steps onto the last byte pushed, the low byte; <code>LDA R2</code> reads it and moves up to the high byte, which <code>LDN R2</code> reads without moving, so R2 ends where it was before the <code>CALL</code>, at the first free byte. With R6 restored to the caller's own return address and D back from RF.1, <code>BR RET-1</code> runs the <code>SEP R3</code>, and the caller carries on.</p>
+ <p>The listing contains the line <code>SEP R3</code> twice, once in front of each label, and each routine leaves by a <code>BR</code> to it, exactly like <code>SHOW</code>. <code>CALL</code> and <code>RET</code> are two fast-call routines whose only job is to move R3 in and out of R6 and R6 on and off the stack. Every other subroutine in the book is an ordinary piece of code on R3 that ends in <code>SEP R5</code>.</p>
+ <p>The cost is all straight-line code, every instruction one instruction time. <code>CALL</code> is 17 instructions; with the caller's <code>SEP R4</code> that is 18 instruction times from the call to the subroutine's first instruction. <code>RET</code> is 14, and with the <code>SEP R5</code> it is 15 from the return to the caller's next instruction. The model measures both in the next program, so a round trip costs 33 instruction times, eleven times the fast call's three. In a routine that waits half a second, 33 is nothing. A routine called a dozen times in a frame, one picture of the card's 59.94 Hz output and 1,866 instruction times (chapter 13 explains the timing), pays 396 of them in calls alone, and that is why SNAKE gives its two most-called subroutines registers of their own and fast calls.</p>
+ <p>A few things cross a call untouched, and the conventions rely on them. D gets through both ways in RF.1. DF gets through because none of the instructions in <code>CALL</code> or <code>RET</code> changes it, so a subroutine can return a yes or no in DF. Every register other than R3, R6 and RF is the same afterwards. X is 2 after both, whatever it was before, because both routines execute <code>SEX R2</code>.</p>
+</div></div></section>
+
+<section id="nesting"><div class="wrap"><div class="col">
+ <h2>Three levels down</h2>
+ <p><code>nested.asm</code> calls one routine from the next, three deep, and counts its way in and out on the display. Each level adds <code>0x11</code> to D, shows it, and calls the next level; on the way back each takes <code>0x11</code> off and shows it again. A fourth routine, <code>SHOWD</code>, does the showing, and it calls <code>DELAY</code>, so at the deepest point five calls are in progress.</p>
+ <div class="listing" data-file="nested.asm" data-cap="Listing 8.3, nested.asm. SCRT calls nested five deep; D goes down and comes back up through every call."><pre>; nested.asm (chapter 8): SCRT calls three levels deep.
+; Each level adds 0x11 to D on the way in and takes it off on the way
+; out, showing D each time for half a second. The display reads
+; 11, 22, 33, 22, 11, 00, and R2 ends where it started, at 0x7FFF.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0
+        SEP R4
+        .db HIGH(LEV1), LOW(LEV1)
+        SMI 0x11
+        SEP R4
+        .db HIGH(SHOWD), LOW(SHOWD)
+        IDL
+
+LEV1:   ADI 0x11
+        SEP R4
+        .db HIGH(SHOWD), LOW(SHOWD)
+        SEP R4
+        .db HIGH(LEV2), LOW(LEV2)
+        SMI 0x11
+        SEP R4
+        .db HIGH(SHOWD), LOW(SHOWD)
+        SEP R5
+
+LEV2:   ADI 0x11
+        SEP R4
+        .db HIGH(SHOWD), LOW(SHOWD)
+        SEP R4
+        .db HIGH(LEV3), LOW(LEV3)
+        SMI 0x11
+        SEP R4
+        .db HIGH(SHOWD), LOW(SHOWD)
+        SEP R5
+
+LEV3:   ADI 0x11
+        SEP R4
+        .db HIGH(SHOWD), LOW(SHOWD)
+        SEP R5
+
+; SHOWD: D to the display for half a second; D comes back unchanged.
+; Uses RE, RF (through DELAY).
+SHOWD:  STR R2
+        OUT 4
+        DEC R2
+        STXD                    ; keep D on the stack across DELAY
+        LDI 50
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        IRX
+        LDX                     ; D again
+        SEP R5
+
+; DELAY: wait D hundredths of a second (D = 0 waits 256). Each one is
+; 1,120 instruction times, 10.01 ms at 1.79 MHz. Uses RE, RF.
+DELAY:  PLO RF
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO RE
+DL2:    DEC RE
+        GLO RE
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO RE
+DL3:    DEC RE
+        GLO RE
+        BNZ DL3
+        DEC RF
+        GLO RF
+        BNZ DL1
+        SEP R5</pre></div>
+ <p><code>DELAY</code> is at the bottom of the listing, copied whole from <code>book/lib</code>; it is chapter 4's hundredth-of-a-second loop with a count around it, and the library section below goes through it. Run the program. The display reads <code>11</code>, <code>22</code>, <code>33</code>, <code>22</code>, <code>11</code>, <code>00</code>, half a second each, and stops. The register panel shows R2 at <code>0x7FFF</code>, where the startup put it, because every push was matched by a pop.</p>
+ <p><code>SHOWD</code> keeps D on the stack across its call of <code>DELAY</code>, which returns with D = 0. It pushes D with <code>STXD</code>, makes the call, and pops it with <code>IRX</code> / <code>LDX</code>. This works because the stack is balanced at every level. <code>CALL</code> pushes its two bytes below <code>SHOWD</code>'s byte and <code>RET</code> takes exactly those two off, so when <code>DELAY</code> has returned, R2 is one byte below the saved D, where <code>SHOWD</code> left it. A subroutine that pushed a byte and forgot to pop it would hand <code>RET</code> the wrong two bytes as the old link, and its caller would return somewhere strange.</p>
+ <figure>
+  <svg viewBox="0 0 640 380" role="img" aria-label="The stack of nested.asm while DELAY runs. From 0x7FFF down: two bytes of R6 as the startup left it; the return address 0x0042 in MAIN; 0x0050 in LEV1; 0x005E in LEV2; the byte 0x33, D saved by SHOWD; 0x0069 in LEV3. R2 points at 0x7FF4, the first free byte. R6 holds 0x0073, the return address into SHOWD.">
+   <g font-family="JetBrains Mono, monospace" font-size="13" fill="currentColor">
+    <g text-anchor="end" fill-opacity="0.75">
+     <text x="96" y="30">7FFF</text><text x="96" y="58">7FFE</text><text x="96" y="86">7FFD</text><text x="96" y="114">7FFC</text>
+     <text x="96" y="142">7FFB</text><text x="96" y="170">7FFA</text><text x="96" y="198">7FF9</text><text x="96" y="226">7FF8</text>
+     <text x="96" y="254">7FF7</text><text x="96" y="282">7FF6</text><text x="96" y="310">7FF5</text><text x="96" y="338">7FF4</text>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.1">
+     <rect x="110" y="12" width="70" height="56"/><rect x="110" y="68" width="70" height="56"/><rect x="110" y="124" width="70" height="56"/>
+     <rect x="110" y="180" width="70" height="56"/><rect x="110" y="236" width="70" height="28"/><rect x="110" y="264" width="70" height="56"/>
+     <rect x="110" y="320" width="70" height="28" stroke-dasharray="4 3"/>
+    </g>
+    <rect x="110" y="236" width="70" height="28" fill="#3aa655" fill-opacity="0.18"/>
+    <g text-anchor="middle">
+     <text x="145" y="30">??</text><text x="145" y="58">??</text><text x="145" y="86">00</text><text x="145" y="114">42</text>
+     <text x="145" y="142">00</text><text x="145" y="170">50</text><text x="145" y="198">00</text><text x="145" y="226">5E</text>
+     <text x="145" y="254">33</text><text x="145" y="282">00</text><text x="145" y="310">69</text>
+    </g>
+    <text x="190" y="338">← R2</text>
+   </g>
+   <g font-family="Literata, serif" font-size="14" fill="currentColor">
+    <text x="200" y="45">R6 as the startup left it, pushed when MAIN called LEV1</text>
+    <text x="200" y="101">0x0042, back into MAIN; pushed when LEV1 called LEV2</text>
+    <text x="200" y="157">0x0050, back into LEV1; pushed when LEV2 called LEV3</text>
+    <text x="200" y="213">0x005E, back into LEV2; pushed when LEV3 called SHOWD</text>
+    <text x="200" y="254">D, pushed by SHOWD's STXD</text>
+    <text x="200" y="297">0x0069, back into LEV3; pushed when SHOWD called DELAY</text>
+    <text x="250" y="338">the first free byte</text>
+    <text x="110" y="372">and in R6 itself: 0x0073, back into SHOWD</text>
+   </g>
+  </svg>
+  <figcaption>Figure 8.2. The stack of <code>nested.asm</code> at its deepest, while <code>DELAY</code> runs inside <code>SHOWD</code> inside <code>LEV3</code>; the bytes are the model's.</figcaption>
+ </figure>
+ <p>Figure 8.2 is the stack at its deepest, with the bytes the model finds there. Each <code>CALL</code> pushes the link of the routine making the call, so the stack holds the return address of every routine in progress except the innermost, whose return address is in R6. The first two bytes are whatever R6 held when <code>MAIN</code> made its first call. On a real ELF II that is unknown, and it never matters, because <code>MAIN</code> never returns. (If <code>MAIN</code> did end with <code>SEP R5</code>, <code>RET</code> would send it to the address R6 held at power-on.)</p>
+ <p>The lowest R2 reaches is <code>0x7FF4</code>, eleven bytes below the top, two for each of five calls and one for the saved D. A program 32 levels deep would use 64 bytes, and since the stack grows down from <code>0x7FFF</code> and the program sits at the bottom of memory, the two only meet if something recurses without end, in which case the stack writes its way down through whatever data lies below the top of memory.</p>
+ <p>The program makes fifteen SCRT calls in all, at 33 instruction times each, 495 together. The run takes about three seconds, and the calls account for 4.4 ms of it.</p>
+</div></div></section>
+
+<section id="inline"><div class="wrap"><div class="col">
+ <h2>Arguments after the call</h2>
+ <p>A subroutine can get its arguments in three places. One byte fits in D, which costs nothing when the caller's last result is the argument, as with <code>SHOWD</code>. More go in registers, R7 to RC by the book's conventions, which the caller can compute at run time and which hold 16 bits each. The third place is the program itself, in the bytes that follow the call. <code>CALL</code> leaves R6 pointing at the byte after the address, and a subroutine that reads from R6 with <code>LDA R6</code> picks up whatever the caller wrote there and moves R6 past it, so that <code>RET</code> returns past the arguments as well.</p>
+ <div class="listing" data-file="inline.asm" data-cap="Listing 8.4, inline.asm. SHOWN reads a value and a time from the two bytes after each call."><pre>; inline.asm (chapter 8): arguments written after the call.
+; SHOWN takes two bytes after its address: a value for the display
+; and how long to show it, in hundredths of a second. The display
+; counts down 03, 02, 01 a second each, shows 00 for a quarter of a
+; second and goes round again.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(SHOWN), LOW(SHOWN)
+        .db 0x03, 100
+        SEP R4
+        .db HIGH(SHOWN), LOW(SHOWN)
+        .db 0x02, 100
+        SEP R4
+        .db HIGH(SHOWN), LOW(SHOWN)
+        .db 0x01, 100
+        SEP R4
+        .db HIGH(SHOWN), LOW(SHOWN)
+        .db 0x00, 25
+        BR MAIN
+
+; SHOWN: show the inline byte, wait the inline hundredths, return past
+; both. Uses RE, RF (through DELAY).
+SHOWN:  LDA R6                  ; the value; R6 moves on to the time
+        STR R2
+        OUT 4
+        DEC R2
+        LDA R6                  ; the time; R6 is now the return address
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        SEP R5
+
+; DELAY: wait D hundredths of a second (D = 0 waits 256). Each one is
+; 1,120 instruction times, 10.01 ms at 1.79 MHz. Uses RE, RF.
+DELAY:  PLO RF
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO RE
+DL2:    DEC RE
+        GLO RE
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO RE
+DL3:    DEC RE
+        GLO RE
+        BNZ DL3
+        DEC RF
+        GLO RF
+        BNZ DL1
+        SEP R5</pre></div>
+ <p>Run it and the display counts down <code>03</code>, <code>02</code>, <code>01</code> at a second each, shows <code>00</code> for a quarter of a second and starts again. The model measures 112,072 instruction times for each of the first three values, 1.002 s, and 28,073 for the <code>00</code>. The values come from the 100 and the 25 in the calls, at <code>DELAY</code>'s 1,120 instruction times per hundredth, and the remaining 72 or 73 are the two calls and the instructions around the loop.</p>
+ <p><code>SHOWN</code> calls <code>DELAY</code> after reading both arguments, but it could equally have called it between them. Its R6 is safe across the call, because <code>CALL</code> pushes it and <code>RET</code> restores it, so a subroutine may read its inline arguments whenever it likes, as long as it reads all of them before its own <code>SEP R5</code>.</p>
+ <p>Inline arguments are compact. A call of <code>SHOWN</code> with its two arguments is five bytes. The same call with the arguments in registers, <code>LDI 0x03</code> / <code>PLO R7</code> / <code>LDI 100</code> and the call, is eight, and it ties up R7. Reading an inline byte costs one <code>LDA R6</code>, one instruction time, against <code>LDI</code> and <code>PLO</code> in the caller, two. The limit is that inline arguments are constants, fixed when the program is assembled; a value the program computes has to go in D or a register. Chapter 9's <code>PRINT</code> takes this to its natural end, with a whole zero-ended string after the call, read by <code>LDA R6</code> until the zero.</p>
+ <p>The danger is a mismatch between what the caller writes and what the subroutine reads. If <code>SHOWN</code> read only the first byte (with its wait set some other way), <code>RET</code> would return onto the time byte and the 1802 would execute it as an instruction. The first call's time is 100, which is <code>0x64</code>, <code>OUT 4</code>, so the display would flash whatever byte R2 points at, and the byte after it, the next call's <code>SEP R4</code>, would carry on as if nothing were wrong. On the model the countdown does keep running, with a stray <code>00</code> after every step, and it looks nearly harmless. It is not, because <code>OUT</code> adds one to R(X), which here is the stack pointer. After the first stray <code>OUT</code>, R2 is <code>0x8000</code>, and it climbs three bytes on every pass round the loop (the last call's 25 is <code>0x19</code>, <code>INC R9</code>, which does no damage of its own). The model has 64 KB and keeps the return addresses pushed up there; an ELF II has nothing at <code>0x8000</code>, so on the real machine the return addresses go into memory that does not exist and the program is lost at the next return that needs one. Faults of this kind seldom show where the mistake was made, because the 1802 runs the stray bytes as code and carries on, and the damage turns up later in some other register, here the stack pointer.</p>
+</div></div></section>
+
+<section id="contract"><div class="wrap"><div class="col">
+ <h2>Registers as a contract</h2>
+ <p>SCRT saves R3 and R6 and nothing else. A subroutine changes the registers it uses, and the caller finds them changed. On a machine with sixteen registers the alternative to saving everything is agreeing in advance who owns what, and the book's agreement, used by every program from here on, is the following.</p>
+ <table>
+  <tr><th>Register</th><th>Job</th></tr>
+  <tr><td>R0</td><td>Free. It runs the startup block and is the DMA pointer; no program keeps a value in it (SNAKE's fast call is the one exception, explained in chapter 17).</td></tr>
+  <tr><td>R1</td><td>The interrupt program counter (chapter 13); free in programs that take no interrupts.</td></tr>
+  <tr><td>R2</td><td>The stack pointer, and X almost all the time. It points at the first free byte.</td></tr>
+  <tr><td>R3</td><td>The program counter of the main program and every SCRT subroutine.</td></tr>
+  <tr><td>R4, R5</td><td><code>CALL</code> and <code>RET</code>.</td></tr>
+  <tr><td>R6</td><td>The link register.</td></tr>
+  <tr><td>R7-RC</td><td>Arguments and working registers. A subroutine's comment says which it uses; the caller assumes those are changed.</td></tr>
+  <tr><td>RD</td><td>Free until chapter 17.</td></tr>
+  <tr><td>RE, RF</td><td>Scratch. Every shared routine may change both, and SCRT uses RF.1 to carry D. Nothing is kept in RE or RF across a call.</td></tr>
+ </table>
+ <p>Two further rules go with the table. Every subroutine is entered and left with X = 2; a routine that streams a table with <code>SEX RA</code> puts <code>SEX R2</code> back before it returns or calls. And the byte at M(R2), the first free byte, belongs to whoever is running. Any routine may write it at any time, as <code>STR R2</code> / <code>OUT 4</code> / <code>DEC R2</code> does, and as <code>KEYED</code> does through <code>INP 4</code>, so nobody leaves anything there across a call.</p>
+ <p>The rule about X is partly enforced by SCRT itself, since <code>CALL</code> and <code>RET</code> both set X to 2. A routine that leaves X at RA does no harm to its caller, which finds X = 2 after the return. The harm is inside the routine. After any call it makes, X is 2 again, and a stream of <code>OUT</code>s meant to read through RA would read the stack instead. Fast-call routines get no such help, because nothing runs between their <code>SEP R3</code> and the caller's next instruction, so a fast-call routine that changes X changes it for its caller.</p>
+ <p>The comment above each routine is where the contract is written down, and it is worth keeping exact about what the routine takes and gives back, and about everything else it changes. The three routines added to <code>book/lib</code> below change only RE, RF and M(R2), so a caller can hold anything it likes in R7 to RD across them. ECHOES, the game that closes Part I, relies on that. Its counters and pointers all live in R7 to RB, and the only thing it keeps in memory is the sequence itself.</p>
+</div></div></section>
+
+<section id="library"><div class="wrap"><div class="col">
+ <h2>DELAY, KEYED and RAND</h2>
+ <p>Chapters 4, 5 and 6 wrote three pieces of code inline in program after program: a delay loop, a test for a change of the keypad byte, and a xorshift random number generator. With SCRT they can be written once, as subroutines, and copied unchanged into every program that needs them. The book keeps them in <code>book/lib/</code> as <code>delay.asm</code>, <code>keyed.asm</code> and <code>rand.asm</code>; from here on a program pastes in the whole file, comments and all, and the book's tests check that the copy is exact. <code>libdemo.asm</code> uses all three.</p>
+ <div class="listing" data-file="libdemo.asm" data-cap="Listing 8.5, libdemo.asm. Each key shows a random byte for a second, then the key."><pre>; libdemo.asm (chapter 8): KEYED, RAND and DELAY from book/lib.
+; Press a key: the display shows a random byte for a second, then the
+; key you pressed. RAND starts from the same seed every run, so the
+; first key always gives 0F, the second A5.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4                  ; forget whatever the keypad held
+        .db HIGH(KEYED), LOW(KEYED)
+MN1:    SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ MN1                  ; no change, no key
+        SMI 1                   ; the key itself, 0-F
+        PLO R7
+        SEP R4
+        .db HIGH(RAND), LOW(RAND)
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 100
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        BR MN1
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0
+
+; RAND: D = a random byte (xorshift16: x ^= x &lt;&lt; 7, x ^= x &gt;&gt; 9,
+; x ^= x &lt;&lt; 8), the state in the two bytes at SEED. Uses RE, RF.
+RAND:   LDI HIGH(SEED)
+        PHI RF
+        LDI LOW(SEED)
+        PLO RF
+        LDA RF
+        PHI RE
+        LDN RF
+        PLO RE
+        GHI RE                  ; high ^= (high &lt;&lt; 7 | low &gt;&gt; 1)
+        SHR
+        GLO RE
+        SHRC
+        STR R2
+        GHI RE
+        XOR
+        PHI RE
+        GLO RE                  ; low ^= low &lt;&lt; 7
+        SHR
+        LDI 0
+        SHRC
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        GHI RE                  ; low ^= high &gt;&gt; 1
+        SHR
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        STR R2                  ; high ^= low
+        GHI RE
+        XOR
+        PHI RE
+        DEC RF                  ; store the state, high byte first
+        STR RF
+        INC RF
+        GLO RE
+        STR RF
+        SEP R5
+SEED:   .db 0xAC, 0xE1
+
+; DELAY: wait D hundredths of a second (D = 0 waits 256). Each one is
+; 1,120 instruction times, 10.01 ms at 1.79 MHz. Uses RE, RF.
+DELAY:  PLO RF
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO RE
+DL2:    DEC RE
+        GLO RE
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO RE
+DL3:    DEC RE
+        GLO RE
+        BNZ DL3
+        DEC RF
+        GLO RF
+        BNZ DL1
+        SEP R5</pre></div>
+ <p>Run it and press 4. The display shows <code>0F</code> for a second, then <code>04</code>. Press 7: <code>A5</code>, then <code>07</code>. Press Reset and the same keys give the same bytes again, because <code>RAND</code> starts from the same seed. (The emulator's Reset loads the program afresh. An ELF II's reset leaves memory alone, so there <code>RAND</code> carries on from the state it had reached.)</p>
+ <h3>DELAY</h3>
+ <p>The inner part of <code>DELAY</code> is chapter 4's hundredth, 1,120 instruction times, 10.01 ms. RF.0 counts the hundredths, so with D = n, <code>DELAY</code> takes 1 + 1,120 n + 1 instruction times, the ones being its <code>PLO RF</code> and its <code>SEP R5</code>. D = 0 waits 256 hundredths, because the first <code>DEC RF</code> takes RF.0 from 0 to 255. The argument comes in D because a wait is almost always a constant, and an <code>LDI</code> in front of the call is the cheapest way to say which.</p>
+ <h3>KEYED</h3>
+ <p><code>KEYED</code> is chapter 6's change test. It reads the keypad byte with <code>INP 4</code>, which also stores the byte at M(R2), the free byte the contract allows it, and compares the byte with the one it saw last time, kept in <code>KEYB</code>, a variable that sits in the program right after the routine. Either way it saves the new byte in <code>KEYB</code>. If the byte changed, D comes back as the low nibble, the last key pressed, plus one; otherwise D is 0. The plus one is there so that key 0 can be told from no key at all, and it is why every caller follows <code>BZ</code> with <code>SMI 1</code>.</p>
+ <p>Since <code>KEYB</code> starts at 0, the first call after a reset reports a key if the switches or the keypad have left anything but <code>00</code> in the byte. <code>libdemo.asm</code> makes one call and ignores its answer before it starts listening, and ECHOES does the same before each of the player's turns. All of chapter 6's limits come with the routine. <code>KEYED</code> sees a change of the byte, not a key, so a third press of the same key in a row is invisible, and a key pressed and released between two calls is seen only if the byte differs at the second.</p>
+ <h3>RAND</h3>
+ <p><code>RAND</code> is chapter 5's xorshift16, x ^= x &lt;&lt; 7, x ^= x &gt;&gt; 9, x ^= x &lt;&lt; 8, with the shift by 7 done as a byte move and a shift right by one, as that chapter worked out. The 16-bit state lives in the two bytes at <code>SEED</code>, high byte first, starting at <code>AC E1</code>, and D comes back as the new low byte. From <code>AC E1</code> the first state is <code>D3 0F</code> and the second <code>F1 A5</code>, which is where <code>libdemo.asm</code>'s <code>0F</code> and <code>A5</code> come from. A call costs 72 instruction times on the model, 33 of them SCRT's.</p>
+ <p>Those three routines, with the startup block, are the first of the shared routines. Part II adds the routines that print, and Part III the ones that talk to the card.</p>
+</div></div></section>
+
+<section id="echoes"><div class="wrap"><div class="col">
+ <h2>ECHOES</h2>
+ <p>Part I ends with a game that uses nothing but the front panel. ECHOES is a memory game in the manner of Simon. The display plays a sequence of keys, and the player repeats it on the keypad; each round the sequence grows by one key. A wrong key ends the game.</p>
+ <p>The display has two digits, and the program uses them as a place and a key: <code>13</code> means the first key of the sequence is 3, <code>25</code> that the second is 5. While the player answers, each correct key is echoed the same way, so the high digit always says how far through the sequence the player is. The place is a single hex digit and wraps after 15; the sixteenth key shows with a 0 in front, which is the price of a two-digit display.</p>
+ <p>The interesting constraint comes from the keypad. <code>KEYED</code> sees a change of the keypad byte, and pressing the same key twice in a row changes the byte the first time (say from <code>53</code> to <code>33</code>) but not the second. A sequence with 3 followed by 3 would leave the player pressing a key that the program cannot see. So ECHOES draws each new key with <code>RAND</code> and draws again if it equals the key before it. With no key repeated, every press in the player's turn is visible. While the player works through a sequence the byte holds the last two keys pressed, and they differ, so a press of any key k gives a new byte unless both old digits were k, which cannot happen.</p>
+ <p>The first key needs the same care, because before it the keypad byte holds whatever was pressed last, which at power-on is <code>00</code>. If the first key drawn were the low digit of that byte, and the player pressed it, the byte might not change. ECHOES reads <code>INP 4</code> when a game starts and treats its low digit as the key before the first, so the first key differs from it. From then on every key, the first included, differs from the one before it, counting the one already on the keypad.</p>
+ <p>Randomness comes from the player. While the title shows <code>EC</code>, the program calls <code>RAND</code> over and over until IN is pressed. Each pass of that loop is 73 instruction times, so the generator advances about 1,532 times a second, and the state it has reached when IN goes down depends on the moment of the press to within less than a millisecond. The same happens after a game ends, while the program waits for IN to start the next.</p>
+ <div class="listing" data-file="echoes.asm" data-cap="Listing 8.6, echoes.asm. A memory game for the keypad and the hex display; the sequence lives at 0x7000, the rest of the game in R7-RB."><pre>; echoes.asm (chapter 8): ECHOES, a memory game for the ELF II keypad.
+; Press IN to start. The display plays a sequence of keys, one every
+; 0.6 s, as the key's place in the sequence (high digit) and the key
+; (low digit). Press the same keys in order. Each round adds a key.
+; A wrong key shows EE, then the round reached; 32 keys right shows
+; CC. IN starts again.
+
+MAXLEN  = 32                    ; keys in a won game
+SEQ     = 0x7000                ; the sequence, a key a byte
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0xEC                ; the title
+        STR R2
+        OUT 4
+        DEC R2
+WAITIN: SEP R4                  ; stir RAND until IN is pressed
+        .db HIGH(RAND), LOW(RAND)
+        BN4 WAITIN
+MN1:    B4 MN1                  ; and released
+        LDI 0                   ; R9 = keys in the sequence
+        PHI R9
+        PLO R9
+        INP 4                   ; the key before the first one
+        ANI 0x0F
+        PLO RA                  ; RA.0 = the last key drawn
+
+; ---- a round: one more key, play them all, the player repeats them
+ROUND:  SEP R4
+        .db HIGH(RAND), LOW(RAND)
+        ANI 0x0F
+        STR R2
+        GLO RA
+        XOR                     ; the same as the key before?
+        BZ ROUND                ; then draw again
+        LDN R2
+        PLO RA
+        LDI HIGH(SEQ)           ; SEQ + R9 (SEQ starts a page)
+        PHI R7
+        GLO R9
+        PLO R7
+        GLO RA
+        STR R7
+        INC R9
+        LDI 100                 ; a second's rest
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        SEP R4
+        .db HIGH(FIRST), LOW(FIRST)
+RD1:    LDA R7                  ; play: place and key, 0.6 s each
+        SEP R4
+        .db HIGH(PLACE), LOW(PLACE)
+        LDI 60
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        SEP R4
+        .db HIGH(NEXT), LOW(NEXT)
+        BNZ RD1
+        SEP R4                  ; forget keys pressed while it played
+        .db HIGH(KEYED), LOW(KEYED)
+        SEP R4
+        .db HIGH(FIRST), LOW(FIRST)
+RD2:    SEP R4                  ; the player's turn
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ RD2
+        SMI 1                   ; the key pressed
+        PLO RB
+        SEP R4
+        .db HIGH(PLACE), LOW(PLACE)
+        LDA R7                  ; the key wanted
+        STR R2
+        GLO RB
+        XOR
+        BNZ MISS
+        SEP R4
+        .db HIGH(NEXT), LOW(NEXT)
+        BNZ RD2
+        GLO R9                  ; all of them right
+        XRI MAXLEN
+        BNZ ROUND
+        LDI 0xCC                ; the whole game: CC
+        STR R2
+        OUT 4
+        DEC R2
+        BR WAITIN
+
+MISS:   LDI 0xEE
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 100
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        GLO R9                  ; the round reached
+        STR R2
+        OUT 4
+        DEC R2
+        BR WAITIN
+
+; FIRST: R7 = SEQ, R8.0 = 0x10 (place 1), R8.1 = R9.0 (keys to go).
+FIRST:  LDI HIGH(SEQ)
+        PHI R7
+        LDI LOW(SEQ)
+        PLO R7
+        LDI 0x10
+        PLO R8
+        GLO R9
+        PHI R8
+        SEP R5
+
+; PLACE: show the key in D (0-F) beside its place, R8.0's high digit.
+PLACE:  STR R2
+        GLO R8
+        OR
+        STR R2
+        OUT 4
+        DEC R2
+        SEP R5
+
+; NEXT: on to the next place; D = keys still to go (0 at the end).
+NEXT:   GLO R8
+        ADI 0x10
+        PLO R8
+        GHI R8
+        SMI 1
+        PHI R8
+        SEP R5
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0
+
+; RAND: D = a random byte (xorshift16: x ^= x &lt;&lt; 7, x ^= x &gt;&gt; 9,
+; x ^= x &lt;&lt; 8), the state in the two bytes at SEED. Uses RE, RF.
+RAND:   LDI HIGH(SEED)
+        PHI RF
+        LDI LOW(SEED)
+        PLO RF
+        LDA RF
+        PHI RE
+        LDN RF
+        PLO RE
+        GHI RE                  ; high ^= (high &lt;&lt; 7 | low &gt;&gt; 1)
+        SHR
+        GLO RE
+        SHRC
+        STR R2
+        GHI RE
+        XOR
+        PHI RE
+        GLO RE                  ; low ^= low &lt;&lt; 7
+        SHR
+        LDI 0
+        SHRC
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        GHI RE                  ; low ^= high &gt;&gt; 1
+        SHR
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        STR R2                  ; high ^= low
+        GHI RE
+        XOR
+        PHI RE
+        DEC RF                  ; store the state, high byte first
+        STR RF
+        INC RF
+        GLO RE
+        STR RF
+        SEP R5
+SEED:   .db 0xAC, 0xE1
+
+; DELAY: wait D hundredths of a second (D = 0 waits 256). Each one is
+; 1,120 instruction times, 10.01 ms at 1.79 MHz. Uses RE, RF.
+DELAY:  PLO RF
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO RE
+DL2:    DEC RE
+        GLO RE
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO RE
+DL3:    DEC RE
+        GLO RE
+        BNZ DL3
+        DEC RF
+        GLO RF
+        BNZ DL1
+        SEP R5</pre></div>
+ <p>Press IN to start. After a second the display shows the first key, for example <code>1A</code>, and then waits for you to press A. A second later it plays the sequence again with a new key on the end, <code>1A</code> then <code>27</code>, 0.6 s each, and you press A and 7. A wrong key shows <code>EE</code> at once, and a second later the display shows how many keys the sequence had reached, in hex; press IN to play again. Thirty-two keys right shows <code>CC</code>, and IN starts again from there too.</p>
+ <p>The game's state lives in five registers, which the contract makes safe because <code>KEYED</code>, <code>RAND</code> and <code>DELAY</code> touch only RE and RF. R9 is the length of the sequence and RA.0 the last key drawn. R7 walks the sequence during the playback and again during the player's turn, R8.0 holds the place with its digit already in the high nibble (<code>0x10</code>, <code>0x20</code>, ...), so that <code>OR</code> with a key makes the display byte in one instruction, and R8.1 counts the keys still to go. RB.0 holds the key the player pressed while it is compared.</p>
+ <p>The sequence itself is a run of bytes at <code>SEQ</code>, <code>0x7000</code>, the area chapter 7 used for its grid, well above the program and well below the stack. <code>0x7000</code> starts a page, so the address of key i is <code>0x70</code> in the high byte and i in the low, and appending a key takes <code>GLO R9</code> / <code>PLO R7</code> instead of an addition.</p>
+ <p>The playback and the player's turn both walk the same sequence the same way, so the walking is written once. <code>FIRST</code> sets R7 and R8 to the start; <code>PLACE</code> shows a key beside its place; <code>NEXT</code> moves the place on and returns the count still to go in D, ready for <code>BNZ</code>. Each is a few instructions, and as subroutines they cost 33 instruction times a call more than they would inline. The cost does not matter here. Between two keys of the playback the program waits in <code>DELAY</code> with D = 60, which is 67,202 instruction times, and during the player's turn it waits for a human. A game with a frame to fill would make the other choice, and chapter 17 is about exactly that.</p>
+ <p>Before each player's turn, ECHOES calls <code>KEYED</code> once and ignores the answer. Without that call, a key pressed during the playback would sit in the keypad byte as a change not yet seen, and the first call in the player's turn would report it as the player's first answer.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>Count the SCRT calls <code>nested.asm</code> makes from <code>MAIN</code> to its <code>IDL</code>, and the instruction times of call and return overhead they cost together. What fraction of the run is that?</p>
+   <details><summary>Answer</summary><p><code>MAIN</code> makes 2 calls, <code>LEV1</code> 3, <code>LEV2</code> 3, <code>LEV3</code> 1, and <code>SHOWD</code>, which runs six times, calls <code>DELAY</code> each time: 15 calls. At 33 instruction times each that is 495 instruction times, 4.4 ms, out of a run of six half-second showings, about 3 s, roughly one part in 680. The model counts the same 15 calls.</p></details></li>
+  <li><p>In <code>chain.asm</code>, change <code>PAUSE</code>'s return from <code>SEP R7</code> to <code>SEP R3</code>, as if it were an ordinary fast-call routine. Predict what the display shows, then run it.</p>
+   <details><summary>Answer</summary><p><code>11</code>, then <code>33</code>, and the CPU stops. The first <code>SEP R7</code> runs <code>SHOW</code>, which shows <code>11</code> and calls <code>PAUSE</code>; <code>PAUSE</code>'s <code>SEP R3</code> goes straight back to <code>MAIN</code>, skipping the rest of <code>SHOW</code>, and leaves R7 pointing at <code>SHOW</code>'s <code>BR SHOW-1</code>. So the second <code>SEP R7</code> runs only that branch and the <code>SEP R3</code> it reaches, and neither <code>22</code> nor the wait appears. That call does leave R7 at <code>SHOW</code> again, so the third call works and shows <code>33</code>, and the fourth is lost the same way as the second. A fast-call routine returns to whichever register its last <code>SEP</code> names, and <code>PAUSE</code>'s caller is on R7.</p></details></li>
+  <li><p>A subroutine sets X to RA to stream a table and returns without setting it back. What goes wrong for its caller under SCRT, and what goes wrong if the same routine is a fast-call routine?</p>
+   <details><summary>Answer</summary><p>Under SCRT, nothing goes wrong for the caller, because <code>RET</code> executes <code>SEX R2</code> before it returns (the book's test of this changes exercise 4's <code>SUM2</code> to end with <code>SEX RA</code> and finds X = 2 back in <code>MAIN</code>). The routine still breaks the contract, which promises X = 2 on the way out whoever does the repair, and the day it is turned into a fast-call routine the repair is gone. As a fast-call routine it does real harm, since the caller's next <code>OUT</code> sends M(RA) and moves RA, and its next <code>STXD</code> writes through RA into the table.</p></details></li>
+  <li><p>Write a subroutine <code>SUM2</code> that takes two bytes inline after its call, shows their sum on the display and returns past them. Call it with <code>0x25, 0x13</code>, then, after IN is pressed, with <code>0x99, 0x99</code>, and light Q if the second sum carried out of the byte.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex4-sum2.asm" data-cap="Exercise 8.4, a solution."><pre>; ex4-sum2.asm (chapter 8, exercise 4): SUM2 adds its two inline bytes.
+; The display shows 25 + 13 = 38. Press IN: it shows 99 + 99, which is
+; 0x132, as 32, and Q lights for the carry SUM2 hands back in DF.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(SUM2), LOW(SUM2)
+        .db 0x25, 0x13
+MN1:    BN4 MN1                 ; wait for IN
+        SEP R4
+        .db HIGH(SUM2), LOW(SUM2)
+        .db 0x99, 0x99
+        BNF MN2                 ; DF came back through RET
+        SEQ
+MN2:    IDL
+
+; SUM2: show the sum of the two inline bytes; DF = the carry out.
+SUM2:   LDA R6
+        STR R2
+        LDA R6
+        ADD
+        STR R2
+        OUT 4
+        DEC R2
+        SEP R5</pre></div>
+    <p>The display shows <code>38</code>; after IN it shows <code>32</code> and Q lights. <code>ADD</code> leaves the carry in DF, and since neither <code>STR</code>, <code>OUT</code>, <code>DEC</code> nor anything in <code>RET</code> touches DF, <code>MAIN</code> can test it with <code>BNF</code> after the return. The first <code>LDA R6</code> result has to go to memory because <code>ADD</code> adds M(R(X)) to D; the free byte at M(R2) is the place for it.</p>
+   </details></li>
+  <li><p>The Tower of Hanoi: move four disks from peg 1 to peg 3, one at a time, never a larger disk on a smaller. The recursive solution moves n − 1 disks to the spare peg, moves the largest, then moves the n − 1 onto it. Write it as a recursive SCRT subroutine that shows each move on the display for half a second, as the from peg and the to peg (<code>13</code>), and shows the count of moves at the end. How many bytes of stack does it need at most, for four disks and for n?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-hanoi.asm" data-cap="Exercise 8.5, a solution."><pre>; ex5-hanoi.asm (chapter 8, exercise 5): the Tower of Hanoi, recursively.
+; Four disks go from peg 1 to peg 3. Each move shows on the display
+; for half a second as two digits, from peg and to peg (13 is a disk
+; from 1 to 3); at the end the display shows the count of moves, 0F.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0                   ; R9 counts the moves
+        PHI R9
+        PLO R9
+        PHI R7
+        LDI 4                   ; R7.0 = disks
+        PLO R7
+        LDI 1                   ; R8.1 = from, R8.0 = to
+        PHI R8
+        LDI 3
+        PLO R8
+        SEP R4
+        .db HIGH(HANOI), LOW(HANOI)
+        GLO R9
+        STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+; HANOI: move R7.0 disks from peg R8.1 to peg R8.0 (pegs 1-3), showing
+; each move. R7 and R8 come back unchanged; R9 counts. Uses RE, RF.
+HANOI:  GLO R7
+        BZ HN9                  ; no disks: nothing to move
+        DEC R7                  ; n - 1 disks for each half
+        GHI R8
+        STXD
+        GLO R8
+        STXD
+        GHI R8                  ; the spare peg is 6 - from - to
+        STR R2
+        GLO R8
+        ADD
+        SDI 6
+        PLO R8                  ; first n - 1 disks, from to spare
+        SEP R4
+        .db HIGH(HANOI), LOW(HANOI)
+        IRX
+        LDXA
+        PLO R8
+        LDX
+        PHI R8
+        GHI R8                  ; the move: from in the high digit
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R8
+        OR
+        STR R2
+        OUT 4
+        DEC R2
+        INC R9
+        LDI 50
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        GHI R8
+        STXD
+        GLO R8
+        STXD
+        GHI R8
+        STR R2
+        GLO R8
+        ADD
+        SDI 6
+        PHI R8                  ; then n - 1 disks, spare to to
+        SEP R4
+        .db HIGH(HANOI), LOW(HANOI)
+        IRX
+        LDXA
+        PLO R8
+        LDX
+        PHI R8
+        INC R7
+HN9:    SEP R5
+
+; DELAY: wait D hundredths of a second (D = 0 waits 256). Each one is
+; 1,120 instruction times, 10.01 ms at 1.79 MHz. Uses RE, RF.
+DELAY:  PLO RF
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO RE
+DL2:    DEC RE
+        GLO RE
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO RE
+DL3:    DEC RE
+        GLO RE
+        BNZ DL3
+        DEC RF
+        GLO RF
+        BNZ DL1
+        SEP R5</pre></div>
+    <p>The display runs through <code>12 13 23 12 31 32 12 13 23 21 31 23 12 13 23</code> and ends on <code>0F</code>, fifteen moves. Two choices keep the routine short. The disk count is in R7.0 and is decremented on the way in and incremented on the way out, so it never needs saving; only the pegs in R8 are pushed around each recursive call, two bytes. And with pegs numbered 1 to 3 the spare peg is 6 minus the other two, computed with <code>ADD</code> and <code>SDI 6</code>.</p>
+    <p>The deepest point is the call with no disks at the bottom of the recursion. For n disks, n + 1 calls are in progress there (<code>MAIN</code>'s and one from each level with disks), at two bytes each, and each of the n levels with disks has pushed R8, two more: 4n + 2 bytes, 18 for four disks. The calls of <code>DELAY</code> come at a shallower point and need less. The model finds R2 at <code>0x7FED</code> at its lowest, 18 bytes below <code>0x7FFF</code>, and R7 and R8 back as <code>MAIN</code> set them.</p>
+   </details></li>
+  <li><p>In ECHOES, while the display plays the sequence in round 2, press the sequence's first key twice. Then, when the playback ends, press that key as your answer. What happens, and why? What would it take to make the program immune to this?</p>
+   <details><summary>Answer</summary><p>Nothing happens. Two presses of key k during the playback leave the keypad byte at k twice over, and the call of <code>KEYED</code> after the playback records that byte. Your answer, k again, leaves the byte unchanged, which <code>KEYED</code> cannot see, so the program goes on waiting; any other key is then a mistake. The no-repeat rule only works if the player presses nothing but the sequence. No program can see that press, since the byte it reads is the same before and after. What a program can do is notice the case, a byte whose two digits are both the first key wanted when the turn begins, and ask the player for one throwaway key that differs from it, which <code>KEYED</code> will see and the game can ignore.</p></details></li>
+ </ol>
+ <p>Chapter 9 leaves the front panel for the Q terminal, and it needs two things from this one. Its <code>PUTC</code> is an SCRT subroutine that takes a character in D, and its <code>PRINT</code> reads the string it prints from the bytes after its call, through R6, exactly as <code>SHOWN</code> reads its two.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch07-memory.html" rel="prev">← Chapter 7: Memory, tables and the stack</a> · <a href="index.html">Contents</a> · <a href="ch09-serial.html" rel="next">Chapter 9: Bits down a wire: serial on Q →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch08-subroutines/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

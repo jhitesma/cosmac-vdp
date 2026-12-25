@@ -1,0 +1,2306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printing numbers · Programming the 1802</title>
+<meta name="claude:search" content="Printing numbers · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 10 of a book on programming the RCA CDP1802 on an AVI ELF II: bytes as hex digits, memory dumps, binary to decimal by subtracting powers of ten and by a shift-and-subtract divide, the Fibonacci numbers, a sieve of primes, and counting directly in ASCII digits, all printed on the COSMAC VDP's Q terminal.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+.steps td,.steps th{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px;text-align:right}
+.steps td:first-child,.steps th:first-child{text-align:left}
+.steps tr.fit td{color:var(--green)}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 10 · Part II: A serial console</div>
+    <h1>Printing numbers</h1>
+    <p class="stand">A value in a register means nothing to a terminal until a program turns it into characters. Here bytes become hex digits and memory dumps, binary becomes decimal <b>on a CPU with no divide instruction</b>, and a counter is kept in ASCII where converting it would cost too much.</p>
+   </div>
+   <figure class="shot">
+    <img src="img/ch10-numbers/hexdump.png" width="640" height="480" alt="The card's text screen, light grey on blue, showing eight lines of a memory dump: an address such as 0000, a colon, sixteen two-digit hex bytes, and the same bytes as characters with dots for the unprintable ones.">
+    <figcaption>hexdump.asm has printed the first 128 bytes of memory, which hold hexdump.asm, on the Q terminal (the model's screen).</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#hex">Hex digits</a><a href="#dump">A memory dump</a><a href="#tens">Powers of ten</a><a href="#divide">Dividing</a><a href="#putdec">PUTDEC</a><a href="#fib">Fibonacci</a><a href="#primes">A sieve</a><a href="#ascii">Counting in ASCII</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="hex"><div class="wrap"><div class="col">
+ <h2>Two hex digits from a byte</h2>
+ <p>Chapter 9's <code>PRINT</code> sends text that was fixed when the program was assembled. The values a program computes are bytes in registers, and before the terminal can show one it has to become character codes. In Part I the hex display did that conversion in hardware, since <code>OUT 4</code> latched a byte and the display's decoders drew each nibble as a digit. The Q terminal does nothing of the kind. It receives ASCII codes and draws whatever glyph each code names, so the byte <code>0x3A</code> sent as it is appears as a colon, and the program has to send <code>0x33</code> and then <code>0x41</code> to make it read <code>3A</code>.</p>
+ <p>Hex needs no arithmetic on the whole byte, because each of its digits depends on four bits and no others. The byte splits into its high and low nibble, and each nibble, 0 to 15, picks a character. Digits 0 to 9 are the codes <code>0x30</code> to <code>0x39</code>, so for them the character is the nibble plus <code>0x30</code>. The letters are not next to them. ASCII puts seven punctuation marks (<code>: ; &lt; = &gt; ? @</code>) between <code>9</code> at <code>0x39</code> and <code>A</code> at <code>0x41</code>, and so the nibbles 10 to 15 need a different offset, which means a test and a branch. Here are the two routines that do it, from <code>book/lib/puthex.asm</code>; they appear unchanged at the end of every program in this chapter that prints hex.</p>
+ <div class="listing" data-from="hexdump.asm" data-cap="Excerpt from hexdump.asm. PUTHEX and PUTDIG, the shared routines of book/lib/puthex.asm."><pre>; PUTHEX: send D as two hex digits. PUTDIG: send D (0-15) as one.
+; Uses RE, RF, and one byte at M(R2) while it works.
+PUTHEX: STXD                    ; keep the byte
+        SHR
+        SHR
+        SHR
+        SHR
+        SEP R4
+        .db HIGH(PUTDIG), LOW(PUTDIG)
+        IRX
+        LDX
+        ANI 0x0F                ; on into PUTDIG with the low digit
+PUTDIG: SMI 10
+        BDF PD1
+        ADI 10 + 0x30           ; 0-9: '0'-'9'
+        BR PD2
+PD1:    ADI 0x41                ; 10-15: 'A'-'F'
+PD2:    SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        SEP R5</pre></div>
+ <p><code>PUTDIG</code> is chapter 9's <code>HEXCH</code> with a call of <code>PUTC</code> at the end.</p>
+ <p><code>PUTHEX</code> needs its byte twice, once for each nibble, and it has nowhere safe to keep it. D is about to be shifted. RE and RF belong to the routines it calls, and the registers R7 to RC belong to the caller under the register conventions of chapter 8, so a shared routine that borrowed one would have to say so and would break any caller that kept something there. The stack is the one store that no one else is using. <code>STXD</code> writes the byte at M(R2), the first free byte, and moves R2 down; the call to <code>PUTDIG</code> then pushes R6 below it, and when that call returns, <code>IRX</code> and <code>LDX</code> bring the byte back and leave R2 where it was at the start. The byte itself stays in memory at the old first free byte, which is the "one byte at M(R2)" that the routine's comment warns about. A caller that had parked something there with <code>STR R2</code> loses it.</p>
+ <p>Four <code>SHR</code> instructions move the high nibble down into bits 0 to 3, with zeros coming in at the top, and that is the argument for the first <code>PUTDIG</code> call. For the low nibble <code>ANI 0x0F</code> clears the top four bits of the restored byte. Then <code>PUTHEX</code> does not call <code>PUTDIG</code> a second time. It runs straight into it, because <code>PUTDIG</code> is the next instruction in memory, and <code>PUTDIG</code>'s <code>SEP R5</code> returns from <code>PUTHEX</code>. That works because SCRT's <code>RET</code> has no idea which routine is executing it. It returns to the address saved in R6, and R6 at that moment still holds the return address of whoever called <code>PUTHEX</code>. Any routine whose last act would be a call of another routine can end this way when the two sit next to each other. It saves 3 bytes and the 33 instruction times of a call and return.</p>
+ <p>Counting the instruction times of <code>PUTHEX</code> with two digits from 0 to 9 gives 33 for its own call and return, 5 for <code>STXD</code> and the shifts, 33 to call <code>PUTDIG</code>, 4 inside it, 957 for <code>PUTC</code>, 3 for <code>IRX</code>, <code>LDX</code> and <code>ANI</code>, then 4 and 957 again, 1,996 in all. A digit from A to F takes one fewer, since its path skips the <code>BR</code>. The 957 is one <code>PUTC</code> call from its <code>SEP R4</code> to the caller's next instruction; with the <code>LDI</code> that usually loads the character it is chapter 9's 958. Of the 1,996, 1,914 go into sending two characters at 1200 baud, and every program below spends its time in much the same proportion.</p>
+ <p>A 16-bit value is two bytes, and printing it in hex takes two calls, the high byte first because that is the order in which a person reads the digits.</p>
+ <div class="listing" data-from="hexdump.asm" data-cap="Excerpt from hexdump.asm. An address in RA printed as four hex digits."><pre>HD1:    GHI RA                  ; the address, high byte first
+        SEP R4
+        .db HIGH(PUTHEX), LOW(PUTHEX)
+        GLO RA
+        SEP R4
+        .db HIGH(PUTHEX), LOW(PUTHEX)</pre></div>
+</div></div></section>
+
+<section id="dump"><div class="wrap"><div class="col">
+ <h2>A memory dump</h2>
+ <p>The classic use of hex output is the memory dump. In the usual format each line starts with an address, then sixteen bytes in hex, then the same sixteen bytes as characters, with a dot for anything that is not a printable character. With sixteen to a line every line starts at an address whose last hex digit is 0, so the byte at <code>0x003A</code> is on the line labelled <code>0030</code> in column <code>A</code>, and finding a byte in a dump takes no arithmetic. The character column exists for text, which is hard to spot as hex pairs and obvious as letters.</p>
+ <p><code>hexdump.asm</code> dumps the first 128 bytes of memory, from <code>0x0000</code> to <code>0x007F</code>. The program itself is loaded there, so it prints the first 128 of its own 245 bytes.</p>
+ <div class="listing" data-file="hexdump.asm" data-cap="Listing 10.1, hexdump.asm. Eight lines of address, sixteen bytes and their characters, from SCRT, PUTC, PRINT and PUTHEX."><pre>; hexdump.asm (chapter 10): the first 128 bytes of memory, which hold
+; this program, as 8 lines of an address, 16 bytes in hex and the same
+; bytes as characters. Watch the Q terminal; it ends at IDL.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0
+        PHI RA                  ; RA walks memory from 0x0000
+        PLO RA
+        LDI 8
+        PLO R9                  ; lines left
+HD1:    GHI RA                  ; the address, high byte first
+        SEP R4
+        .db HIGH(PUTHEX), LOW(PUTHEX)
+        GLO RA
+        SEP R4
+        .db HIGH(PUTHEX), LOW(PUTHEX)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db ":", 0
+        LDI 16
+        PLO RB                  ; bytes left on this line
+HD2:    LDI 0x20                ; ' '
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        LDA RA
+        SEP R4
+        .db HIGH(PUTHEX), LOW(PUTHEX)
+        DEC RB
+        GLO RB
+        BNZ HD2
+        GLO RA                  ; back to the line's first byte
+        SMI 16
+        PLO RA
+        GHI RA
+        SMBI 0
+        PHI RA
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "  ", 0
+        LDI 16
+        PLO RB
+HD3:    LDA RA
+        PLO R8                  ; keep the byte
+        SMI 0x20
+        BNF HD4                 ; below ' ': a control code
+        GLO R8
+        SMI 0x7F
+        BDF HD4                 ; DEL and the top half
+        GLO R8                  ; printable: send it as it is
+        BR HD5
+HD4:    LDI 0x2E                ; '.' for everything else
+HD5:    SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        DEC RB
+        GLO RB
+        BNZ HD3
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        DEC R9
+        GLO R9
+        BNZ HD1
+        IDL
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5
+
+; PUTHEX: send D as two hex digits. PUTDIG: send D (0-15) as one.
+; Uses RE, RF, and one byte at M(R2) while it works.
+PUTHEX: STXD                    ; keep the byte
+        SHR
+        SHR
+        SHR
+        SHR
+        SEP R4
+        .db HIGH(PUTDIG), LOW(PUTDIG)
+        IRX
+        LDX
+        ANI 0x0F                ; on into PUTDIG with the low digit
+PUTDIG: SMI 10
+        BDF PD1
+        ADI 10 + 0x30           ; 0-9: '0'-'9'
+        BR PD2
+PD1:    ADI 0x41                ; 10-15: 'A'-'F'
+PD2:    SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        SEP R5</pre></div>
+ <p>Type it in (or paste it) and press Ctrl+Enter. The terminal clears the banner at the first character and fills eight lines, as in the picture at the top of the chapter, and the program stops at <code>IDL</code>. The first line begins <code>0000: 71 00 F8 7F B2</code>: <code>0x71</code> is the <code>DIS</code> at the start of the SCRT block, <code>0x00</code> the byte after it, and <code>F8 7F B2</code> is <code>LDI HIGH(STACK)</code> and <code>PHI R2</code>. The emulator's Listing tab shows the same bytes against their source lines, and comparing the two is a good way to learn to read a dump.</p>
+ <p>The program keeps the pointer in RA, the count of lines in R9.0 and the count of bytes on a line in RB.0. None of those three is touched by <code>PUTC</code>, <code>PRINT</code> or <code>PUTHEX</code>, whose comments promise to change only RE, RF and the byte at M(R2); that promise is the whole reason the loop can keep its state in registers across a dozen calls. Each byte is printed with a space before it, so the colon after the address needs no space of its own and every byte column is three characters wide.</p>
+ <p>After the sixteenth byte RA has moved on by 16, and the character column needs the same sixteen bytes again. <code>SMI 16</code> and <code>SMBI 0</code> subtract 16 from the 16-bit pointer, low byte first, with the borrow carried into the high byte. In this program the subtraction never actually borrows, since no line starts or ends across a page boundary when the dump starts at <code>0x0000</code>, but a dump of <code>0x00F8</code> onwards would move RA from <code>0x0108</code> back to <code>0x00F8</code>, and the two instructions that handle the high byte cost two instruction times a line.</p>
+ <h3>Which bytes are safe to send</h3>
+ <p>The character column sends a byte as it is only if it lies in <code>0x20</code> to <code>0x7E</code>, the 95 printable codes of ASCII. The 1802 has no compare instruction, so each bound is a subtraction followed by a branch on DF: <code>SMI 0x20</code> borrows, and leaves DF = 0, for every control code, and <code>SMI 0x7F</code> on the kept copy in R8.0 does not borrow for <code>0x7F</code> (DEL) and everything above it. Everything outside the range is sent as a dot.</p>
+ <p>A control code sent to this terminal is a command. CR, LF, BS and TAB move its cursor, and the Q terminal also understands the control codes of the two graphics terminals it imitates (chapter 9). One of them is <code>0x1D</code>, which a Tektronix 4014 takes as the start of vector graphics, and this program contains it. <code>CALL</code> sits at <code>0x001D</code>, so <code>LDI LOW(CALL)</code> in the startup assembles to <code>F8 1D</code> at <code>0x000B</code>, and the byte <code>0x1D</code> is at <code>0x000C</code>. With the two tests taken out, the first line of the dump switches the card into Tektronix mode and the terminal reads the rest of the output as coordinates. The chapter's test does exactly that and checks that the card has left text mode.</p>
+ <h3>Where the time goes</h3>
+ <p>Each line is 73 characters, four for the address, a colon, sixteen bytes of three characters each, two spaces, sixteen characters, and CR LF. Eight lines make 584 characters. The program runs for 5.13 s from reset to <code>IDL</code>, and 584 calls of <code>PUTC</code> at 957 instruction times each account for 5.00 s of it. Everything else, the pointer arithmetic, the loop counts, the filter, the shifts and branches inside <code>PUTHEX</code> and the overhead of <code>PRINT</code>, comes to 14,823 instruction times, 2.6 % of the run. At 1200 baud the line is the bottleneck by a factor of almost forty, and a program that prints to the Q terminal can spend instructions on making its output readable without anyone being able to tell.</p>
+</div></div></section>
+
+<section id="tens"><div class="wrap"><div class="col">
+ <h2>Decimal by subtracting powers of ten</h2>
+ <p>Hex is a regrouping of bits. Decimal is not, because 10 is not a power of two, and the last decimal digit of a number depends on every one of its bits. <code>0x00FF</code> is 255 and <code>0x01FF</code> is 511, so changing bit 8 has changed the ones digit. A decimal conversion therefore has to do arithmetic on the whole number, and there are two standard ways to arrange it. The first asks how many ten-thousands fit into the number, then how many thousands fit into what is left, and so on down to the ones, which is how a cashier counts out change. On a machine with no divide instruction each "how many" is answered by subtracting until the next subtraction would go below zero and counting the subtractions.</p>
+ <p><code>tens.asm</code> prints six numbers that test the edges of the job, 0, 1, 10, 255, 1000 and 65535, the last being the largest 16-bit value. The conversion is the subroutine <code>PUTTEN</code>, which takes its number in R7.</p>
+ <div class="listing" data-file="tens.asm" data-cap="Listing 10.2, tens.asm. PUTTEN subtracts 10000, 1000, 100, 10 and 1 from R7 as often as each fits and prints the counts."><pre>; tens.asm (chapter 10): the same six numbers as decimal.asm below, by
+; PUTTEN, which subtracts powers of ten instead of dividing. Watch the
+; Q terminal; it ends at IDL.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(VALUES)
+        PHI RC
+        LDI LOW(VALUES)
+        PLO RC
+        LDI 6
+        PLO RB                  ; values left
+TN1:    LDA RC                  ; the next value, high byte first
+        PHI R7
+        LDA RC
+        PLO R7
+        SEP R4
+        .db HIGH(PUTTEN), LOW(PUTTEN)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        DEC RB
+        GLO RB
+        BNZ TN1
+        IDL
+
+; PUTTEN: send R7 as an unsigned decimal number, with no leading zeros,
+; by subtracting each power of ten as often as it fits. R7 is left 0.
+; Uses R8 (the power), R9.0 (the digit), R9.1 (0 until a digit is
+; sent), RA (the table), RE, RF.
+PUTTEN: LDI HIGH(POWERS)
+        PHI RA
+        LDI LOW(POWERS)
+        PLO RA
+        LDI 0
+        PHI R9                  ; nothing sent yet
+PT1:    LDA RA                  ; the next power of ten
+        PHI R8
+        LDA RA
+        PLO R8
+        LDI 0x30                ; '0': the digit counts up from here
+        PLO R9
+PT2:    GLO R8                  ; R7 - R8, low byte first
+        STR R2
+        GLO R7
+        SM
+        PLO RF
+        GHI R8
+        STR R2
+        GHI R7
+        SMB
+        BNF PT3                 ; a borrow: R8 no longer fits
+        PHI R7                  ; it fits: R7 = R7 - R8
+        GLO RF
+        PLO R7
+        INC R9                  ; and one more in this digit
+        BR PT2
+PT3:    GLO R9
+        XRI 0x30
+        BNZ PT4                 ; a digit 1-9 is always sent
+        GHI R9
+        BNZ PT4                 ; a 0 after the first digit sent
+        GLO R8
+        XRI 1
+        BNZ PT5                 ; and a 0 in the ones, so 0 prints "0"
+PT4:    GLO R9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        LDI 1
+        PHI R9                  ; from now on zeros are sent too
+PT5:    GLO R8
+        XRI 1
+        BNZ PT1                 ; on to the next power, until the ones
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5
+
+POWERS: .db HIGH(10000), LOW(10000), HIGH(1000), LOW(1000)
+        .db HIGH(100), LOW(100), HIGH(10), LOW(10), HIGH(1), LOW(1)
+VALUES: .db HIGH(0), LOW(0), HIGH(1), LOW(1), HIGH(10), LOW(10)
+        .db HIGH(255), LOW(255), HIGH(1000), LOW(1000)
+        .db HIGH(65535), LOW(65535)</pre></div>
+ <p>Run it and the terminal shows the six numbers one per line, from <code>0</code> to <code>65535</code>, then the program stops at <code>IDL</code>.</p>
+ <p>The powers of ten come from the table <code>POWERS</code>, two bytes each, high byte first like the program's own <code>VALUES</code> table, because that is the order <code>LDA</code> reads them into <code>PHI</code> and <code>PLO</code>. A table written in the other order would load every power with its bytes swapped, and nothing would complain until the digits came out wrong.</p>
+ <p>The inner loop at <code>PT2</code> subtracts R8 from R7. The 1802's arithmetic takes its second operand from memory, at M(R(X)), never from a register (chapter 5), so each byte of R8 is first stored at M(R2) and then subtracted, with <code>SM</code> for the low byte and <code>SMB</code> for the high byte and the borrow of the first. After <code>SMB</code>, DF = 0 means the whole 16-bit subtraction borrowed, the power no longer fits, and R7 must keep its old value. That is why the low byte of the difference waits in RF.0 and the high byte in D, and why nothing is written back into R7 until <code>BNF PT3</code> has fallen through. The count lives in R9.0 and starts at <code>0x30</code>, the code of <code>0</code>, so when the loop ends it is already the character to send.</p>
+ <p>The awkward part of this method is leading zeros. Run naively it prints 255 as <code>00255</code>, because it asks how many ten-thousands fit and the answer is none. Nobody writes numbers that way, so <code>PUTTEN</code> keeps a flag in R9.1 that says whether any digit has been sent. A digit from 1 to 9 is always sent and sets the flag; a 0 is sent only once the flag is set, so the zeros inside 1000 and 10 still appear. That leaves one case wrong, the number 0 itself, which would print nothing at all, so the ones digit is sent whatever it is. The program recognizes the ones by the low byte of R8 being 1; no other entry of the table has that low byte (they are <code>0x10</code>, <code>0xE8</code>, <code>0x64</code> and <code>0x0A</code>), so one <code>XRI 1</code> tells the two cases apart without another counter. The same test at <code>PT5</code> ends the routine after the ones.</p>
+ <p>The cost follows from the loop. Each subtraction that fits takes 15 instruction times, and the last one, which borrows, takes 10. Loading a power takes 6, the decision about sending takes 3, 5 or 8 depending on how far through the tests it gets, and the end-of-table test takes 3. A digit that is sent adds 960, which is the call of <code>PUTC</code> with the <code>GLO</code> before it and the two instructions that set the flag. For 65535, the digits 6, 5, 5, 3 and 5 mean 24 subtractions that fit, and the whole call, from <code>SEP R4</code> back to the caller, is 5,309 instruction times. The test checks that formula against the model on more than forty numbers.</p>
+</div></div></section>
+
+<section id="divide"><div class="wrap"><div class="col">
+ <h2>Dividing without a divide instruction</h2>
+ <p>The second way to convert divides by ten. The remainder of the number divided by 10 is its last digit; the quotient is the number with that digit removed, and dividing the quotient again gives the next digit to the left. The 1802 has no divide instruction, any more than it has a multiply, and chapter 5 multiplied by shifting and adding. Division is the same idea run backwards, with shifts and subtractions.</p>
+ <p>Decimal long division brings down the next digit, asks how many times the divisor goes into the partial remainder, writes that digit in the quotient and subtracts. In binary the question "how many times" can only be answered 0 or 1, because two divisors never fit into a partial remainder that was less than one divisor before a bit was brought down. One trial subtraction settles it. If the subtraction borrows, the divisor does not fit, the quotient bit is 0 and the remainder is left alone. If it does not borrow, the quotient bit is 1 and the difference becomes the new remainder.</p>
+ <p>Here is 157, binary <code>1001 1101</code>, divided by 10. The table shows the last eight of the sixteen steps that a 16-bit routine takes; in the first eight the bits brought down are the zeros of the high byte, and nothing happens.</p>
+ <div class="scroll"><table class="steps">
+  <tr><th>Bit brought down</th><th>Remainder after it</th><th>10 fits?</th><th>Quotient bit</th><th>Remainder kept</th></tr>
+  <tr><td>1</td><td>1</td><td>no</td><td>0</td><td>1</td></tr>
+  <tr><td>0</td><td>2</td><td>no</td><td>0</td><td>2</td></tr>
+  <tr><td>0</td><td>4</td><td>no</td><td>0</td><td>4</td></tr>
+  <tr><td>1</td><td>9</td><td>no</td><td>0</td><td>9</td></tr>
+  <tr class="fit"><td>1</td><td>19</td><td>yes</td><td>1</td><td>9</td></tr>
+  <tr class="fit"><td>1</td><td>19</td><td>yes</td><td>1</td><td>9</td></tr>
+  <tr class="fit"><td>0</td><td>18</td><td>yes</td><td>1</td><td>8</td></tr>
+  <tr class="fit"><td>1</td><td>17</td><td>yes</td><td>1</td><td>7</td></tr>
+ </table></div>
+ <p>The quotient bits read <code>0000 1111</code>, which is 15, and the remainder is 7, and 157 is indeed 15 × 10 + 7. Each step doubles the remainder and adds the new bit, which is a shift left with the bit coming in at the bottom, and that is the operation the 1802 does well. <code>SHL</code> shifts D left and puts the bit that falls off the top into DF; <code>SHLC</code> does the same but shifts the old DF in at the bottom. A chain of <code>SHL</code> and <code>SHLC</code> on successive bytes shifts a number of any length one place, and a further <code>SHLC</code> on another register carries the top bit into it.</p>
+ <figure>
+  <svg viewBox="0 0 640 200" role="img" aria-label="Registers of DIV16: DF on the left, then RF.0 the remainder, then R7.1 and R7.0 the dividend. Arrows point left between them. A new quotient bit enters bit 0 of R7.0 from the right.">
+   <g font-family="JetBrains Mono, monospace" font-size="15" fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="60" width="50" height="44" rx="4"/>
+    <rect x="110" y="60" width="150" height="44" rx="4"/>
+    <rect x="300" y="60" width="150" height="44" rx="4"/>
+    <rect x="450" y="60" width="150" height="44" rx="4"/>
+    <rect x="579" y="64" width="17" height="36" rx="3" stroke="#3aa655" stroke-width="2.5"/>
+    <path d="M110 82 H76 M84 76 L76 82 L84 88"/>
+    <path d="M300 82 H266 M274 76 L266 82 L274 88"/>
+   </g>
+   <g font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor" text-anchor="middle">
+    <text x="45" y="88">DF</text>
+    <text x="185" y="88">RF.0</text>
+    <text x="375" y="88">R7.1</text>
+    <text x="510" y="88">R7.0</text>
+   </g>
+   <g font-family="Literata, serif" font-size="14" fill="currentColor" text-anchor="middle">
+    <text x="45" y="130">ninth bit</text>
+    <text x="185" y="130">remainder</text>
+    <text x="450" y="130">dividend, becoming the quotient</text>
+    <text x="320" y="36">each step: every bit one place left</text>
+   </g>
+   <g font-family="Literata, serif" font-size="14" fill="#3aa655" text-anchor="end">
+    <text x="600" y="170">INC R7 sets bit 0 when the divisor fits</text>
+    <path d="M588 152 V106" stroke="#3aa655" stroke-width="1.5" fill="none"/>
+   </g>
+  </svg>
+  <figcaption>DIV16's three bytes shift left as one 24-bit register. The dividend leaves R7 from the top as the quotient enters it at the bottom.</figcaption>
+ </figure>
+ <p><code>DIV16</code> divides the 16-bit number in R7 by the byte in D. It keeps the remainder in RF.0 and uses R7 for two things at once. The dividend leaves R7 from the top, one bit a step, while the quotient comes in at the bottom. Each step shifts R7 left one place, so its top bit goes to DF and a 0 comes in at bit 0, and the <code>SHLC</code> on RF.0 takes that top bit in. If the divisor then fits, <code>INC R7</code> turns the new bit 0 into a 1. An increment would normally risk a carry, but bit 0 was cleared by the shift a moment before, so adding one changes that bit and nothing else, in one byte and without loading anything into D. After sixteen steps every bit of the dividend has passed through RF.0 and R7 holds the quotient.</p>
+ <div class="listing" data-from="decimal.asm" data-cap="Excerpt from decimal.asm. DIV16: sixteen steps of shift and subtract."><pre>; DIV16: R7 = R7 / D and D = the remainder, for a divisor of 1-255, by
+; 16 steps of shift and subtract. Uses RE, RF and one byte at M(R2).
+DIV16:  STR R2                  ; the divisor, for SM
+        LDI 16
+        PLO RE                  ; steps left
+        LDI 0
+        PLO RF                  ; the remainder so far
+DV1:    GLO R7                  ; R7 one place left: the top bit to DF
+        SHL
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        GLO RF                  ; and on into the remainder
+        SHLC
+        PLO RF
+        BDF DV2                 ; a ninth bit: the divisor surely fits
+        SM
+        BNF DV3                 ; a borrow: it does not fit, the bit is 0
+        BR DV4
+DV2:    SM
+DV4:    PLO RF                  ; it fits: keep the difference
+        INC R7                  ; and make this bit of the quotient 1
+DV3:    DEC RE
+        GLO RE
+        BNZ DV1
+        GLO RF
+        SEP R5</pre></div>
+ <p>The divisor arrives in D and goes to M(R2) at once with <code>STR R2</code>, because <code>SM</code> subtracts M(R(X)) from D and X is 2. Nothing in the loop calls a subroutine or moves R2, so the divisor stays put for all sixteen steps. It is one more byte at M(R2) that the routine changes, and its comment says so.</p>
+ <p><code>BDF DV2</code> is there for the large divisors. Before a step the remainder is less than the divisor, so after doubling and adding a bit it is less than twice the divisor. For divisors up to 128 that still fits in a byte, since the most it can reach is 2 × 127 + 1 = 255. For a divisor of 129 or more it may not. With a divisor of 200 and a remainder of 150, doubling gives 300 or 301, a nine-bit number. The ninth bit is the one that <code>SHLC</code> on RF.0 pushed out into DF. When DF is 1 the real remainder is 256 plus RF.0, which is larger than any divisor, so the divisor certainly fits and the routine subtracts without testing. The 8-bit result of that <code>SM</code> is still right, because the true difference is below the divisor and so below 256, and an 8-bit subtraction gives a difference correct modulo 256. The test of the chapter checks <code>DIV16</code> against JavaScript's division on more than two hundred random pairs, and counts the passes through <code>DV2</code> for a few chosen ones: none with a divisor of 128, three for 65535 divided by 200, one for 256 divided by 129. For <code>PUTDEC</code>'s divisor of 10 the path never runs, since the remainder never exceeds 19.</p>
+ <p>A step costs 15 instruction times when the divisor does not fit, 18 when it does, because that path runs <code>BNF</code> and <code>BR DV4</code> on its way to the store, and 16 on the ninth-bit path. With a divisor of 10, each 1 in the quotient is one step that fit, so a whole call of <code>DIV16</code>, including its call and return, takes 279 instruction times plus 3 for every 1 bit in the quotient. 65535 divided by 10 is 6553, <code>0x1999</code>, which has seven 1 bits, and that call takes 300.</p>
+</div></div></section>
+
+<section id="putdec"><div class="wrap"><div class="col">
+ <h2>PUTDEC: digits off the stack</h2>
+ <p>Dividing by ten produces the digits from right to left. 65535 gives the remainder 5 and the quotient 6553, then 3 and 655, then 5, 5 and 6. The terminal needs them from left to right. A program could store them in a buffer from the end backwards, but the 1802 already has a structure that returns things in the reverse of the order they went in, and the stack costs no extra register. <code>PUTDEC</code> pushes each digit with <code>STXD</code> as <code>DIV16</code> produces it and pops them with <code>IRX</code> and <code>LDX</code> to print them.</p>
+ <div class="listing" data-file="decimal.asm" data-cap="Listing 10.3, decimal.asm. The six test numbers again, printed by PUTDEC, which takes its digits from DIV16."><pre>; decimal.asm (chapter 10): 0, 1, 10, 255, 1000 and 65535 in decimal,
+; one a line, by PUTDEC, which divides by ten with DIV16. Watch the Q
+; terminal; it ends at IDL.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(VALUES)
+        PHI R9
+        LDI LOW(VALUES)
+        PLO R9
+        LDI 6
+        PLO RB                  ; values left
+DC1:    LDA R9                  ; the next value, high byte first
+        PHI R7
+        LDA R9
+        PLO R7
+        SEP R4
+        .db HIGH(PUTDEC), LOW(PUTDEC)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        DEC RB
+        GLO RB
+        BNZ DC1
+        IDL
+
+; PUTDEC: send R7 as an unsigned decimal number, with no leading zeros.
+; The digits come out of DIV16 last first, so they wait on the stack
+; above a 0 that marks the end. R7 is left 0. Uses RE, RF.
+PUTDEC: LDI 0
+        STXD                    ; the end marker
+PN1:    LDI 10
+        SEP R4
+        .db HIGH(DIV16), LOW(DIV16)
+        ADI 0x30                ; the remainder as an ASCII digit
+        STXD
+        GHI R7                  ; until the quotient is 0
+        BNZ PN1
+        GLO R7
+        BNZ PN1
+PN2:    IRX                     ; pop the digits, first digit first
+        LDX
+        BZ PN3                  ; the marker: R2 is back where it was
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PN2
+PN3:    SEP R5
+
+; DIV16: R7 = R7 / D and D = the remainder, for a divisor of 1-255, by
+; 16 steps of shift and subtract. Uses RE, RF and one byte at M(R2).
+DIV16:  STR R2                  ; the divisor, for SM
+        LDI 16
+        PLO RE                  ; steps left
+        LDI 0
+        PLO RF                  ; the remainder so far
+DV1:    GLO R7                  ; R7 one place left: the top bit to DF
+        SHL
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        GLO RF                  ; and on into the remainder
+        SHLC
+        PLO RF
+        BDF DV2                 ; a ninth bit: the divisor surely fits
+        SM
+        BNF DV3                 ; a borrow: it does not fit, the bit is 0
+        BR DV4
+DV2:    SM
+DV4:    PLO RF                  ; it fits: keep the difference
+        INC R7                  ; and make this bit of the quotient 1
+DV3:    DEC RE
+        GLO RE
+        BNZ DV1
+        GLO RF
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5
+
+VALUES: .db HIGH(0), LOW(0), HIGH(1), LOW(1), HIGH(10), LOW(10)
+        .db HIGH(255), LOW(255), HIGH(1000), LOW(1000)
+        .db HIGH(65535), LOW(65535)</pre></div>
+ <p>Run it and the terminal shows the same six lines as <code>tens.asm</code>: <code>0</code>, <code>1</code>, <code>10</code>, <code>255</code>, <code>1000</code> and <code>65535</code>.</p>
+ <p>The pop loop has to know when to stop. It could count the digits in a register, but <code>PUTDEC</code> pushes a 0 before the first digit and stops when it pops a 0, so the stack itself records how many digits there are. For the marker to be unambiguous no digit may be 0, which is why <code>ADI 0x30</code> turns each remainder into its ASCII code before <code>STXD</code> pushes it, and the digit zero goes on the stack as <code>0x30</code>. When the marker comes off, R2 is back exactly where it was when <code>PUTDEC</code> was entered. While the digits wait, the calls of <code>DIV16</code> push R6 below them and pop it again, so the deepest the stack goes inside <code>PUTDEC</code> is eight bytes: the marker, four digits, the two bytes of R6 that the fifth call of <code>DIV16</code> pushes, and the divisor that <code>DIV16</code> stores at M(R2) below them.</p>
+ <p>Leading zeros, which needed a flag and a special case in <code>PUTTEN</code>, do not come up. The loop divides until the quotient is 0, so it produces exactly as many digits as the number has. The test of the quotient comes after the division, so 0 still makes one pass and prints <code>0</code>. The quotient test reads both halves of R7, and it reads R7.1 first because for any number above 2,559 the high byte of the quotient is nonzero and the loop goes round after two instructions.</p>
+ <h3>Which method is faster</h3>
+ <p>On paper division looks faster, because it does a fixed amount of work per digit while subtraction does up to nine trial subtractions per digit. On the 1802 the measurement goes the other way. Each <code>DIV16</code> call does sixteen steps of about 15 instruction times; a power of ten in <code>PUTTEN</code> needs at most nine subtractions of 15. <code>PUTDEC</code> and <code>DIV16</code> together are 59 bytes, <code>PUTTEN</code> is also 59, and it has a 10-byte table besides. Here is what a whole call costs for the six test values, in instruction times, from <code>SEP R4</code> to the caller's next instruction, as the model measures them:</p>
+ <div class="scroll"><table>
+  <tr><th>Value</th><th>Digits</th><th><code>PUTDEC</code></th><th><code>PUTTEN</code></th></tr>
+  <tr><td>0</td><td>1</td><td>1,285</td><td>1,134</td></tr>
+  <tr><td>1</td><td>1</td><td>1,285</td><td>1,144</td></tr>
+  <tr><td>10</td><td>2</td><td>2,535</td><td>2,101</td></tr>
+  <tr><td>255</td><td>3</td><td>3,791</td><td>3,219</td></tr>
+  <tr><td>1000</td><td>4</td><td>5,044</td><td>4,015</td></tr>
+  <tr><td>65535</td><td>5</td><td>6,320</td><td>5,309</td></tr>
+ </table></div>
+ <p>Most of each figure is sending. Five digits are 4,785 instruction times of <code>PUTC</code> whichever routine produced them. Subtracting 957 per digit leaves the conversion alone. Averaged over every five-digit value from 10,000 to 65,535, the conversion costs 1,532 instruction times in <code>PUTDEC</code> and 481 in <code>PUTTEN</code>, so subtraction is three times as fast at the part that is actually arithmetic. The averages come from cost formulas that the chapter's test checks against the model on more than forty numbers and then evaluates for all 65,536; exercise 4 asks for the worst cases.</p>
+ <p>The book keeps <code>PUTDEC</code> anyway, as the routine later chapters may copy, for reasons that have nothing to do with speed. <code>DIV16</code> is a general division, by any divisor from 1 to 255, and a program that has it can split a number into minutes and seconds or a cell index into a row and a column. Its digit loop has no table and no flag. It also grows with the number: the 32-bit version in exercise 7 is <code>DIV16</code> with six more instructions and a 32 in place of the 16, where a 32-bit <code>PUTTEN</code> would need a table of 32-bit powers of ten and a 32-bit trial subtraction. With the Q terminal as the output, the difference between the two is about a sixth of the time it takes to print a five-digit number. It matters more where output is cheap; in Part III a program writes characters straight into the card's text map with one <code>OUT</code> each, and there the conversion is nearly all the cost.</p>
+</div></div></section>
+
+<section id="fib"><div class="wrap"><div class="col">
+ <h2>The Fibonacci numbers</h2>
+ <p>With <code>PUTDEC</code> in hand, a program can print what it computes. The Fibonacci sequence starts 0, 1, and each number after is the sum of the two before it. It grows by a factor of about 1.6 a term, so it runs out of 16 bits quickly, and the program has to notice when that happens instead of printing garbage.</p>
+ <div class="listing" data-file="fib.asm" data-cap="Listing 10.4, fib.asm. Every Fibonacci number below 65536, one a line. PUTDEC and DIV16 are copied from decimal.asm."><pre>; fib.asm (chapter 10): the Fibonacci numbers that fit in 16 bits,
+; 0 to 46368, one a line in decimal (PUTDEC and DIV16 from decimal.asm).
+; Watch the Q terminal; it ends at IDL.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0
+        PHI R8                  ; R8 = 0, the number to print
+        PLO R8
+        PHI R9                  ; R9 = 1, the one after it
+        PLO RB                  ; RB.0 = 0: the last sum did not carry
+        LDI 1
+        PLO R9
+FB1:    GHI R8                  ; print R8 through R7, which PUTDEC uses up
+        PHI R7
+        GLO R8
+        PLO R7
+        SEP R4
+        .db HIGH(PUTDEC), LOW(PUTDEC)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        GLO RB
+        BNZ FB3                 ; R9 had no room: R8 was the last
+        GLO R8                  ; RA = R8 + R9
+        STR R2
+        GLO R9
+        ADD
+        PLO RA
+        GHI R8
+        STR R2
+        GHI R9
+        ADC                     ; DF = 1 if the sum needs 17 bits
+        PHI RA
+        GHI R9                  ; R8 = R9
+        PHI R8
+        GLO R9
+        PLO R8
+        GHI RA                  ; R9 = RA
+        PHI R9
+        GLO RA
+        PLO R9
+        BNF FB1                 ; none of these moves touch DF
+        LDI 1
+        PLO RB                  ; print R8 once more, then stop
+        BR FB1
+FB3:    IDL
+
+; PUTDEC: send R7 as an unsigned decimal number, with no leading zeros.
+; The digits come out of DIV16 last first, so they wait on the stack
+; above a 0 that marks the end. R7 is left 0. Uses RE, RF.
+PUTDEC: LDI 0
+        STXD                    ; the end marker
+PN1:    LDI 10
+        SEP R4
+        .db HIGH(DIV16), LOW(DIV16)
+        ADI 0x30                ; the remainder as an ASCII digit
+        STXD
+        GHI R7                  ; until the quotient is 0
+        BNZ PN1
+        GLO R7
+        BNZ PN1
+PN2:    IRX                     ; pop the digits, first digit first
+        LDX
+        BZ PN3                  ; the marker: R2 is back where it was
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PN2
+PN3:    SEP R5
+
+; DIV16: R7 = R7 / D and D = the remainder, for a divisor of 1-255, by
+; 16 steps of shift and subtract. Uses RE, RF and one byte at M(R2).
+DIV16:  STR R2                  ; the divisor, for SM
+        LDI 16
+        PLO RE                  ; steps left
+        LDI 0
+        PLO RF                  ; the remainder so far
+DV1:    GLO R7                  ; R7 one place left: the top bit to DF
+        SHL
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        GLO RF                  ; and on into the remainder
+        SHLC
+        PLO RF
+        BDF DV2                 ; a ninth bit: the divisor surely fits
+        SM
+        BNF DV3                 ; a borrow: it does not fit, the bit is 0
+        BR DV4
+DV2:    SM
+DV4:    PLO RF                  ; it fits: keep the difference
+        INC R7                  ; and make this bit of the quotient 1
+DV3:    DEC RE
+        GLO RE
+        BNZ DV1
+        GLO RF
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+ <p>Run it and the terminal fills with 25 lines, from <code>0</code> to <code>46368</code>, in 1.21 s.</p>
+ <p>R8 holds the number to print next and R9 the one after it. Printing copies R8 into R7 first, because <code>PUTDEC</code> uses R7 as its working register and leaves it 0; the contract in its comment says so, and a caller that wants to keep a value hands over a copy. The sum of R8 and R9 is the usual 16-bit addition, <code>ADD</code> on the low bytes and <code>ADC</code> on the high bytes, with each byte of R8 stored at M(R2) first so that the addition can read it. After <code>ADC</code>, DF is the carry out of bit 15, a seventeenth bit that does not fit anywhere.</p>
+ <p>The program then moves R9 into R8 and the sum into R9 before it tests DF. That order is safe because register moves leave DF alone (chapter 5). When DF is 1, R9 has received a sum that did not fit, but R8 now holds the previous R9, which is still a correct Fibonacci number that has not been printed. The carry therefore does not stop the program at once. It sets RB.0, the loop prints R8 one more time, and at the top of the next pass the flag sends it to <code>IDL</code>. The last number printed is 46,368; the next would be 75,025.</p>
+</div></div></section>
+
+<section id="primes"><div class="wrap"><div class="col">
+ <h2>A sieve of Eratosthenes</h2>
+ <p>The sieve finds every prime up to a limit without a single division. Write down the numbers from 2 up, take the first one not crossed out, cross out all of its multiples, and repeat. Whatever is never crossed out is prime. On a computer the list is an array with one byte per number, 0 for "still a candidate" and 1 for "crossed out". <code>primes.asm</code> sieves 0 to 1023, keeps the array at <code>0x7000</code>, and prints the primes in decimal, ten to a line.</p>
+ <div class="listing" data-file="primes.asm" data-cap="Listing 10.5, primes.asm. The sieve over 1,024 bytes at 0x7000, then the primes, printed with PUTDEC and a TAB between them."><pre>; primes.asm (chapter 10): the sieve of Eratosthenes over 0-1023, a
+; byte a number at 0x7000, then the primes it leaves, ten a line in
+; decimal. Watch the Q terminal; it ends at IDL.
+
+SIEVE   = 0x7000                ; 1024 bytes: 0 = still a candidate
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SIEVE)         ; clear the sieve: every number a candidate
+        PHI RA
+        LDI LOW(SIEVE)
+        PLO RA
+SV1:    LDI 0
+        STR RA
+        INC RA
+        GHI RA
+        XRI HIGH(SIEVE + 1024)
+        BNZ SV1
+        LDI 2
+        PLO R9                  ; p, the number whose multiples go
+SV2:    LDI HIGH(SIEVE)
+        PHI RA
+        GLO R9
+        PLO RA                  ; RA = SIEVE + p
+        LDN RA
+        BNZ SV4                 ; p is crossed out: so are its multiples
+        GLO R9
+        STR R2                  ; p, for ADD
+SV3:    GLO RA                  ; RA = RA + p, the next multiple
+        ADD
+        PLO RA
+        GHI RA
+        ADCI 0
+        PHI RA
+        XRI HIGH(SIEVE + 1024)
+        BZ SV4                  ; past 1023
+        LDI 1
+        STR RA                  ; cross it out
+        BR SV3
+SV4:    INC R9
+        GLO R9
+        XRI 32
+        BNZ SV2                 ; p = 32 would start at 1024
+SIEVED:
+        LDI HIGH(SIEVE + 2)     ; now print what is left, from 2
+        PHI RA
+        LDI LOW(SIEVE + 2)
+        PLO RA
+        LDI 10
+        PLO RB                  ; numbers left on this line
+PR1:    LDN RA
+        BNZ PR3                 ; crossed out
+        GHI RA                  ; R7 = RA - SIEVE, the number
+        SMI HIGH(SIEVE)
+        PHI R7
+        GLO RA
+        PLO R7
+        SEP R4
+        .db HIGH(PUTDEC), LOW(PUTDEC)
+        DEC RB
+        GLO RB
+        BZ PR2
+        LDI 9                   ; TAB: the next column of eight
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PR3
+PR2:    SEP R4                  ; the tenth: a new line
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        LDI 10
+        PLO RB
+PR3:    INC RA
+        GHI RA
+        XRI HIGH(SIEVE + 1024)
+        BNZ PR1
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        IDL
+
+; PUTDEC: send R7 as an unsigned decimal number, with no leading zeros.
+; The digits come out of DIV16 last first, so they wait on the stack
+; above a 0 that marks the end. R7 is left 0. Uses RE, RF.
+PUTDEC: LDI 0
+        STXD                    ; the end marker
+PN1:    LDI 10
+        SEP R4
+        .db HIGH(DIV16), LOW(DIV16)
+        ADI 0x30                ; the remainder as an ASCII digit
+        STXD
+        GHI R7                  ; until the quotient is 0
+        BNZ PN1
+        GLO R7
+        BNZ PN1
+PN2:    IRX                     ; pop the digits, first digit first
+        LDX
+        BZ PN3                  ; the marker: R2 is back where it was
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PN2
+PN3:    SEP R5
+
+; DIV16: R7 = R7 / D and D = the remainder, for a divisor of 1-255, by
+; 16 steps of shift and subtract. Uses RE, RF and one byte at M(R2).
+DIV16:  STR R2                  ; the divisor, for SM
+        LDI 16
+        PLO RE                  ; steps left
+        LDI 0
+        PLO RF                  ; the remainder so far
+DV1:    GLO R7                  ; R7 one place left: the top bit to DF
+        SHL
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        GLO RF                  ; and on into the remainder
+        SHLC
+        PLO RF
+        BDF DV2                 ; a ninth bit: the divisor surely fits
+        SM
+        BNF DV3                 ; a borrow: it does not fit, the bit is 0
+        BR DV4
+DV2:    SM
+DV4:    PLO RF                  ; it fits: keep the difference
+        INC R7                  ; and make this bit of the quotient 1
+DV3:    DEC RE
+        GLO RE
+        BNZ DV1
+        GLO RF
+        SEP R5
+
+        .page                   ; PUTC's short branches stay in one page
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+ <p>Run it. The terminal shows 172 primes in 18 lines, from <code>2</code> to <code>1021</code>, and the program stops at <code>IDL</code> 7.48 s after it started.</p>
+ <figure>
+  <img src="img/ch10-numbers/primes.png" width="640" height="480" alt="The card's text screen showing 18 lines of prime numbers in ten columns, from 2 3 5 7 11 13 17 19 23 29 on the first line to 1019 1021 on the last.">
+  <figcaption>The primes below 1,024 on the Q terminal, ten to a line, the columns made by TAB (the model's screen).</figcaption>
+ </figure>
+ <h3>The memory map</h3>
+ <p>The program occupies <code>0x0000</code> to <code>0x0146</code>, the stack grows down from <code>0x7FFF</code>, and the array sits between them at <code>0x7000</code> to <code>0x73FF</code>, well clear of both. The address <code>0x7000</code> is chosen for more than room. Because it starts a page, the low byte of the address of entry n is the low byte of n, and the high byte is the high byte of n plus <code>0x70</code>. Finding the entry for p is two loads, <code>LDI HIGH(SIEVE)</code> and <code>GLO R9</code>, with no addition, and turning an address back into its number for printing is one <code>SMI HIGH(SIEVE)</code> on the high byte. The end of the array, <code>0x7400</code>, also starts a page, so "past 1023" is the single test that the high byte has become <code>0x74</code>.</p>
+ <p>The program clears the array itself. The model starts with memory at 0, as a DMA load leaves it, but a program cannot count on that, and one that has already run once has left its marks there. The first loop writes 0 into all 1,024 bytes.</p>
+ <h3>The sieve</h3>
+ <p>The outer loop runs p from 2 to 31. If entry p is crossed out, so are all its multiples, and the loop moves on. Otherwise the inner loop at <code>SV3</code> adds p to the pointer again and again and marks each entry it lands on, until the high byte reaches <code>0x74</code>. The step p is stored at M(R2) once, before the inner loop, and stays there, because the 16-bit add <code>ADD</code> / <code>ADCI 0</code> needs it in memory and nothing in the loop disturbs M(R2). The outer loop can stop at 31 because a composite number below 1,024 has a prime factor no larger than its square root, which is below 32, and it is crossed out when p reaches that factor.</p>
+ <p>The sieve, from <code>MAIN</code> to <code>SIEVED</code>, takes 24,017 instruction times, 0.215 s, and the count breaks down exactly. Clearing costs 4 to set up and 6 a byte, 6,148 in all, and starting p at 2 costs 2 more. Testing each p from 2 to 31 costs 10, 300 for the thirty of them. For each of the eleven primes below 32 there are 2 instructions to store p, then 11 for each of 1,587 marks, and 8 for the final pass that finds it has run past the end. Adding those gives 24,017. Marking is 73 % of the sieve and clearing 26 %, so a quarter of the work is writing zeros. The inner loop also marks some numbers more than once (12 is crossed out by 2 and again by 3), which a sieve that starts each prime at p² instead of 2p would partly avoid.</p>
+ <h3>Columns and the page rule</h3>
+ <p>The output is ten numbers to a line, with a TAB between them. The Q terminal handles TAB as a terminal should, by moving the cursor to the next column that is a multiple of 8, so ten columns fill the 80-character line exactly and every number up to four digits lines up without the program having to know how wide it is. After the tenth number the program sends CR LF instead, and at the end it sends one more CR LF after the TAB that follows <code>1021</code>.</p>
+ <p>This program is the first in the chapter to meet the page rule of chapter 2. Without the <code>.page</code> before <code>PUTC</code>, the assembler stops with</p>
+ <div class="listing" data-kind="other" data-cap="The assembler's message for primes.asm without its .page line."><pre>line 217: short branch BNZ PC1 from 00FF to 00EA crosses page</pre></div>
+ <p>because <code>PUTC</code> would start at <code>0x00E0</code>, its bit loop would straddle <code>0x0100</code>, and a short branch can only hold the low byte of its target. The book never edits a shared routine to fix this, so <code>.page</code> moves the whole of <code>PUTC</code> to <code>0x0100</code> and the assembler skips the 32 bytes in between, which costs memory and no time. The other programs in the chapter happen to put <code>PUTC</code> where its loops stay in one page; add code to one of them and the same message may appear, and the fix is the same.</p>
+ <p>The printing takes nearly all of the 7.48 s. The 172 numbers and their separators are 682 characters, and at 957 instruction times each that is 5.83 s of sending alone; the remainder is <code>PUTDEC</code>'s divisions, the loop over the array and the sieve itself.</p>
+</div></div></section>
+
+<section id="ascii"><div class="wrap"><div class="col">
+ <h2>Counting in ASCII</h2>
+ <p>Some numbers in a program are only ever counted, such as a score, a line number or a count of presses. Such a number can be kept as a string of ASCII digits all along, and incremented in that form, so it is always ready to print and never needs converting. Adding one to a decimal string is the odometer's job. The last digit goes up; if it passes 9 it becomes 0 and the digit to its left goes up, and so on. The book's routine for it is <code>INCD</code>, from <code>book/lib/incd.asm</code>, the same code SNAKE uses for its score.</p>
+ <div class="listing" data-from="odometer.asm" data-cap="Excerpt from odometer.asm. INCD, the shared routine of book/lib/incd.asm."><pre>; INCD: add one to the ASCII digit at RA, carrying left while there are
+; digits ('9' + 1 is '0' and one more to the left). RA moves left with
+; each carry. (SNAKE's INCD, unchanged.)
+INCD:   LDN RA
+        ADI 1
+        STR RA
+        XRI 0x3A
+        BNZ ID9
+        LDI 0x30
+        STR RA
+        DEC RA
+        LDN RA
+        SMI 0x30
+        BNF ID9
+        SMI 10
+        BDF ID9
+        BR INCD
+ID9:    SEP R5</pre></div>
+ <p>RA points at the last digit. <code>LDN RA</code>, <code>ADI 1</code> and <code>STR RA</code> add one to it in memory. <code>XRI 0x3A</code> is zero only if the result is <code>0x3A</code>, the code after <code>9</code>, which is the one case that carries; any other result is a finished digit and the routine returns. On a carry it writes <code>0</code>, moves RA one byte left and looks at what is there. If that byte is a digit, <code>BR INCD</code> goes round again and adds one to it. If it is not, the carry stops. The test for "is a digit" is two subtractions. <code>SMI 0x30</code> borrows for anything below <code>0</code>, and <code>SMI 10</code> on the result does not borrow for anything above <code>9</code>.</p>
+ <p>The string therefore needs something that is not a digit in front of it, or a carry out of the first digit would run on into whatever memory precedes it. <code>odometer.asm</code> puts a 0 byte there. SNAKE puts the text attribute <code>0x90</code> in front of its score's digits, which serves the same purpose and is needed anyway.</p>
+ <div class="listing" data-file="odometer.asm" data-cap="Listing 10.6, odometer.asm. A five-digit counter kept in ASCII, one count per press of IN."><pre>; odometer.asm (chapter 10): a five-digit counter kept as ASCII
+; digits. Each IN press adds one with INCD and prints the count.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   BN4 MAIN                ; wait for IN
+OD2:    B4 OD2                  ; and for its release
+        LDI HIGH(DIGITS + 4)    ; the last digit
+        PHI RA
+        LDI LOW(DIGITS + 4)
+        PLO RA
+        SEP R4
+        .db HIGH(INCD), LOW(INCD)
+COUNTED:
+        LDI HIGH(DIGITS)
+        PHI R8
+        LDI LOW(DIGITS)
+        PLO R8
+        SEP R4
+        .db HIGH(PUTS), LOW(PUTS)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        BR MAIN
+
+; INCD: add one to the ASCII digit at RA, carrying left while there are
+; digits ('9' + 1 is '0' and one more to the left). RA moves left with
+; each carry. (SNAKE's INCD, unchanged.)
+INCD:   LDN RA
+        ADI 1
+        STR RA
+        XRI 0x3A
+        BNZ ID9
+        LDI 0x30
+        STR RA
+        DEC RA
+        LDN RA
+        SMI 0x30
+        BNF ID9
+        SMI 10
+        BDF ID9
+        BR INCD
+ID9:    SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5
+
+        .db 0                   ; not a digit: INCD stops here
+DIGITS: .db "00000", 0</pre></div>
+ <p>Run it and press IN three times: the terminal shows <code>00001</code>, <code>00002</code> and <code>00003</code>, one per line. Each press is a wait for IN to go down and a wait for it to come up, as in chapter 4, so holding the button counts once. Like a car's odometer, the counter shows its leading zeros, and after <code>99999</code> it rolls over to <code>00000</code>, because the carry out of the first digit meets the 0 byte and stops there.</p>
+ <h3>What it saves</h3>
+ <p>A call of <code>INCD</code> that does not carry takes 38 instruction times, call and return included. Each carry adds 14, so going from <code>00009</code> to <code>00010</code> takes 52 and from <code>09999</code> to <code>10000</code> takes 94. The roll-over from <code>99999</code> takes 100, a little less than the pattern predicts because the last carry stops at the first test. Nine counts in ten do not carry at all, and over a full turn of the odometer, all 100,000 counts, the average is 39.56. Converting a five-digit binary number with <code>PUTDEC</code> costs about 1,500 instruction times before a character goes out. A program that keeps the binary count and converts it for every display pays that every time, and one that keeps the digits pays about 40.</p>
+ <p>ASCII digits have two more conveniences. The low nibble of each digit's code is its value (<code>0x30</code> to <code>0x39</code>), so <code>ANI 0x0F</code> recovers the number. SNAKE uses that to put two digits of its score on the hex display, shifting one digit's nibble up four places and combining it with the next with <code>OR</code>. And two digit strings of the same length compare in the same order as the numbers they stand for when compared character by character from the left, which is how SNAKE decides whether a score beats the high score.</p>
+ <p>The limit is that <code>INCD</code> can only count. SNAKE adds a number of tens to its score by calling <code>INCD</code> on the tens digit that many times, which is fine for a score. A number the program computes with, like the Fibonacci numbers or the sieve's indices, belongs in binary, where <code>ADD</code> and the shifts work on it, and gets converted when it is printed.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>Convert <code>0xBEEF</code> to decimal twice by hand, first the way <code>PUTDEC</code> does it (the remainders of repeated division by 10, in the order <code>DIV16</code> produces them) and then the way <code>PUTTEN</code> does (how many subtractions of each power of ten succeed). Which digit does each method find first?</p>
+   <details><summary>Answer</summary><p><code>0xBEEF</code> is 48,879. Dividing by 10 gives 4,887 remainder 9, then 488 r 7, 48 r 8, 4 r 8, 0 r 4. <code>PUTDEC</code> pushes 9, 7, 8, 8, 4 and pops them as 4 8 8 7 9, so it finds the ones digit first. <code>PUTTEN</code> subtracts 10,000 four times, 1,000 eight times, 100 eight times, 10 seven times and 1 nine times, 36 successful subtractions in all, finding the ten-thousands digit first. On the model the whole call takes 6,314 instruction times for <code>PUTDEC</code> and 5,489 for <code>PUTTEN</code>.</p></details></li>
+  <li><p><code>PUTDEC</code> adds <code>0x30</code> to each remainder before it pushes it. Suppose it pushed the bare remainders and added <code>0x30</code> after popping them. Which numbers would then print wrongly, and what would they print?</p>
+   <details><summary>Answer</summary><p>Any number with a 0 digit. The digit 0 would be pushed as a 0 byte, which is the end marker, so the pop loop would stop at it. For 105 the pushes are the marker, 5, 0, 1; popping gives 1, then the 0, which ends the loop, so it prints <code>1</code> and leaves the 5 and the real marker on the stack. R2 comes back from the call two bytes lower than it should, and SCRT's <code>RET</code>, which pops the caller's saved R6, pops those two bytes instead, so R6 comes back as <code>0x0005</code>. A caller that was itself a subroutine would then return to <code>0x0005</code>. The number 0 pushes the marker and a 0 digit, stops at the digit, prints nothing and leaves R2 one byte low. The test runs this broken version and checks all of it.</p></details></li>
+  <li><p>What does <code>DIV16</code> return when it is called with D = 0? Work it out from the code before you try it.</p>
+   <details><summary>Answer</summary><p>Subtracting 0 never borrows, so the divisor "fits" at every step, every quotient bit is 1, and R7 comes back as <code>0xFFFF</code>. The remainder is never reduced either, so RF.0 ends up holding the last eight bits shifted into it, the low byte of the dividend, and that comes back in D. The test checks <code>0x1234</code> (giving <code>0xFFFF</code> and <code>0x34</code>) and <code>0xBEEF</code> (giving <code>0xFFFF</code> and <code>0xEF</code>). Nothing crashes, and nothing signals the error; a caller that may divide by 0 must test for it first.</p></details></li>
+  <li><p>Which 16-bit value makes <code>PUTDEC</code> take longest, and which makes <code>PUTTEN</code> take longest? Reason it out from the costs in the text (a <code>DIV16</code> call is 279 plus 3 per 1 bit of the quotient; each successful subtraction in <code>PUTTEN</code> is 15), then compare with the answer.</p>
+   <details><summary>Answer</summary><p>Both are slowest for a five-digit number, since sending each digit costs 957 and dwarfs everything else. Among five-digit numbers <code>PUTTEN</code> is slowest when the digits add up to the most subtractions, which is 59,999 (5 + 9 + 9 + 9 + 9 = 41), at 5,564 instruction times. <code>PUTDEC</code> depends on the 1 bits of the successive quotients, and the worst case is 51,190, whose quotients 5,119, 511, 51 and 5 have 11, 9, 4 and 2 one bits, at 6,347 instruction times. Less 957 for each of the five digits, the conversion alone is 1,562 for <code>PUTDEC</code> at its worst and 779 for <code>PUTTEN</code>. The chapter's test finds both maxima by evaluating the cost formulas, checked against the model, for all 65,536 values.</p></details></li>
+  <li><p>Write a program that prints the multiplication table from 1 × 1 to 10 × 10, one row a line, the columns lined up. Use <code>PUTDEC</code> and no multiplication routine.</p>
+   <details><summary>A solution</summary>
+    <p>Along a row the products go up by the row number, so each one is the previous plus the row number, and the program never multiplies. A TAB between the numbers makes the columns, as in <code>primes.asm</code>; the largest product, 100, is three digits and fits a column of eight.</p>
+    <div class="listing" data-file="ex5-multab.asm" data-cap="Exercise 10.5, a solution."><pre>; ex5-multab.asm (chapter 10, exercise 5): the multiplication table
+; from 1 x 1 to 10 x 10, a row a line, in columns eight wide.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 1
+        PLO R8                  ; R8.0 = the row, 1-10
+MT1:    LDI 0
+        PLO R9                  ; R9.0 = the product, row x column
+        LDI 10
+        PLO RB                  ; columns left
+MT2:    GLO R8                  ; the next column: add the row once more
+        STR R2
+        GLO R9
+        ADD
+        PLO R9
+        PLO R7                  ; and print it through R7
+        LDI 0
+        PHI R7
+        SEP R4
+        .db HIGH(PUTDEC), LOW(PUTDEC)
+        DEC RB
+        GLO RB
+        BZ MT3
+        LDI 9                   ; TAB to the next column
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR MT2
+MT3:    SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        INC R8
+        GLO R8
+        XRI 11
+        BNZ MT1
+        IDL
+
+; PUTDEC: send R7 as an unsigned decimal number, with no leading zeros.
+; The digits come out of DIV16 last first, so they wait on the stack
+; above a 0 that marks the end. R7 is left 0. Uses RE, RF.
+PUTDEC: LDI 0
+        STXD                    ; the end marker
+PN1:    LDI 10
+        SEP R4
+        .db HIGH(DIV16), LOW(DIV16)
+        ADI 0x30                ; the remainder as an ASCII digit
+        STXD
+        GHI R7                  ; until the quotient is 0
+        BNZ PN1
+        GLO R7
+        BNZ PN1
+PN2:    IRX                     ; pop the digits, first digit first
+        LDX
+        BZ PN3                  ; the marker: R2 is back where it was
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PN2
+PN3:    SEP R5
+
+; DIV16: R7 = R7 / D and D = the remainder, for a divisor of 1-255, by
+; 16 steps of shift and subtract. Uses RE, RF and one byte at M(R2).
+DIV16:  STR R2                  ; the divisor, for SM
+        LDI 16
+        PLO RE                  ; steps left
+        LDI 0
+        PLO RF                  ; the remainder so far
+DV1:    GLO R7                  ; R7 one place left: the top bit to DF
+        SHL
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        GLO RF                  ; and on into the remainder
+        SHLC
+        PLO RF
+        BDF DV2                 ; a ninth bit: the divisor surely fits
+        SM
+        BNF DV3                 ; a borrow: it does not fit, the bit is 0
+        BR DV4
+DV2:    SM
+DV4:    PLO RF                  ; it fits: keep the difference
+        INC R7                  ; and make this bit of the quotient 1
+DV3:    DEC RE
+        GLO RE
+        BNZ DV1
+        GLO RF
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+    <p>Run it and ten lines appear, the first <code>1</code> to <code>10</code> and the last <code>10</code> to <code>100</code>, the hundred at column 72.</p>
+   </details></li>
+  <li><p>Write <code>PUTSB</code>, a subroutine that prints the byte in D as a signed number from -128 to 127, and a program that prints the bytes <code>0x00</code>, <code>0x01</code>, <code>0x7F</code>, <code>0x80</code>, <code>0xFF</code> and <code>0x9C</code> with it.</p>
+   <details><summary>A solution</summary>
+    <p>Bit 7 is the sign in two's complement (chapter 5). <code>SHL</code> moves it into DF without needing a mask. For a negative byte the routine sends a minus sign and then the size of the number, 0 minus the byte, which <code>SDI 0</code> computes in one instruction because it subtracts D <em>from</em> its immediate byte. Apart from 0, the byte <code>0x80</code> is the one value whose negation is itself, and here that happens to be right. As an unsigned number in R7 it is 128, and the program prints <code>-128</code>.</p>
+    <div class="listing" data-file="ex6-signed.asm" data-cap="Exercise 10.6, a solution."><pre>; ex6-signed.asm (chapter 10, exercise 6): bytes as signed numbers,
+; -128 to 127, one a line: 0 1 127 -128 -1 -100.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(BYTES)
+        PHI R9
+        LDI LOW(BYTES)
+        PLO R9
+        LDI 6
+        PLO RB                  ; bytes left
+SG1:    LDA R9
+        SEP R4
+        .db HIGH(PUTSB), LOW(PUTSB)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        DEC RB
+        GLO RB
+        BNZ SG1
+        IDL
+
+; PUTSB: send D as a signed byte, -128 to 127. Uses R7, RE, RF.
+PUTSB:  PLO R7
+        LDI 0
+        PHI R7
+        GLO R7
+        SHL                     ; DF = the sign bit
+        BNF SB1
+        LDI 0x2D                ; '-'
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        GLO R7
+        SDI 0                   ; 0 - D: the size of a negative byte
+        PLO R7                  ; 0x80 gives 0x80, which is 128
+SB1:    SEP R4
+        .db HIGH(PUTDEC), LOW(PUTDEC)
+        SEP R5
+
+; PUTDEC: send R7 as an unsigned decimal number, with no leading zeros.
+; The digits come out of DIV16 last first, so they wait on the stack
+; above a 0 that marks the end. R7 is left 0. Uses RE, RF.
+PUTDEC: LDI 0
+        STXD                    ; the end marker
+PN1:    LDI 10
+        SEP R4
+        .db HIGH(DIV16), LOW(DIV16)
+        ADI 0x30                ; the remainder as an ASCII digit
+        STXD
+        GHI R7                  ; until the quotient is 0
+        BNZ PN1
+        GLO R7
+        BNZ PN1
+PN2:    IRX                     ; pop the digits, first digit first
+        LDX
+        BZ PN3                  ; the marker: R2 is back where it was
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PN2
+PN3:    SEP R5
+
+; DIV16: R7 = R7 / D and D = the remainder, for a divisor of 1-255, by
+; 16 steps of shift and subtract. Uses RE, RF and one byte at M(R2).
+DIV16:  STR R2                  ; the divisor, for SM
+        LDI 16
+        PLO RE                  ; steps left
+        LDI 0
+        PLO RF                  ; the remainder so far
+DV1:    GLO R7                  ; R7 one place left: the top bit to DF
+        SHL
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        GLO RF                  ; and on into the remainder
+        SHLC
+        PLO RF
+        BDF DV2                 ; a ninth bit: the divisor surely fits
+        SM
+        BNF DV3                 ; a borrow: it does not fit, the bit is 0
+        BR DV4
+DV2:    SM
+DV4:    PLO RF                  ; it fits: keep the difference
+        INC R7                  ; and make this bit of the quotient 1
+DV3:    DEC RE
+        GLO RE
+        BNZ DV1
+        GLO RF
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5
+BYTES:  .db 0, 1, 127, 0x80, 0xFF, 0x9C</pre></div>
+    <p>It prints <code>0</code>, <code>1</code>, <code>127</code>, <code>-128</code>, <code>-1</code> and <code>-100</code>, one a line.</p>
+   </details></li>
+  <li><p>Harder: write a routine that prints a 32-bit unsigned number in decimal, and use it to print the factorials, 1! = 1, 2! = 2, and so on, as far as they fit in 32 bits. The program must find out for itself where to stop. The largest 32-bit value, 4,294,967,295, is a good test of the routine.</p>
+   <details><summary>A solution</summary>
+    <p><code>DIV32</code> is <code>DIV16</code> with two more bytes in the shift chain. R7 holds the high half and R8 the low half, and the quotient bit now arrives in R8.0. <code>PUTD32</code> is <code>PUTDEC</code> with a test of all four bytes. The factorial is multiplied by n by adding it to a 32-bit sum n times, and an addition that carries out of bit 31 means n! does not fit; 12! = 479,001,600 is the last one, since 13! is 6,227,020,800. A 32-bit number can have ten digits, so up to eleven bytes, the digits and the marker, wait on the stack during the conversion.</p>
+    <div class="listing" data-file="ex7-fact32.asm" data-cap="Exercise 10.7, a solution."><pre>; ex7-fact32.asm (chapter 10, exercise 7): the factorials that fit in
+; 32 bits, 1! to 12!, in decimal by PUTD32 and DIV32.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0
+        PHI R9                  ; R9:RA = 1, the factorial so far
+        PLO R9
+        PHI RA
+        LDI 1
+        PLO RA
+        PLO RB                  ; RB.0 = n
+FC1:    LDI 0                   ; RC:RD = F x n, by adding F n times
+        PHI RC
+        PLO RC
+        PHI RD
+        PLO RD
+        GLO RB
+        PHI RB                  ; RB.1 = additions left
+FC2:    GLO RA
+        STR R2
+        GLO RD
+        ADD
+        PLO RD
+        GHI RA
+        STR R2
+        GHI RD
+        ADC
+        PHI RD
+        GLO R9
+        STR R2
+        GLO RC
+        ADC
+        PLO RC
+        GHI R9
+        STR R2
+        GHI RC
+        ADC
+        PHI RC
+        BDF FC3                 ; a carry out of bit 31: n! does not fit
+        GHI RB
+        SMI 1
+        PHI RB
+        BNZ FC2
+        GHI RC                  ; F = n!
+        PHI R9
+        GLO RC
+        PLO R9
+        GHI RD
+        PHI RA
+        GLO RD
+        PLO RA
+        GLO RB                  ; print "n! = F"
+        PLO R7
+        LDI 0
+        PHI R7
+        SEP R4
+        .db HIGH(PUTDEC), LOW(PUTDEC)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "! = ", 0
+        GHI R9
+        PHI R7
+        GLO R9
+        PLO R7
+        GHI RA
+        PHI R8
+        GLO RA
+        PLO R8
+        SEP R4
+        .db HIGH(PUTD32), LOW(PUTD32)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        INC RB
+        BR FC1
+FC3:    IDL
+
+; PUTD32: send R7:R8 (R7 the high half) as an unsigned decimal number,
+; as PUTDEC does with 16 bits. R7 and R8 are left 0. Uses RE, RF.
+PUTD32: LDI 0
+        STXD                    ; the end marker
+PX1:    LDI 10
+        SEP R4
+        .db HIGH(DIV32), LOW(DIV32)
+        ADI 0x30
+        STXD
+        GHI R7                  ; until all four bytes are 0
+        BNZ PX1
+        GLO R7
+        BNZ PX1
+        GHI R8
+        BNZ PX1
+        GLO R8
+        BNZ PX1
+PX2:    IRX
+        LDX
+        BZ PX3
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PX2
+PX3:    SEP R5
+
+; DIV32: R7:R8 = R7:R8 / D and D = the remainder, for a divisor of
+; 1-255: DIV16 with 32 steps. Uses RE, RF and one byte at M(R2).
+DIV32:  STR R2
+        LDI 32
+        PLO RE
+        LDI 0
+        PLO RF
+DX1:    GLO R8                  ; all 32 bits one place left
+        SHL
+        PLO R8
+        GHI R8
+        SHLC
+        PHI R8
+        GLO R7
+        SHLC
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        GLO RF
+        SHLC
+        PLO RF
+        BDF DX2
+        SM
+        BNF DX3
+        BR DX4
+DX2:    SM
+DX4:    PLO RF
+        INC R8                  ; the quotient's new bit is in R8.0
+DX3:    DEC RE
+        GLO RE
+        BNZ DX1
+        GLO RF
+        SEP R5
+
+; PUTDEC: send R7 as an unsigned decimal number, with no leading zeros.
+; The digits come out of DIV16 last first, so they wait on the stack
+; above a 0 that marks the end. R7 is left 0. Uses RE, RF.
+PUTDEC: LDI 0
+        STXD                    ; the end marker
+PN1:    LDI 10
+        SEP R4
+        .db HIGH(DIV16), LOW(DIV16)
+        ADI 0x30                ; the remainder as an ASCII digit
+        STXD
+        GHI R7                  ; until the quotient is 0
+        BNZ PN1
+        GLO R7
+        BNZ PN1
+PN2:    IRX                     ; pop the digits, first digit first
+        LDX
+        BZ PN3                  ; the marker: R2 is back where it was
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PN2
+PN3:    SEP R5
+
+; DIV16: R7 = R7 / D and D = the remainder, for a divisor of 1-255, by
+; 16 steps of shift and subtract. Uses RE, RF and one byte at M(R2).
+DIV16:  STR R2                  ; the divisor, for SM
+        LDI 16
+        PLO RE                  ; steps left
+        LDI 0
+        PLO RF                  ; the remainder so far
+DV1:    GLO R7                  ; R7 one place left: the top bit to DF
+        SHL
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        GLO RF                  ; and on into the remainder
+        SHLC
+        PLO RF
+        BDF DV2                 ; a ninth bit: the divisor surely fits
+        SM
+        BNF DV3                 ; a borrow: it does not fit, the bit is 0
+        BR DV4
+DV2:    SM
+DV4:    PLO RF                  ; it fits: keep the difference
+        INC R7                  ; and make this bit of the quotient 1
+DV3:    DEC RE
+        GLO RE
+        BNZ DV1
+        GLO RF
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+    <p>It prints twelve lines, from <code>1! = 1</code> to <code>12! = 479001600</code>. To try <code>PUTD32</code> on the largest value, add <code>LDI 0xFF</code>, <code>PHI R7</code>, <code>PLO R7</code>, <code>PHI R8</code> and <code>PLO R8</code> immediately before the <code>SEP R4</code> that calls it in <code>MAIN</code>. Every line then ends in <code>4294967295</code>.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 11 builds a monitor that examines and changes memory from the keypad, and it needs most of this chapter, <code>PUTHEX</code> for addresses and bytes, the dump format of <code>hexdump.asm</code> for its dump command, and the habit of checking what a routine promises to leave alone before keeping anything in a register across a call.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch09-serial.html" rel="prev">← Chapter 9: Bits down a wire: serial on Q</a> · <a href="index.html">Contents</a> · <a href="ch11-monitor.html" rel="next">Chapter 11: A monitor: keypad in, terminal out →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch10-numbers/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

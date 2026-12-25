@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registers, P and X · Programming the 1802</title>
+<meta name="description" content="Chapter 3 of a book on programming the RCA CDP1802 on an AVI ELF II: the sixteen registers, D, DF, P and X, RCA's notation, the opcode map, addresses kept in memory, and the instructions GLO, GHI, INC, DEC, LDN, LDA and SEP.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+.rtn{font:15px/1.5 "JetBrains Mono",ui-monospace,monospace;background:var(--panel);border-left:3px solid var(--green);padding:10px 14px;margin:16px 0 20px;border-radius:0 6px 6px 0}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 3 · Part I: The bare machine</div>
+    <h1>Registers, P and X</h1>
+    <p class="stand">The 1802 has sixteen 16-bit registers, and any of them can be the program counter or the data pointer. The programs here move bytes between D and the register halves, count to 65,535 with <b>INC</b>, walk a table through a pointer, follow a ring of addresses kept in memory, and pass the CPU between two program counters with <b>SEP</b>.</p>
+   </div>
+   <figure class="shot">
+    @@svg:hero@@
+    <figcaption>The registers at the first <code>SEP R3</code> of <code>twopc.asm</code>, as the model has them. P = 3 makes R3 the program counter; R0 keeps the address it will go on from.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#model">The registers</a><a href="#notation">Notation</a><a href="#opcodes">The opcode map</a><a href="#halves">D and the halves</a><a href="#counting">Counting</a><a href="#pointers">Pointers</a><a href="#ring">Addresses in memory</a><a href="#pc">R0 itself</a><a href="#sep">SEP</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="model"><div class="wrap"><div class="col">
+ <h2>What the 1802 keeps inside</h2>
+ <p>Chapters 1 and 2 used several of the 1802's registers without saying much about them. R0 stepped through the program, R2 held the address the prologue gave it, R7 pointed into a table, and <code>LDI</code> put a byte somewhere that <code>PHI</code>, <code>PLO</code> and <code>STR</code> could take it from. That somewhere is D. The registers deserve a proper look, because nearly every 1802 instruction names one of them inside its own opcode, and most of what the processor can and cannot do follows from that one decision. The figure at the top of the page shows all of them, holding the values they have at one moment of a program from later in the chapter.</p>
+ <p>The sixteen registers R0 to RF are 16 bits wide, the width of an address, so any one of them can hold any location in the 1802's 64 KB address space. The 1802 does not divide them into address registers and data registers or give any of them a fixed job in the instruction set. R0 is the program counter at reset and the address register for DMA, and an interrupt makes R1 the program counter and R2 the data pointer (chapter 13), but apart from those facts about the hardware the sixteen are interchangeable, and every instruction that names a register can name any of them. A register is used in halves as often as whole. RCA writes the low byte of R7 as R7.0 and the high byte as R7.1, and so does this book. When R7 holds <code>0x1234</code>, R7.1 is <code>0x12</code> and R7.0 is <code>0x34</code>.</p>
+ <p>D is the data register, 8 bits wide, the 1802's accumulator. The arithmetic and logic of chapter 5 all happen in D, and D is the only path a byte can take from one register to another. No instruction copies one register into another, so the byte goes from a register half into D, then from D into the other half. Loads from memory land in D as well, and <code>STR</code> stores from it.</p>
+ <p>DF is a single bit beside D. Addition leaves its carry there and subtraction its borrow, which is what chapter 5 is mostly about, and none of the instructions introduced here changes it. In particular the 16-bit <code>INC</code> and <code>DEC</code> below leave DF as it was, so an <code>INC</code> that wraps a register from <code>0xFFFF</code> to <code>0x0000</code> leaves no record that it happened.</p>
+ <p>P and X are four bits each, and a four-bit number is exactly a register number. P names the register that is the program counter. X names the register that is the data pointer, the one that <code>OUT</code> sends from and that chapter 5's arithmetic reads its second operand through. So the 1802 has no fixed program counter. It has whichever register P names at the moment, and the same for the data pointer. Chapter 2's <code>SEX R2</code> set X to 2, and <code>SEP</code>, at the end of the chapter, sets P.</p>
+ <p>The rest are small. T is an 8-bit register in which the 1802 saves X and P when it takes an interrupt, and IE is the one-bit switch that allows interrupts at all. Both belong to chapter 13, and Part I programs leave them alone. Q is the one-bit output from chapter 1, set by <code>SEQ</code> and cleared by <code>REQ</code>, with the Q LED on the ELF II and the card's Q terminal listening on the same line.</p>
+ <p>Reset clears X, P and R0, turns Q off and sets IE to 1, and leaves D, DF, T and R1 to RF as they were, which on a real ELF II means whatever the last program left there (chapter 1). So every program in this book that needs a register to start at a known value sets it, as <code>count16.asm</code> below sets R7 to zero although the emulator already starts it there.</p>
+ <p>The emulator's register panel shows the whole set in the order P, X, D, DF, IE, Q, T, then <code>idle</code> (<code>yes</code> once the CPU has stopped at <code>IDL</code>), then R0 to RF in hex. It is redrawn while the program runs and after every press of Step, which runs exactly one instruction and pauses. Most of the programs that follow are meant to be stepped with the panel in view.</p>
+</div></div></section>
+
+<section id="notation"><div class="wrap"><div class="col">
+ <h2>RCA's notation</h2>
+ <p>The data sheet describes each instruction in a compact notation, and the instruction tables of this book use it. R(N) is the register whose number is N, so R(7) is R7. R(P) is the program counter and R(X) the data pointer, whatever P and X hold at the time. M(a) is the byte of memory at address a. Put together, M(R(X)) is the byte at the address held in the data pointer, which is the operand of <code>OUT</code> and of most arithmetic. An arrow means "is written to", so <code>D → R(N).0</code> copies D into the low byte of register N, and two operations separated by a semicolon happen in that order.</p>
+ <p>Every instruction begins the same way. The 1802 reads the byte at M(R(P)), splits it into its high nibble, called I, and its low nibble, called N, and adds one to the program counter:</p>
+ <p class="rtn">M(R(P)) → I, N; R(P) + 1 → R(P)</p>
+ <p>That is the fetch, the first of the instruction's two machine cycles. In the second, the execute cycle, the 1802 does whatever I and N say. The long branches, the long skips and <code>NOP</code>, which make up the <code>0xC0</code> row and belong to chapter 4, are the only instructions that take a third.</p>
+ <p>In the same notation <code>OUT 4</code> is <code>M(R(X)) → BUS; R(X) + 1 → R(X)</code>, with 4 on the 1802's N lines to tell the ELF II which device the byte is for. <code>LDI</code> is <code>M(R(P)) → D; R(P) + 1 → R(P)</code>, a load through the program counter, which the section on R0 below puts to use.</p>
+</div></div></section>
+
+<section id="opcodes"><div class="wrap"><div class="col">
+ <h2>Sixteen registers in four bits</h2>
+ <p>Chapter 2 split every opcode into I, which says what to do, and N, which in most rows says to which register. An I of 1 is <code>INC</code>, so <code>0x17</code> is <code>INC R7</code> and <code>0x1F</code> is <code>INC RF</code>. Figure 3.1 lays out all 256 opcodes as a grid.</p>
+ <figure>
+  @@svg:opmap@@
+  <figcaption>Figure 3.1. The 1802's 256 opcodes, I down the side and N across the top. In the eleven shaded rows N is a register. The five other rows spend N on a condition, a port or the choice of operation.</figcaption>
+ </figure>
+ <p>Because every register can do everything, a program gives its registers jobs to suit itself. This book's conventions (R2 for the stack, R3 for the program counter from chapter 8 on, R4 and R5 for calls) are choices, and other 1802 software chooses differently. What the layout costs is that an opcode has room for one register and no more, so no 1802 instruction names two registers, and none names a register together with a 16-bit address. Several things that other processors do in a single instruction take a sequence here.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Wanted</th><th>On the 1802</th><th>Where</th></tr></thead>
+  <tbody>
+   <tr><td>copy one register into another</td><td>through D, a half at a time: <code>GHI R7 / PHI R8 / GLO R7 / PLO R8</code>, 4 instruction times</td><td>below</td></tr>
+   <tr><td>load a 16-bit constant</td><td><code>LDI / PHI / LDI / PLO</code>: 4 instructions, 6 bytes, 4 instruction times</td><td>chapter 2</td></tr>
+   <tr><td>16-bit add and subtract</td><td>a byte at a time in D with the carry in DF; only <code>INC</code> and <code>DEC</code> work on all 16 bits</td><td>chapter 5</td></tr>
+   <tr><td>compare</td><td>subtract, then branch on D or DF</td><td>chapter 5</td></tr>
+   <tr><td>push and pop</td><td>a convention on R2, with <code>STXD</code>, <code>IRX</code> and <code>LDX</code></td><td>chapter 7</td></tr>
+   <tr><td>base-plus-offset addressing</td><td>compute the address in a register, then load through it</td><td>chapter 7</td></tr>
+   <tr><td>call and return</td><td><code>SEP</code> changes the program counter and saves nothing; RCA's SCRT builds the rest</td><td>chapter 8</td></tr>
+  </tbody>
+ </table></div>
+ <p>Later chapters build every one of these, and each starts from the same fact, that an address has to be in a register before any instruction can use it. Every load, store and <code>OUT</code> goes through a register, so much of an 1802 program is the work of getting the right address into the right register before the instruction that needs it.</p>
+</div></div></section>
+
+<section id="halves"><div class="wrap"><div class="col">
+ <h2>D and the register halves</h2>
+ <p>Each of the seven new instructions is one byte with the register in N, and each takes one instruction time, two machine cycles.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr></thead>
+  <tbody>
+   <tr><td><code>GLO Rn</code></td><td><code>0x8N</code></td><td>R(N).0 → D</td><td>2</td></tr>
+   <tr><td><code>GHI Rn</code></td><td><code>0x9N</code></td><td>R(N).1 → D</td><td>2</td></tr>
+   <tr><td><code>INC Rn</code></td><td><code>0x1N</code></td><td>R(N) + 1 → R(N)</td><td>2</td></tr>
+   <tr><td><code>DEC Rn</code></td><td><code>0x2N</code></td><td>R(N) − 1 → R(N)</td><td>2</td></tr>
+   <tr><td><code>LDN Rn</code></td><td><code>0x0N</code>, N ≠ 0</td><td>M(R(N)) → D</td><td>2</td></tr>
+   <tr><td><code>LDA Rn</code></td><td><code>0x4N</code></td><td>M(R(N)) → D; R(N) + 1 → R(N)</td><td>2</td></tr>
+   <tr><td><code>SEP Rn</code></td><td><code>0xDN</code></td><td>N → P</td><td>2</td></tr>
+  </tbody>
+ </table></div>
+ <p><code>GLO</code> and <code>GHI</code> are the reverse of chapter 2's <code>PLO</code> (<code>D → R(N).0</code>) and <code>PHI</code> (<code>D → R(N).1</code>). The G gets a half into D and the P puts D into a half, "lo" and "hi" naming which half. With the four of them D can reach every byte of the sixteen registers, and they are the only instructions that can. None of them changes the register it reads from, and none touches DF.</p>
+ <p>Copying a whole register is four of them, as the table of costs showed. Swapping two registers is harder, because D holds a single byte and a swap needs a place to keep one value while the other moves into its register. <code>swap.asm</code> uses the byte the stack pointer addresses.</p>
+ <div class="listing" data-file="swap.asm" data-cap="Listing 3.1, swap.asm. Swaps R7 and R8 one half at a time, parking a byte in the stack byte at 0x7FFF."><pre>@@swap.asm@@</pre></div>
+ <p>Run it and the display shows <code>AB</code>, the new high byte of R7. Step it instead, with the register panel in view, and the two registers change a half at a time. Six instructions into the swap R7 reads <code>AB34</code> and R8 <code>12CD</code>, and after six more R7 is <code>ABCD</code> and R8 <code>1234</code>.</p>
+ <p>The stack byte M(R2) is at <code>0x7FFF</code>, where the prologue pointed R2, and nothing else in the program uses it. <code>STR R2</code> writes it and <code>LDN R2</code> reads it back without moving R2, so the prologue's arrangement, R2 pointing at a free byte, still holds afterwards. The other way to swap is to park in a third register, copying R7 into R9, R8 into R7 and R9 into R8 at four instructions each. Both versions are 12 instructions and 12 bytes, and both take 12 instruction times, so the choice comes down to which the program can spare, a register or a byte of memory. Sixteen registers sound like plenty until a program of a few hundred lines has given out R2 to R6 for the stack and the calls of chapter 8, and has lent RE and RF to the shared routines, while a spare byte among 32 KB of RAM is rarely hard to find.</p>
+ <p>The same moves exchange the two halves of one register, <code>GHI R7 / STR R2 / GLO R7 / PHI R7 / LDN R2 / PLO R7</code>. That rotates a 16-bit value by eight places in six instruction times, while the 1802's shift instructions, met in chapters 4 and 5, move D one bit at a time.</p>
+</div></div></section>
+
+<section id="counting"><div class="wrap"><div class="col">
+ <h2>Counting in sixteen bits</h2>
+ <p><code>INC</code> and <code>DEC</code> add or subtract one across all 16 bits of a register. When R7.0 goes from <code>0xFF</code> to <code>0x00</code> the carry goes into R7.1, and <code>0xFFFF</code> wraps round to <code>0x0000</code>. They are the 1802's only 16-bit arithmetic, and they leave D and DF alone, which makes them the instructions for stepping pointers and counters. A loop can <code>INC</code> its pointer without disturbing the byte it is working on in D. <code>count16.asm</code> uses one as a counter.</p>
+ <div class="listing" data-file="count16.asm" data-cap="Listing 3.2, count16.asm. A 16-bit count in R7, its high byte on the display every pass."><pre>@@count16.asm@@</pre></div>
+ <p>Assemble and run it. The display counts from <code>00</code> to <code>FF</code> and starts again. The low digit changes too fast to read, and the high digit moves on about four and a half times a second. Pause, and R7.1 in the register panel matches the display.</p>
+ <p>Because every instruction in the loop takes one instruction time, its timing can be worked out exactly. A pass is six instructions, <code>INC</code>, <code>GHI</code>, <code>STR</code>, <code>OUT</code>, <code>DEC</code> and <code>BR</code>, so 6 instruction times, 53.6 µs. R7.1 changes when R7.0 wraps, which is once every 256 passes, 1,536 instruction times or 13.7 ms. There are 111,861 instruction times in a second, so the display steps 72.8 times a second, and a full round of R7, 65,536 passes, takes 393,216 instruction times, 3.5 seconds. The test for this chapter runs the program on the model and finds 1,536 instruction times between each change of the display and the next.</p>
+ <p>Half the loop is chapter 2's <code>STR R2 / OUT 4 / DEC R2</code>, which puts D on the display, and all of the counting is in the <code>INC</code>.</p>
+ <p>The <code>LDI 0</code> before the loop is followed by both <code>PHI R7</code> and <code>PLO R7</code>, and that works because <code>PHI</code> does not use D up. Nothing in the 1802 consumes D except an instruction that writes a new value into it, so one <code>LDI</code> can feed any number of puts.</p>
+ <p>Counting past 255 with a byte-wide add would take an add to the low byte, a test of the carry and a second add to the high byte. <code>INC</code> does all of it in one instruction time, and later chapters lean on that constantly, stepping 16-bit pointers through memory a byte at a time with no thought for page boundaries. The loop has no end because nothing so far can make a decision. The only branch yet is <code>BR</code>, which always branches, and a count that stops needs chapter 4's conditional branches.</p>
+</div></div></section>
+
+<section id="pointers"><div class="wrap"><div class="col">
+ <h2>Registers as pointers</h2>
+ <p>A register that holds an address is a pointer, and the 1802 reads memory only through pointers. <code>LDN Rn</code> loads the byte R(N) points at into D, <code>M(R(N)) → D</code>, and leaves the register as it was. <code>LDA Rn</code> does the same and then adds one to the register, so a run of <code>LDA</code>s reads successive bytes; the A stands for advance. <code>walk3.asm</code> reads a four-byte table forward with <code>LDA</code> and back again with <code>LDN</code>.</p>
+ <div class="listing" data-file="walk3.asm" data-cap="Listing 3.3, walk3.asm. Four bytes forward by LDA, the same four backward by DEC and LDN."><pre>@@walk3.asm@@</pre></div>
+ <p>Step through it from the start. After the prologue and the four instructions that point R7 at TABLE, each group of four instructions on the way forward, and of five on the way back, puts one byte on the display: <code>11</code>, <code>22</code>, <code>33</code>, <code>44</code>, then <code>44</code> a second time, <code>33</code>, <code>22</code> and <code>11</code>. The CPU stops at <code>IDL</code> with R7 back at TABLE, <code>0032</code> in the panel. Run it at full speed and you see only the last value, <code>11</code>.</p>
+ <p>The <code>44</code> shows twice because after the fourth <code>LDA</code>, R7 points one byte past the table. <code>LDA</code> always leaves its register at the next byte to read. A forward walk wants exactly that, and a backward walk has to undo it first, with <code>DEC R7</code> stepping back onto the <code>0x44</code> before <code>LDN R7</code> reads it. Forward costs one instruction a byte and backward costs two, because the 1802 has a load that advances and no load that steps back. Storing is the other way round (chapter 7's <code>STXD</code> stores and then steps back, which is why the book's stack grows downward), but for reading, the book lays out its tables and strings to be read forward.</p>
+ <p>Chapter 2's <code>table.asm</code> walked a table too, by pointing X at it and letting each <code>OUT 4</code> step R7 along. That sends every byte straight to the port without it ever entering the CPU. <code>LDA</code> brings the byte into D, where the program can test it or store it elsewhere before it goes anywhere, at the same cost of one instruction time a byte. They are the 1802's two ways of streaming through memory, and the video chapters use both, <code>OUT</code> through X for bytes that go to the card as they are and <code>LDA</code> for bytes that need looking at on the way.</p>
+ <p>There is no <code>LDN R0</code>, since its opcode, <code>0x00</code>, is <code>IDL</code>. Reading through R0 still works with <code>LDA R0</code>, and putting the address in another register is the usual answer anyway. In the emulator, and on an ELF II loaded by DMA through the card (<code>tools/vdp-dmaload.py</code> fills the rest of RAM with zeros unless told otherwise), unused memory holds zeros, so a program that runs off its end into empty memory meets an <code>IDL</code>, the missing <code>LDN R0</code>, and stops, instead of running on through whatever is there.</p>
+</div></div></section>
+
+<section id="ring"><div class="wrap"><div class="col">
+ <h2>Addresses kept in memory</h2>
+ <p>A table can hold addresses as well as bytes for the display, and a register can be loaded from one. An address is two bytes, and the book stores it high byte first, the order the 1802's long branches use for the address inside them (chapter 4). <code>ring.asm</code> keeps four nodes of three bytes each, a byte to show followed by the address of the next node. The last node's address leads back to the first, so R7 can follow the addresses round for ever.</p>
+ <div class="listing" data-file="ring.asm" data-cap="Listing 3.4, ring.asm. R7 follows a ring of four nodes, each a byte for the display and the address of the next."><pre>@@ring.asm@@</pre></div>
+ <p>Step it and the display goes <code>11</code>, <code>22</code>, <code>33</code>, <code>44</code> and round to <code>11</code> again, while R7 visits <code>001C</code>, <code>0022</code>, <code>0019</code> and <code>001F</code> at the top of the loop. The order of the ring is in the addresses alone. The nodes lie in memory with <code>33</code> first, and moving one of them means changing only the address that leads to it. A pass is 11 instructions, 11 instruction times, and four of them, the first <code>LDA</code> and chapter 2's three, put the byte on the display.</p>
+ <p>The six instructions after the <code>DEC R2</code> load the next node's address, and their order is forced. The address has to end up in R7, and R7 is also the pointer it is read through, so writing either half of R7 before both bytes are read would send the second read somewhere else. The high byte waits in R8.1 while <code>LDN R7</code> reads the low one, and only then does <code>PLO R7</code> write R7.0, which can no longer disturb anything. <code>GHI R8 / PHI R7</code> completes the address. It is the swap's difficulty again, a value with nowhere to go while its register is busy, settled the same way by parking a byte. RCA's standard call, built in chapter 8, takes a routine's address from the two bytes after the call with <code>LDA</code>s like these, high byte first.</p>
+</div></div></section>
+
+<section id="pc"><div class="wrap"><div class="col">
+ <h2>The program counter is a register</h2>
+ <p>In chapters 1 to 7 the program counter is R0, and R0 is an ordinary register. Every instruction that takes a register can take R0, including the ones that change it. <code>pcreg.asm</code> points four of the new instructions at the program counter.</p>
+ <div class="listing" data-file="pcreg.asm" data-cap="Listing 3.5, pcreg.asm. GLO, INC, LDA and DEC on R0 while R0 is the program counter."><pre>@@pcreg.asm@@</pre></div>
+ <p>Step it. The prologue fills <code>0x0000</code> to <code>0x0006</code>, so <code>GLO R0</code> is the byte at <code>0x0007</code>, and by the time it executes, the fetch has moved R0 on to <code>0x0008</code>. The display shows <code>08</code>. <code>INC R0</code>, at <code>0x000B</code>, adds one to the program counter, and the next fetch comes from a byte further on than it would have. The <code>SEQ</code> at <code>0x000C</code> is never fetched as an instruction, and Q stays off. <code>LDA R0</code> loads the byte after its own opcode and advances R0 past it, so the display shows <code>5A</code>. Last, <code>DEC R0</code> at <code>0x0012</code> moves the program counter back by one, onto the <code>DEC R0</code> itself. The CPU executes that one instruction for ever, and the panel shows R0 at <code>0012</code> after every press of Step.</p>
+ <p>Each of these does what the table says it does. The 1802 does not treat R0 differently from R9; R0 is the register P happens to name. Three of the four also do the work of instructions that exist under other names. <code>INC R0</code> is a one-byte skip, and chapter 4 has <code>SKP</code>, which does the same for any program counter. <code>LDA R0</code> with P = 0 does exactly what <code>LDI</code> does, in the same instruction time, because <code>LDI</code> is <code>M(R(P)) → D; R(P) + 1 → R(P)</code>. <code>DEC R0</code> holds the program in place as a <code>BR</code> to itself would, in one byte instead of two. It is not the same as <code>IDL</code>, which stops the 1802 fetching instructions until an interrupt or a DMA request; under <code>DEC R0</code> the CPU fetches and executes one instruction time after another.</p>
+ <p>The equivalences hold only while R0 is the program counter. With P = 3, <code>LDI</code> still loads the byte after itself, but <code>LDA R0</code> loads from wherever R0 was left, and <code>INC R0</code> skips nothing. This is also the danger in a program whose program counter is R0. Any instruction that names R0 changes the flow of the program, and an <code>INC R0</code> typed where <code>INC R9</code> was meant skips a byte of code with no error from the assembler or the CPU. That is one reason the book moves the program counter to R3 in chapter 8. The other is the 1802's DMA, which uses R0 as its address, and which the card's loader uses to put programs into the ELF II's memory.</p>
+</div></div></section>
+
+<section id="sep"><div class="wrap"><div class="col">
+ <h2>Handing over the program counter</h2>
+ <p><code>SEP Rn</code> writes N into P and does nothing else. From the next fetch on, instructions come from wherever R(N) points, and the register that was the program counter keeps the value it had, which is the address of the instruction after the <code>SEP</code>. <code>twopc.asm</code> uses that to pass the CPU from R0 to R3 and back, twice.</p>
+ <div class="listing" data-file="twopc.asm" data-cap="Listing 3.6, twopc.asm. R0 and R3 take turns as the program counter."><pre>@@twopc.asm@@</pre></div>
+ <p>Run it and the display ends at <code>03</code> with the CPU stopped at <code>IDL</code>. Step it, and the display goes <code>01</code>, <code>31</code>, <code>02</code>, <code>32</code>, <code>03</code>, the high digit giving the number of the register that was the program counter when the value went out. The panel shows P change from 0 to 3 at the first <code>SEP R3</code>, and from then until the <code>SEP R0</code> it holds <code>0013</code> in R0, the address of <code>LDI 0x02</code>, while R3 moves through OTHER. Figure 3.2 follows the whole run.</p>
+ <figure>
+  @@svg:timeline@@
+  <figcaption>Figure 3.2. <code>twopc.asm</code> after its prologue, one unit of width per instruction. Each register holds still while the other is the program counter, at the address it will go on from.</figcaption>
+ </figure>
+ <p>Nothing in the program saves a return address, and <code>SEP R0</code> still goes back to the right place. The fetch of <code>SEP R3</code> moved R0 past it, P changed, and R0 stopped moving because it was no longer the program counter, so the register given up holds a return address without anyone storing one. The same holds the other way round. R3's own <code>SEP R0</code> leaves it at <code>0x0025</code>, and the second <code>SEP R3</code> carries on with R3's code at <code>LDI 0x32</code> instead of starting again at OTHER. Two pieces of code that pass the CPU back and forth like this, each going on from where it stopped, are called coroutines. A handover costs one instruction time, the same as an <code>INC</code>.</p>
+ <p>Without more help, that is as far as <code>SEP</code> goes. R3's code is a straight line, and after the second handover it has run off its end. R3 holds <code>0x002B</code>, past the last instruction, and a third <code>SEP R3</code> would execute whatever byte is there (in the emulator a zero, which is <code>IDL</code>). A subroutine that can be called again and again has to leave its register pointing at its own entry each time it hands back. Chapter 8 arranges that with a <code>SEP R3</code> placed in front of the routine's entry, and builds RCA's standard call and return from there. A <code>SEP</code> to the register that is already the program counter changes nothing, since P already holds that number.</p>
+ <p><code>SEX</code>, from chapter 2, is <code>SEP</code>'s partner, <code>N → X</code>, and the same freedom applies to the data pointer. Chapter 2 used <code>SEX R7</code> to stream a table and the prologue's <code>SEX R2</code> to point X at the stack. From chapter 2 on, the book keeps X = 2 except in short stretches marked in the comments, because every <code>OUT</code> and all of chapter 5's arithmetic read through R(X), and a program that has lost track of which register X names reads the wrong memory with no error.</p>
+ <p>An interrupt is a change of P as well. When one is accepted the 1802 saves X and P in T, sets X to 2 and P to 1 and turns IE off, and the code R1 points at runs, so an interrupt, like chapter 8's subroutine call, comes down to a new number in P. Chapter 13 takes it from there.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>Work out D, R9 and RA after this sequence. RA's old value does not matter.</p>
+   <div class="listing" data-kind="other" data-cap="Exercise 3.1."><pre>        LDI 0x7F
+        PHI R9
+        PLO R9
+        INC R9
+        GLO R9
+        PHI RA
+        DEC R9
+        GHI R9
+        PLO RA</pre></div>
+   <details><summary>Answer</summary><p>D = <code>0x7F</code>, R9 = <code>0x7F7F</code>, RA = <code>0x807F</code>. The <code>INC</code> takes R9 to <code>0x7F80</code>, so <code>GLO</code> reads <code>0x80</code> into RA.1; the <code>DEC</code> brings R9 back, and <code>GHI</code> reads <code>0x7F</code> into RA.0. RA's old value does not matter because both of its halves are written.</p></details></li>
+  <li><p>Starting from reset, the 1802 executes the bytes <code>F8 3C A7 17 87 D3</code> at <code>0x0000</code>. Decode them, and give D, R7.0 and P afterwards. What happens next in the emulator, and what can you say about what happens on an ELF II?</p>
+   <details><summary>Answer</summary><p><code>LDI 0x3C</code>, <code>PLO R7</code>, <code>INC R7</code>, <code>GLO R7</code>, <code>SEP R3</code>. D = <code>0x3D</code>, R7.0 = <code>0x3D</code>, P = 3, and R0 is left at <code>0x0006</code>. The next instruction comes from wherever R3 points. In the emulator R3 starts at <code>0000</code>, so the same bytes run again with R3 as the program counter (the second <code>SEP R3</code> changes nothing, P being 3 already), and then the zero at <code>0x0006</code> stops the CPU at <code>IDL</code> with R3 = <code>0x0007</code>. On an ELF II, R3 holds whatever it held before reset, so the program has handed the CPU to an address nobody chose.</p></details></li>
+  <li><p>You want R7.0 to count from <code>0x00</code> to <code>0xFF</code> and wrap, while R7.1 holds a value that must not change. <code>INC R7</code> does not do it. Why not, and how can it be done with this chapter's instructions? (Chapter 5's <code>ADI</code> gives another way.)</p>
+   <details><summary>Answer</summary><p><code>INC R7</code> counts all 16 bits, so when R7.0 wraps the carry goes into R7.1. Count in another register and copy the low half: <code>INC R8 / GLO R8 / PLO R7</code>. R8.1 takes the carries instead, so R8 has to be a register the program can spare. With chapter 5's instructions, <code>GLO R7 / ADI 1 / PLO R7</code> does it in D, and the carry out of the add goes to DF, where it is lost unless the program uses it; making use of it is how the 1802 does 16-bit addition.</p></details></li>
+  <li><p>After the prologue, R2 = <code>0x7FFF</code>. What does the 1802 do if the program then executes <code>SEP R2</code>?</p>
+   <details><summary>Answer</summary><p>R2 becomes the program counter, so the next instruction is fetched from <code>0x7FFF</code>, the stack byte, and whatever was last stored there runs as an opcode. If that instruction does not branch, the fetch after it is from <code>0x8000</code>, where a 32 KB ELF II has no memory, and what the 1802 reads there is whatever the bus happens to hold. The book's test harness counts any access at <code>0x8000</code> or above as a failure. Separately, R2 has stopped being a usable stack pointer, since every fetch moves it.</p></details></li>
+  <li><p>Write a program that counts R8 down from <code>0x0300</code> for ever and shows R8.1 on the display at every pass. Which values does the display show, and for how long each?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-down.asm" data-cap="Exercise 3.5, a solution."><pre>@@ex5-down.asm@@</pre></div>
+    <p>The display shows <code>03</code>, <code>02</code>, <code>01</code>, <code>00</code>, <code>FF</code> and on down, the loop being six instruction times as in <code>count16.asm</code>. <code>03</code> shows for a single pass, 6 instruction times, because R8.1 is 3 only while R8 is exactly <code>0x0300</code>, and the first <code>DEC</code> takes it to <code>0x02FF</code>. Every value after that stays for 256 passes, 1,536 instruction times. Put the <code>DEC R8</code> before the <code>GHI R8</code> and <code>03</code> never appears, the first value shown being <code>02</code>.</p>
+   </details></li>
+  <li><p>Change <code>GHI R7</code> in <code>count16.asm</code> to <code>GLO R7</code>. How often does the display change at 1.79 MHz, and why does running it look so different from stepping it?</p>
+   <details><summary>Answer</summary><p>R7.0 changes every pass, every 6 instruction times, which is 18,643 times a second. The emulator redraws the display many times more slowly than that, so at full speed each redraw catches an unrelated value and both digits flicker without a readable pattern. Step shows what is really happening, the display one higher at each pass.</p></details></li>
+  <li><p>Add a fifth node to <code>ring.asm</code>, with the byte <code>0x55</code>, so that the display goes <code>11 22 55 33 44</code>. Change as few bytes of the program as you can, and say why the code needs no change at all.</p>
+   <details><summary>Answer</summary><p>Add the node anywhere after the code, for example at the end, and point N2 at it instead of at N3:</p>
+    <div class="listing" data-kind="other" data-cap="Exercise 3.7, the nodes of the answer."><pre>N3:     .db 0x33, HIGH(N4), LOW(N4)
+N1:     .db 0x11, HIGH(N2), LOW(N2)
+N4:     .db 0x44, HIGH(N1), LOW(N1)
+N2:     .db 0x22, HIGH(N5), LOW(N5)
+N5:     .db 0x55, HIGH(N3), LOW(N3)</pre></div>
+    <p>N2's address changes and three bytes are new. The loop never counts nodes or knows where the ring ends. It reads whatever address the current node holds, so the length and the order of the ring are entirely in the data.</p></details></li>
+  <li><p>Harder. Write a program in which two program counters take turns for ever. R0 runs a loop that counts R7 up and R3 runs one that counts R8 down, each showing its count's high byte and then handing the CPU to the other with <code>SEP</code>. How many instruction times does a round take, how often does R7.1 change, and where does each register wait while the other runs?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex8-turns.asm" data-cap="Exercise 3.8, a solution."><pre>@@ex8-turns.asm@@</pre></div>
+    <p>Each side is a loop of its own. The <code>BR</code> after each <code>SEP</code> is where that side comes back in when the other hands over, and it sends it round to its loop's start, so neither register ever runs off the end. R0 waits at <code>BR UP</code> and R3 at <code>BR DOWN</code>. A round is seven instructions on each side, 14 instruction times; the very first round is 13, because R3 starts at DOWN rather than at its <code>BR</code>. R7.1 changes every 256 rounds, 3,584 instruction times, and the display alternates <code>00 FF 00 FF</code> until it does. The pattern extends to more counters. Give R4 a third loop, have R3 hand over to R4 and R4 to R0, and each <code>BR</code> still brings its own side back to the top.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 4 adds the conditional branches, so that loops like this chapter's can stop, and it counts their time in instruction times the way <code>count16.asm</code> was counted here.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch02-assembler.html" rel="prev">← Chapter 2: What an assembler does</a> · <a href="index.html">Contents</a> · <a href="ch04-branches.html" rel="next">Chapter 4: Branches, loops and time →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch03-registers/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

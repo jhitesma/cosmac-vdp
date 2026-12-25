@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory, tables and the stack · Programming the 1802</title>
+<meta name="claude:search" content="Memory, tables and the stack · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 7 of a book on programming the RCA CDP1802 on an AVI ELF II: the 1802's register-indirect addressing, walking and copying memory, lookup tables aligned to a page, a stack at the top of RAM, a grid with 64-byte rows, and how to lay out 32 KB.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+.bits .s{background:color-mix(in srgb,var(--green) 22%,transparent)}
+.bitrow{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;align-items:center}
+.bitrow .lab{font:13px "JetBrains Mono",monospace;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 7 · Part I: The bare machine</div>
+    <h1>Memory, tables and the stack</h1>
+    <p class="stand">No 1802 instruction carries a data address, so every byte a program reads or writes is reached through a register. The programs walk, copy and search memory that way, look answers up in page-aligned tables, keep a <b>stack growing down from <code>0x7FFF</code></b> and find a cell of a grid by bit arithmetic alone.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 360" role="img" aria-label="The ELF II's 32 KB of RAM drawn to scale as a long bar from 0x0000 to 0x8000. A sliver at the left holds the program and its tables; small marks near 0x6000 and 0x7000 hold copy.asm's copies and the grid; the stack starts at 0x7FFF on the right and grows to the left. Almost all of the bar is free." style="color:#e8ecf4">
+     <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="12">
+      <rect x="40" y="160" width="560" height="44" fill="none" stroke="currentColor" stroke-opacity=".55"/>
+      <rect x="40" y="160" width="6" height="44" fill="#3aa655"/>
+      <rect x="460" y="160" width="14" height="44" fill="#3aa655" fill-opacity=".75"/>
+      <rect x="530" y="160" width="9" height="44" fill="#3aa655"/>
+      <rect x="594" y="160" width="6" height="44" fill="#3aa655"/>
+      <g stroke="currentColor" stroke-opacity=".55">
+       <line x1="40" y1="204" x2="40" y2="212"/><line x1="110" y1="204" x2="110" y2="212"/><line x1="180" y1="204" x2="180" y2="212"/><line x1="250" y1="204" x2="250" y2="212"/><line x1="320" y1="204" x2="320" y2="212"/><line x1="390" y1="204" x2="390" y2="212"/><line x1="460" y1="204" x2="460" y2="212"/><line x1="530" y1="204" x2="530" y2="212"/><line x1="600" y1="204" x2="600" y2="212"/>
+      </g>
+      <g font-size="11" text-anchor="middle" fill-opacity=".8">
+       <text x="40" y="227">0x0000</text><text x="110" y="227">0x1000</text><text x="180" y="227">0x2000</text><text x="250" y="227">0x3000</text><text x="320" y="227">0x4000</text><text x="390" y="227">0x5000</text><text x="460" y="227">0x6000</text><text x="530" y="227">0x7000</text><text x="600" y="227">0x8000</text>
+      </g>
+      <g stroke="currentColor" stroke-width="1.2">
+       <line x1="43" y1="160" x2="43" y2="118"/>
+       <line x1="597" y1="160" x2="597" y2="94"/>
+       <line x1="467" y1="236" x2="467" y2="262"/>
+       <line x1="534" y1="236" x2="534" y2="296"/>
+       <line x1="590" y1="146" x2="568" y2="146"/>
+      </g>
+      <polygon points="560,146 569,141.5 569,150.5"/>
+      <text x="50" y="114"><tspan>0x0000</tspan><tspan dx="4" font-family="Literata, serif">the program, its tables after it</tspan></text>
+      <text x="590" y="90" text-anchor="end"><tspan font-family="Literata, serif">the stack, from</tspan><tspan dx="4">0x7FFF</tspan><tspan dx="4" font-family="Literata, serif">down</tspan></text>
+      <text x="461" y="276" text-anchor="end"><tspan font-family="Literata, serif">copy.asm's two copies,</tspan><tspan dx="4">0x6000</tspan></text>
+      <text x="528" y="310" text-anchor="end"><tspan font-family="Literata, serif">grid.asm's grid,</tspan><tspan dx="4">0x7000</tspan></text>
+      <text x="250" y="187" font-family="Literata, serif" font-size="14" text-anchor="middle" fill-opacity=".6">free</text>
+     </g>
+    </svg>
+    <figcaption>The ELF II's 32 KB to scale, as this chapter's programs use it.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#modes">Addressing</a><a href="#walk">Walking a table</a><a href="#copy">Copying</a><a href="#stack">The stack</a><a href="#tables">Lookup tables</a><a href="#grid">A grid</a><a href="#map">Laying out 32 KB</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="modes"><div class="wrap"><div class="col">
+ <h2>Every address is in a register</h2>
+ <p>No 1802 instruction loads D from an address written into the instruction, as a 6502 or a Z80 can. The bytes that follow an opcode on this CPU are never a data address. An <code>LDI</code> carries one byte of data, a short branch the low half of a program address, a long branch a whole program address. Data in memory is reached only through one of the sixteen registers, so reading the byte at <code>0x1234</code> takes the four instructions of the prologue's pattern to put <code>0x1234</code> in a register (six bytes and four instruction times) and then a fifth to read through it:</p>
+ <div class="listing" data-kind="other" data-cap="Reading one byte at a fixed address: five instructions, seven bytes."><pre>        LDI HIGH(0x1234)
+        PHI R7
+        LDI LOW(0x1234)
+        PLO R7
+        LDN R7                  ; D = the byte at 0x1234</pre></div>
+ <p>That is expensive for a single byte and cheap for the second one. Once R7 holds an address, <code>INC R7</code> and <code>DEC R7</code> move it by one in a single instruction time, across page boundaries, since <code>INC</code> and <code>DEC</code> work on all sixteen bits. So 1802 programs set a pointer once and then walk it, and the shape of a loop over memory on this machine is usually set by which way the pointer has to move and whether the instruction that touches memory moves it too.</p>
+ <p>Chapters 2 to 6 have used most of the instructions that touch memory already, each for its own purpose. The table below has them together, including the three that are new, <code>LDXA</code>, <code>STXD</code> and <code>IRX</code>.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr></thead>
+  <tbody>
+   <tr><td><code>LDN Rn</code></td><td><code>0x0N</code></td><td>M(R(N)) → D (N ≠ 0: <code>0x00</code> is <code>IDL</code>)</td><td>2</td></tr>
+   <tr><td><code>LDA Rn</code></td><td><code>0x4N</code></td><td>M(R(N)) → D; R(N) + 1 → R(N)</td><td>2</td></tr>
+   <tr><td><code>STR Rn</code></td><td><code>0x5N</code></td><td>D → M(R(N))</td><td>2</td></tr>
+   <tr><td><code>LDX</code></td><td><code>0xF0</code></td><td>M(R(X)) → D</td><td>2</td></tr>
+   <tr><td><code>LDXA</code></td><td><code>0x72</code></td><td>M(R(X)) → D; R(X) + 1 → R(X)</td><td>2</td></tr>
+   <tr><td><code>STXD</code></td><td><code>0x73</code></td><td>D → M(R(X)); R(X) − 1 → R(X)</td><td>2</td></tr>
+   <tr><td><code>IRX</code></td><td><code>0x60</code></td><td>R(X) + 1 → R(X)</td><td>2</td></tr>
+  </tbody>
+ </table></div>
+ <p>Arranged by how the register is named and by what happens to it afterwards, they leave gaps.</p>
+ <div class="scroll"><table>
+  <thead><tr><th></th><th>Register left alone</th><th>Register + 1</th><th>Register − 1</th></tr></thead>
+  <tbody>
+   <tr><td>Load, register in N</td><td><code>LDN</code></td><td><code>LDA</code></td><td>none</td></tr>
+   <tr><td>Load, register in X</td><td><code>LDX</code></td><td><code>LDXA</code></td><td>none</td></tr>
+   <tr><td>Store, register in N</td><td><code>STR</code></td><td>none</td><td>none</td></tr>
+   <tr><td>Store, register in X</td><td>none</td><td>none</td><td><code>STXD</code></td></tr>
+  </tbody>
+ </table></div>
+ <p>Both loads that step go forward, and the one store that steps goes backward and works only through X. Nothing loads and steps backward, and nothing stores and steps forward. Much of what follows is shaped by those empty squares. A forward copy pays for an extra <code>INC</code> on every byte where a reversed copy does not, and the stack grows downward because <code>STXD</code> is the only instruction that writes and moves.</p>
+ <p>More instructions go through X than the table shows. Every arithmetic and logic instruction that takes a memory operand (<code>ADD</code>, <code>SM</code>, <code>XOR</code> and the rest from chapter 5) reads M(R(X)), and so does <code>OUT</code>, while <code>INP</code> writes the byte it reads there. Pointing X at a table with <code>SEX R7</code> therefore lets <code>ADD</code> read the table directly, and <code>IRX</code>, which does nothing but step R(X), is what such a loop uses to move on. The book keeps X = 2 almost all the time, and every program here that sets X to another register does it for one marked stretch and ends it with <code>SEX R2</code>.</p>
+</div></div></section>
+
+<section id="walk"><div class="wrap"><div class="col">
+ <h2>Walking a table</h2>
+ <p>The first program adds up a table of ten 16-bit numbers, the powers of three from 3<sup>0</sup> = 1 to 3<sup>9</sup> = 19,683. Their sum is (3<sup>10</sup> − 1) / 2 = 29,524, which is <code>0x7354</code>, a number you can check by hand before the machine does.</p>
+ <div class="listing" data-file="sum.asm" data-cap="Listing 7.1, sum.asm. Adds ten 16-bit numbers from a table into R8, reading the table through X."><pre>; sum.asm (chapter 7): adds a table of ten 16-bit numbers, the powers
+; of three from 1 to 19,683. The display shows the high byte of the
+; total; press IN for the low byte. The total, 29,524, is 0x7354.
+
+STACK   = 0x7FFF
+COUNT   = 10                    ; entries in POWERS
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+        LDI HIGH(POWERS)
+        PHI R7
+        LDI LOW(POWERS)
+        PLO R7
+        LDI 0                   ; R8 = the total so far
+        PHI R8
+        PLO R8
+        LDI COUNT
+        PLO R9                  ; R9.0 = entries still to add
+        SEX R7                  ; X = R7: ADD and ADC read the table
+SM1:    GLO R8
+        ADD                     ; the entry's low byte
+        PLO R8
+        IRX
+        GHI R8
+        ADC                     ; its high byte, plus the carry
+        PHI R8
+        IRX
+        DEC R9
+        GLO R9
+        BNZ SM1
+        SEX R2                  ; X = 2 again
+
+        GHI R8
+        STR R2
+        OUT 4
+        DEC R2
+SM3:    BN4 SM3                 ; wait for IN
+        GLO R8
+        STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+; low byte first, so the carry goes the way the table is read
+POWERS: .db LOW(1), HIGH(1)
+        .db LOW(3), HIGH(3)
+        .db LOW(9), HIGH(9)
+        .db LOW(27), HIGH(27)
+        .db LOW(81), HIGH(81)
+        .db LOW(243), HIGH(243)
+        .db LOW(729), HIGH(729)
+        .db LOW(2187), HIGH(2187)
+        .db LOW(6561), HIGH(6561)
+        .db LOW(19683), HIGH(19683)</pre></div>
+ <p>Run it and the display shows <code>73</code>, the high byte of the total. Press IN and it shows <code>54</code>, the low byte, and the CPU stops at the <code>IDL</code>.</p>
+ <p>A 16-bit number in memory takes two bytes, and the program that reads them decides which comes first. The 1802 itself has an opinion in one place, the two bytes after a long branch, which are the high byte and then the low; chapter 8's subroutine calls follow the same order. This table goes the other way, low byte first, because 16-bit addition has to start at the low byte. Adding the low bytes sets DF if they carry, and <code>ADC</code> adds that carry into the high bytes. With the low byte first in memory, the loop meets the bytes in the order it needs them and never has to step backward. A table read by a different loop might want the opposite order, and that loop's table should have it.</p>
+ <p>The assembler builds the table. <code>.db LOW(19683), HIGH(19683)</code> writes <code>E3 4C</code> without anyone working out that 19,683 is <code>0x4CE3</code>, and the source keeps the numbers in the form a reader recognizes.</p>
+ <p>The loop itself runs with X = R7. <code>ADD</code> adds M(R(X)), which is now the entry's low byte, to D, so the entry goes straight into the arithmetic without first being loaded into D or parked on the stack. <code>IRX</code> steps R7 to the high byte, <code>ADC</code> adds it with the carry, and a second <code>IRX</code> moves to the next entry. Counting the instructions from <code>SM1</code> to the <code>BNZ</code> gives 11 instruction times an entry, and the test measures 110 for the whole table. The same loop with X = 2 has to fetch each byte with <code>LDA R7</code>, park it with <code>STR R2</code>, and only then <code>ADD</code>, which makes it 13 instruction times an entry. Two instructions an entry is not much, but chapter 12 streams whole tables to the card this way, where the saving is every byte.</p>
+ <p>The count of entries is in R9.0, decremented with <code>DEC R9</code> and tested with <code>GLO R9</code>. <code>DEC</code> changes all of R9, but only the low byte is tested, so whatever R9.1 holds does not matter, and the loop can run up to 256 times (a count of 0 runs 256, because the first <code>DEC</code> takes it to <code>0xFF</code>). copy.asm, next, needs more than that and counts with the whole register.</p>
+ <p>When the loop ends DF is 0, since the last <code>ADC</code> produced no carry and 29,524 fits in sixteen bits; exercise 3 adds an eleventh power and finds a use for DF.</p>
+</div></div></section>
+
+<section id="copy"><div class="wrap"><div class="col">
+ <h2>Copying a block, both ways</h2>
+ <p>A copy needs two pointers and a count. The source and the length below were picked to make the program prove something. At 300 bytes the block is more than a page long, so both pointers cross a page boundary and the count does not fit in one byte, and the source is the bottom of memory, which holds the program itself.</p>
+ <div class="listing" data-file="copy.asm" data-cap="Listing 7.2, copy.asm. Two copies of 300 bytes, one forward and one reversed, each then checked against the original."><pre>; copy.asm (chapter 7): copies the first 300 bytes of memory, which
+; hold this program, to 0x6000, then copies them again in reverse
+; order to 0x6200, then checks both copies byte by byte. The display
+; shows how many bytes were wrong: 00.
+
+STACK   = 0x7FFF
+LENGTH  = 300                   ; bytes to copy: more than a page
+SRC     = 0x0000
+DST     = 0x6000
+REV     = 0x6200
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+; a forward copy, SRC to DST: LDA reads and steps, STR only writes
+        LDI HIGH(SRC)
+        PHI R7
+        LDI LOW(SRC)
+        PLO R7
+        LDI HIGH(DST)
+        PHI R8
+        LDI LOW(DST)
+        PLO R8
+        LDI HIGH(LENGTH)
+        PHI RC
+        LDI LOW(LENGTH)
+        PLO RC
+CP1:    LDA R7
+        STR R8
+        INC R8
+        DEC RC                  ; a 16-bit count: done when both halves are 0
+        GLO RC
+        BNZ CP1
+        GHI RC
+        BNZ CP1
+
+; a reversed copy: SRC forward into REV backward, by STXD
+        LDI HIGH(SRC)
+        PHI R7
+        LDI LOW(SRC)
+        PLO R7
+        LDI HIGH(REV + LENGTH - 1)
+        PHI R9
+        LDI LOW(REV + LENGTH - 1)
+        PLO R9                  ; R9 = the last byte of REV's block
+        LDI HIGH(LENGTH)
+        PHI RC
+        LDI LOW(LENGTH)
+        PLO RC
+        SEX R9                  ; X = R9 for STXD
+CP2:    LDA R7
+        STXD
+        DEC RC
+        GLO RC
+        BNZ CP2
+        GHI RC
+        BNZ CP2
+
+; check DST against SRC, both forward; RB.0 counts the bytes that differ
+        LDI 0
+        PLO RB
+        LDI HIGH(SRC)
+        PHI R7
+        LDI LOW(SRC)
+        PLO R7
+        LDI HIGH(DST)
+        PHI R8
+        LDI LOW(DST)
+        PLO R8
+        LDI HIGH(LENGTH)
+        PHI RC
+        LDI LOW(LENGTH)
+        PLO RC
+        SEX R8                  ; X = R8: XOR reads the copy
+CK1:    LDA R7
+        XOR                     ; 0 if the two bytes agree
+        IRX
+        BZ CK2
+        INC RB
+CK2:    DEC RC
+        GLO RC
+        BNZ CK1
+        GHI RC
+        BNZ CK1
+
+; check REV backward against DST forward
+        LDI HIGH(DST)
+        PHI R8
+        LDI LOW(DST)
+        PLO R8
+        LDI HIGH(REV + LENGTH - 1)
+        PHI R9
+        LDI LOW(REV + LENGTH - 1)
+        PLO R9
+        LDI HIGH(LENGTH)
+        PHI RC
+        LDI LOW(LENGTH)
+        PLO RC
+        SEX R9                  ; X = R9: XOR reads the reversed copy
+CK3:    LDA R8
+        XOR
+        DEC R9
+        BZ CK4
+        INC RB
+CK4:    DEC RC
+        GLO RC
+        BNZ CK3
+        GHI RC
+        BNZ CK3
+        SEX R2
+
+        GLO RB                  ; the count of bad bytes
+        STR R2
+        OUT 4
+        DEC R2
+        IDL</pre></div>
+ <p>Run it and the display shows <code>00</code>, so no byte of either copy differs from what it should be. The whole program takes 7,580 instruction times, 67.8 ms, from reset to the <code>IDL</code>. You cannot see the copies in the emulator, but the test reads them. <code>0x6000</code> to <code>0x612B</code> holds the 300 bytes in order, and <code>0x6200</code> to <code>0x632B</code> holds them back to front. The program is 136 bytes long, so the rest of what it copies is the 00 bytes the emulator's RAM starts with. On an ELF II those bytes are whatever the RAM holds, and the copies are as correct.</p>
+ <h3>A count of sixteen bits</h3>
+ <p>RC starts at 300, <code>0x012C</code>. The loop decrements all sixteen bits and stops only when both halves are zero:</p>
+ <div class="listing" data-from="copy.asm" data-cap="Excerpt from copy.asm. The forward copy and its 16-bit count."><pre>CP1:    LDA R7
+        STR R8
+        INC R8
+        DEC RC                  ; a 16-bit count: done when both halves are 0
+        GLO RC
+        BNZ CP1
+        GHI RC
+        BNZ CP1</pre></div>
+ <p>Most passes go round again at the first <code>BNZ</code>, because the low byte is not yet zero. When it is, the loop goes on to test the high byte, and that happens twice in this copy, at <code>0x0100</code> and at <code>0x0000</code>. The first time the high byte is 1 and the loop carries on; the second time it is 0 and the copy is done. The 1802 has no 16-bit test for zero, and this is the usual substitute. Its second test runs only on the passes where the low byte is zero, where it costs two instructions, and with it the loop counts any number of bytes from 1 to 65,535 (RC = 0 would run 65,536 times, the 16-bit version of the 256 above).</p>
+ <p>The forward copy moves a byte with <code>LDA R7 / STR R8 / INC R8</code>. <code>LDA</code> reads and steps the source in one, but writing has no stepping form through a named register, so the destination needs its own <code>INC</code>. With the three instructions of the count that makes 6 instruction times a byte, plus 2 for each of the two passes that test the high byte, so 300 × 6 + 4 = 1,804, which is what the test measures.</p>
+ <h3>Reversed for less</h3>
+ <p>The reversed copy reads the source forward with <code>LDA</code> and writes the destination backward with <code>STXD</code>, starting at its last byte, <code>REV + LENGTH - 1</code>. With X = R9, <code>STXD</code> stores D and steps R9 down in one instruction, so a byte costs 5 instruction times and the copy 1,504. The reversed copy is the cheaper one because it lines up with the two stepping instructions the 1802 has, a load that goes up and a store that goes down.</p>
+ <p>One might try to turn that into a cheap forward copy by running both pointers backward, from the last byte down to the first. The store would be a single <code>STXD</code>, but now the source has to be read backward and no load steps down, so the read becomes <code>LDN R7 / DEC R7</code>. That is three instructions a byte again. On the 1802 a copy that keeps the bytes in order costs three instructions a byte in either direction, and only a reversal costs two.</p>
+ <p>Direction still matters for another reason. If the source and destination overlap, a copy that runs the wrong way overwrites source bytes before it has read them. Copying a block up by one byte (destination = source + 1) forward reads byte 0, writes it over byte 1, then reads that copy back as if it were byte 1, and the whole block fills with copies of its first byte. The cure is to copy from the top down whenever the destination is above the source, and from the bottom up when it is below. These copies do not overlap, so the question does not come up here, but any routine that moves data within one buffer has to ask it.</p>
+ <p>After the reversed copy R9 is <code>0x61FF</code>, one byte below the block it filled. <code>STXD</code> always leaves its register pointing at the next place it would write, which is the idea behind the stack in the next section.</p>
+ <h3>Checking with XOR</h3>
+ <p>The first check walks SRC with <code>LDA R7</code> and DST through X, so <code>XOR</code> compares the two bytes, <code>IRX</code> steps DST, and <code>BZ</code> skips the <code>INC RB</code> when they agree. <code>IRX</code> sits between the <code>XOR</code> and the branch because it does not touch D. The second check walks DST forward and the reversed copy backward, stepping R9 with <code>DEC R9</code> since X now has to move down. RB counts every mismatch, and its low byte goes to the display at the end.</p>
+</div></div></section>
+
+<section id="stack"><div class="wrap"><div class="col">
+ <h2>A stack at the top of RAM</h2>
+ <p>Every program in this book from chapter 2 on starts by putting <code>0x7FFF</code>, the last byte of the ELF II's 32 KB, in R2. Until now R2 has served one purpose, as the place where <code>STR R2 / OUT 4 / DEC R2</code> parks a byte on its way to the display. R2 is the book's stack pointer, and it always <strong>points at the first free byte</strong>, the one the next push will write. Everything above R2, up to <code>0x7FFF</code>, is on the stack. Everything at R2 and below is free.</p>
+ <p>With X = 2, a push is one instruction. <code>STXD</code> writes D at M(R2), which is free, and steps R2 down to the byte below, which is free again, so the rule holds after every push. A pop is two. <code>IRX</code> steps R2 up to the top byte on the stack, and <code>LDX</code> reads it into D. R2 now points at the byte just popped, and by the rule that byte is free. It still holds the value, but the next push will overwrite it.</p>
+ <figure>
+  <svg viewBox="0 0 640 250" role="img" aria-label="Three views of the top five bytes of RAM, 0x7FFF at the top. At the start all are free and R2 points at 0x7FFF. After pushing 1, 2 and 3 with STXD, 0x7FFF holds 01, 0x7FFE 02, 0x7FFD 03, and R2 points at 0x7FFC. After IRX and LDX, D is 03 and R2 points at 0x7FFD, which still holds 03 but is free.">
+   <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="13">
+    <g font-family="Literata, serif" font-size="15" font-weight="600">
+     <text x="20" y="24">At the start</text><text x="230" y="24">After STXD × 3</text><text x="440" y="24">After IRX, LDX</text>
+    </g>
+    <g font-size="12" fill-opacity=".7">
+     <text x="20" y="62">0x7FFF</text><text x="20" y="96">0x7FFE</text><text x="20" y="130">0x7FFD</text><text x="20" y="164">0x7FFC</text><text x="20" y="198">0x7FFB</text>
+     <text x="230" y="62">0x7FFF</text><text x="230" y="96">0x7FFE</text><text x="230" y="130">0x7FFD</text><text x="230" y="164">0x7FFC</text><text x="230" y="198">0x7FFB</text>
+     <text x="440" y="62">0x7FFF</text><text x="440" y="96">0x7FFE</text><text x="440" y="130">0x7FFD</text><text x="440" y="164">0x7FFC</text><text x="440" y="198">0x7FFB</text>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-opacity=".6">
+     <rect x="76" y="40" width="80" height="34"/><rect x="76" y="74" width="80" height="34"/><rect x="76" y="108" width="80" height="34"/><rect x="76" y="142" width="80" height="34"/><rect x="76" y="176" width="80" height="34"/>
+     <rect x="286" y="142" width="80" height="34"/><rect x="286" y="176" width="80" height="34"/>
+     <rect x="496" y="108" width="80" height="34"/><rect x="496" y="142" width="80" height="34"/><rect x="496" y="176" width="80" height="34"/>
+    </g>
+    <g fill="#3aa655" fill-opacity=".3" stroke="#3aa655">
+     <rect x="286" y="40" width="80" height="34"/><rect x="286" y="74" width="80" height="34"/><rect x="286" y="108" width="80" height="34"/>
+     <rect x="496" y="40" width="80" height="34"/><rect x="496" y="74" width="80" height="34"/>
+    </g>
+    <g text-anchor="middle">
+     <text x="326" y="62">01</text><text x="326" y="96">02</text><text x="326" y="130">03</text>
+     <text x="536" y="62">01</text><text x="536" y="96">02</text><text x="536" y="130" fill-opacity=".45">03</text>
+    </g>
+    <g font-weight="600"><text x="164" y="62">← R2</text><text x="374" y="164">← R2</text><text x="584" y="130">← R2</text></g>
+    <text x="440" y="236">D = 03</text>
+    <text x="230" y="236" font-family="Literata, serif" font-size="13" fill-opacity=".75">green: on the stack</text>
+   </g>
+  </svg>
+  <figcaption>Three pushes and a pop. The popped byte stays in memory, but below R2 it counts as free.</figcaption>
+ </figure>
+ <p>Pointing R2 at the top item instead would also work. Then a pop would be one <code>LDXA</code> and a push would be <code>DEC R2 / STR R2</code>, the costs swapped. The first-free rule matches <code>STXD</code>, which is the only store that steps, and it has a second advantage that the book has been using without saying so. Because M(R2) is always free, any instruction may scribble on it. <code>STR R2 / OUT 4 / DEC R2</code> writes a byte there, sends it, and puts R2 back. <code>INP 4</code> stores the keypad byte at M(R(X)) as well as in D, which chapter 6 pointed out, and with X = 2 that store lands on the free byte and harms nothing. Chapter 8's subroutine call pushes a 16-bit register with two <code>STXD</code>s, high byte first, and its return pops it with <code>INC R2 / LDA R2 / LDN R2</code>, a pop of two bytes done through R2 as an ordinary pointer.</p>
+ <p>A stack gives things back in the reverse of the order they went in, which the next program shows with the keypad.</p>
+ <div class="listing" data-file="stack.asm" data-cap="Listing 7.3, stack.asm. Keys go on the stack as they are pressed; IN pops them off and shows them, newest first."><pre>; stack.asm (chapter 7): press keys (each one shows as you press it),
+; then IN: the keys come back in reverse order, one a second, popped
+; off the stack. Then enter another sequence. A key pressed three
+; times running counts twice: the keypad byte does not change.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+ST1:    INP 4
+        PLO RA                  ; RA.0 = the keypad byte last seen
+ST2:    B4 ST3                  ; IN: play them back
+        INP 4                   ; the new byte goes to M(R2), a free byte
+        GLO RA
+        XOR
+        BZ ST2                  ; no change, no key
+        LDX
+        PLO RA
+        ANI 0x0F                ; the key
+        STR R2
+        OUT 4
+        DEC R2
+        STXD                    ; push it
+        BR ST2
+
+ST3:    B4 ST3                  ; wait for IN's release
+ST4:    GHI R2                  ; empty when R2 is back at STACK
+        XRI HIGH(STACK)
+        BNZ ST5
+        GLO R2
+        XRI LOW(STACK)
+        BZ ST1
+ST5:    IRX                     ; pop: the key is now at M(R2)
+        OUT 4                   ; show it (R2 + 1)
+        DEC R2                  ; R2 at the popped byte, free again
+
+        LDI 100                 ; one second: 100 x 1,120 instruction times
+        PLO RF
+ST6:    LDI 0                   ; 256 turns of 3
+        PLO RE
+ST7:    DEC RE
+        GLO RE
+        BNZ ST7
+        LDI 115                 ; 115 more
+        PLO RE
+ST8:    DEC RE
+        GLO RE
+        BNZ ST8
+        DEC RF
+        GLO RF
+        BNZ ST6
+        BR ST4</pre></div>
+ <p>Press 1, 2, 3, 4 and 5: each shows on the display as you press it. Press IN and the display shows <code>05</code>, then a second later <code>04</code>, then <code>03</code>, <code>02</code> and <code>01</code>, and then the program is waiting for keys again. Press 7 three times and IN, and you get only two 7s back, for the reason chapter 6 gave: the third 7 leaves the keypad byte at <code>0x77</code>, which is what it already was, so the program never sees it.</p>
+ <p>The key detection is chapter 6's change test, keeping the byte last seen in RA.0 rather than in memory. <code>INP 4</code> stores the new byte at M(R2) as it reads it, <code>GLO RA / XOR</code> compares the two, and <code>LDX</code> fetches the new byte back from M(R2) when they differ. After showing the key with the usual three instructions, D still holds it (<code>OUT</code> does not change D), and <code>STXD</code> pushes it.</p>
+ <p>The stack is empty when R2 is back at <code>STACK</code>, so the playback loop compares R2 with <code>0x7FFF</code>, a half at a time with <code>XRI</code>, which gives zero exactly when the two bytes are equal. The pop is shorter than <code>IRX / LDX</code>. <code>IRX</code> steps R2 up to the key, and <code>OUT 4</code> sends M(R2) to the display and steps R2 again, after which <code>DEC R2</code> brings it back down to the popped byte. That leaves R2 exactly where a pop leaves it, without D taking part.</p>
+ <p>The wait between pops is chapter 4's hundredth, 1,120 instruction times, a hundred times over. That makes 112,000, and the twelve instructions of the playback loop outside the delay bring the time from one pop to the next to 112,012 instruction times, 1.0013 s, which the test measures between successive <code>OUT 4</code>s.</p>
+ <p>Nothing stops the stack from growing. Each key moves R2 down one byte, and no instruction notices when R2 passes the end of the free space. This program is 64 bytes, <code>0x0000</code> to <code>0x003F</code>, so 32,704 keys would bring R2 down to the program, and the next push would overwrite its last instruction. Nobody will press that many keys, but a program with a stack and a large data area has to leave room between them on purpose, which the last section comes back to.</p>
+</div></div></section>
+
+<section id="tables"><div class="wrap"><div class="col">
+ <h2>Lookup tables and the page</h2>
+ <p>A table can replace a calculation, by computing the answers once, before the program runs or when it starts, and looking them up afterwards. The squares of 0 to 15 are a small example.</p>
+ <div class="listing" data-file="squares.asm" data-cap="Listing 7.4, squares.asm. The square of a key, from a sixteen-byte table at the start of page 1."><pre>; squares.asm (chapter 7): the display shows the square of the last
+; key pressed, looked up in a table of sixteen bytes that starts a
+; page. Key F shows E1 (15 x 15 = 225).
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+        LDI HIGH(SQUARES)
+        PHI R7                  ; R7.1 stays on the table's page
+SQ1:    INP 4                   ; the keypad byte, also put at M(R2)
+        ANI 0x0F                ; the last key, 0-F
+        PLO R7                  ; R7 = SQUARES + key
+        LDN R7
+        STR R2
+        OUT 4
+        DEC R2
+        BR SQ1
+
+        .page
+SQUARES:
+        .db 0*0, 1*1, 2*2, 3*3, 4*4, 5*5, 6*6, 7*7
+        .db 8*8, 9*9, 10*10, 11*11, 12*12, 13*13, 14*14, 15*15</pre></div>
+ <p>Press F and the display shows <code>E1</code>, which is 225. Press 9 and it shows <code>51</code>, which is 81. Every key works the same way; the display always shows the square of whichever key was pressed last, because <code>ANI 0x0F</code> keeps the low digit of the keypad byte.</p>
+ <p>The table is written as <code>.db 0*0, 1*1, ...</code>, and the assembler multiplies. The program does no arithmetic on the key at all. The lookup is a register load, because the table starts a page. <code>.page</code> moves the assembler's address up to the next multiple of 256, so <code>SQUARES</code> is <code>0x0100</code> and its low byte is 0. The address of entry k is then <code>0x01</code> in the high byte and k in the low byte, with no addition. R7.1 is set to the table's page once, and each lookup is <code>PLO R7 / LDN R7</code>. The loop takes 8 instruction times a pass.</p>
+ <p>If the table started anywhere else, the address of an entry would be <code>SQUARES</code> + k, a 16-bit sum. <code>ADI LOW(SQUARES)</code> adds the low bytes and sets DF if they carry, and the high byte must then be <code>HIGH(SQUARES)</code> plus that carry, which takes <code>LDI HIGH(SQUARES) / ADCI 0 / PHI R7</code>. Exercise 5 writes it out, and it costs 4 more instruction times on every lookup. It is tempting to drop the carry when the table happens not to cross a page, keeping only the <code>ADI</code>. That works until some later edit moves the table so it straddles a page boundary, and from then on half the lookups read from the wrong page, without any error. The assembler checks that a short branch stays in its page but has no way of knowing that a table was meant to, and <code>.page</code> makes the assumption true by construction.</p>
+ <p>Alignment costs memory. The code of squares.asm ends at <code>0x0013</code>, so <code>.page</code> leaves 236 bytes unused below the table. That is why the book puts tables after the code, at the end of the program, where the gap comes once and several page-aligned tables of 16 or 64 bytes can share a page if each is placed at a known offset in it.</p>
+ <h3>A table that builds itself</h3>
+ <p>A table indexed by a whole byte has 256 entries and fills a page exactly. Then no masking is needed, because any byte is a valid index. The next program counts the 1 bits in the keypad byte, and instead of storing 256 answers in the source, it computes them when it starts.</p>
+ <div class="listing" data-file="ones.asm" data-cap="Listing 7.5, ones.asm. Builds a 256-entry table of bit counts at 0x0100, then looks up the INP 4 byte in it for ever."><pre>; ones.asm (chapter 7): builds a 256-byte table of how many bits are
+; 1 in each byte, then shows the count for the INP 4 byte, over and
+; over. Flip the emulator's switches, or press keys: 4 then 6 makes
+; the byte 0x46, binary 0100 0110, and the display shows 03.
+
+STACK   = 0x7FFF
+ONES    = 0x0100                ; the table: a whole page
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+; ONES[n] = ONES[n / 2] + (n AND 1), for n = 1 to 255
+        LDI HIGH(ONES)
+        PHI R7                  ; R7 walks the table, writing
+        PHI R8                  ; R8 reads the entry for n / 2
+        LDI 0
+        PLO R7
+        STR R7                  ; ONES[0] = 0
+        INC R7
+ON1:    GLO R7                  ; n
+        SHR                     ; D = n / 2, DF = n AND 1
+        PLO R8
+        LDN R8                  ; ONES[n / 2], already written
+        ADCI 0                  ; plus DF
+        STR R7
+        INC R7
+        GLO R7
+        BNZ ON1                 ; until R7 leaves the page
+
+ON2:    INP 4                   ; the byte, also put at M(R2)
+        PLO R8
+        LDN R8
+        STR R2
+        OUT 4
+        DEC R2
+        BR ON2</pre></div>
+ <p>Press 4 and then 6. The keypad byte is <code>0x46</code>, binary <code>0100 0110</code>, and the display shows <code>03</code>. The emulator's eight toggle switches set the same byte one bit at a time, so flipping them up one by one counts <code>01</code>, <code>02</code> and so on up to <code>08</code>.</p>
+ <p>The table is built by a recurrence. The bits of n are the bits of n / 2 (n shifted right by one) plus its lowest bit, so ONES[n] = ONES[n / 2] + (n AND 1). Because n / 2 is smaller than n, its entry has already been written by the time n needs it, and the whole table follows from ONES[0] = 0. The 1802 computes both parts of the recurrence with one instruction, since <code>SHR</code> leaves n / 2 in D and the bit shifted out in DF. <code>PLO R8</code> turns D into a pointer to ONES[n / 2], <code>LDN R8</code> fetches it, and <code>ADCI 0</code> adds DF. Neither <code>PLO</code> nor <code>LDN</code> changes DF, which is what lets the bit wait two instructions. The loop ends when <code>INC R7</code> carries R7 out of the page and its low byte comes back to 0, so the table's alignment also serves as its end test.</p>
+ <p>An entry costs 9 instruction times. The 255 entries and the twelve instructions before the loop take 2,307 instruction times from reset until the program reaches its display loop, 20.6 ms, after which every lookup is one <code>LDN</code>. Computing the count on demand instead would mean a loop of eight shifts, eight adds and a counter for every lookup; the table trades 256 bytes of RAM for that time.</p>
+ <p>Here <code>ONES</code> is a constant, <code>0x0100</code>, not a label on <code>.db</code> bytes, because the program writes the table itself and nothing needs to be assembled there.</p>
+</div></div></section>
+
+<section id="grid"><div class="wrap"><div class="col">
+ <h2>A grid with 64-byte rows</h2>
+ <p>Memory is a single row of numbered bytes, so a two-dimensional grid has to be laid along it. The usual way is row by row, each row W bytes long, so cell (r, c) is at GRID + W r + c. Any W of at least the grid's width works. The choice that makes the arithmetic cheap on a CPU with no multiply instruction is a power of two, because then W r is r shifted left. SNAKE's grid has 30 rows of 40 cells and gives each row 64 bytes, at <code>0x7000</code>, so cell (r, c) is at <code>0x7000</code> + 64 r + c and the whole grid ends at <code>0x777F</code>. The program in this section uses the same layout for a grid of 8 × 8.</p>
+ <figure>
+  <svg viewBox="0 0 640 240" role="img" aria-label="Eight rows of 64 bytes starting at 0x7000, 0x7040, 0x7080, 0x70C0, 0x7100, 0x7140, 0x7180 and 0x71C0. The first eight bytes of each row are the grid's cells; the other 56 are unused. A dashed line between rows 3 and 4 marks the page boundary at 0x7100. Cell (5, 3) at 0x7143 is highlighted.">
+   <g fill="currentColor" font-family="JetBrains Mono, monospace" font-size="11">
+    <g text-anchor="end" fill-opacity=".75">
+     <text x="74" y="52">0x7000</text><text x="74" y="70">0x7040</text><text x="74" y="88">0x7080</text><text x="74" y="106">0x70C0</text><text x="74" y="124">0x7100</text><text x="74" y="142">0x7140</text><text x="74" y="160">0x7180</text><text x="74" y="178">0x71C0</text>
+    </g>
+    <rect x="80" y="40" width="512" height="144" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+    <rect x="80" y="40" width="64" height="144" fill="#3aa655" fill-opacity=".28" stroke="#3aa655"/>
+    <g stroke="currentColor" stroke-opacity=".25">
+     <line x1="80" y1="58" x2="592" y2="58"/><line x1="80" y1="76" x2="592" y2="76"/><line x1="80" y1="94" x2="592" y2="94"/><line x1="80" y1="130" x2="592" y2="130"/><line x1="80" y1="148" x2="592" y2="148"/><line x1="80" y1="166" x2="592" y2="166"/>
+     <line x1="88" y1="40" x2="88" y2="184"/><line x1="96" y1="40" x2="96" y2="184"/><line x1="104" y1="40" x2="104" y2="184"/><line x1="112" y1="40" x2="112" y2="184"/><line x1="120" y1="40" x2="120" y2="184"/><line x1="128" y1="40" x2="128" y2="184"/><line x1="136" y1="40" x2="136" y2="184"/>
+    </g>
+    <line x1="40" y1="112" x2="620" y2="112" stroke="currentColor" stroke-dasharray="5 4"/>
+    <rect x="104" y="130" width="8" height="18" fill="#3aa655"/>
+    <line x1="112" y1="139" x2="168" y2="139" stroke="currentColor"/>
+    <text x="172" y="143">0x7143 = cell (5, 3)</text>
+    <text x="112" y="32" text-anchor="middle"><tspan font-family="Literata, serif">columns</tspan><tspan dx="4">0-7</tspan></text>
+    <text x="368" y="32" text-anchor="middle" font-family="Literata, serif" font-size="12">56 bytes a row that the grid does not use</text>
+    <text x="586" y="107" text-anchor="end" font-family="Literata, serif" font-size="12">page 0x70 above, page 0x71 below</text>
+    <text x="80" y="210" font-family="Literata, serif" font-size="12">Each byte is a narrow column: rows 0-3 fill page 0x70, rows 4-7 page 0x71.</text>
+   </g>
+  </svg>
+  <figcaption>An 8 × 8 grid in rows of 64 bytes. Each row starts 64 bytes after the one above, so four rows fill a page.</figcaption>
+ </figure>
+ <p>The cost is the 56 bytes after each row that the grid never uses, 448 of the 512 bytes the grid spans. They buy an address calculation made of shifts and masks, and with 32 KB of RAM and programs of a few hundred bytes the ELF II can afford them.</p>
+ <div class="listing" data-file="grid.asm" data-cap="Listing 7.6, grid.asm. A marker on an 8 x 8 grid: the keypad's cross moves it, IN marks a cell, Q shows a marked cell."><pre>; grid.asm (chapter 7): an 8 x 8 grid at 0x7000, a byte a cell in rows
+; of 64 bytes. 9 4 6 1 move a marker up, left, right and down; the
+; display shows its row and column (row in the high digit). IN marks
+; the cell under the marker, and Q lights while it is on a marked cell.
+
+STACK   = 0x7FFF
+GRID    = 0x7000                ; cell (r, c) is at GRID + 64 r + c
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+; clear the 64 cells: eight rows of eight bytes, 56 skipped after each
+        LDI HIGH(GRID)
+        PHI R8
+        LDI LOW(GRID)
+        PLO R8
+        LDI 8
+        PLO R9                  ; R9.0 = rows to go
+GR1:    LDI 8
+        PLO RA                  ; RA.0 = cells to go in this row
+GR2:    LDI 0
+        STR R8
+        INC R8
+        DEC RA
+        GLO RA
+        BNZ GR2
+        GLO R8                  ; R8 + 56: the start of the next row
+        ADI 56
+        PLO R8
+        GHI R8
+        ADCI 0                  ; rows 4-7 are in the next page
+        PHI R8
+        DEC R9
+        GLO R9
+        BNZ GR1
+
+        INP 4
+        PLO RA                  ; RA.0 = the keypad byte last seen
+        LDI 0x00
+        PLO RB                  ; RB.0 = the marker, row and column
+        LDI HIGH(MOVES)
+        PHI R7
+
+; R8 = GRID + 64 r + c, from RB.0 = 0rrr 0ccc (binary)
+GR3:    GLO RB
+        SHL                     ; DF = 0, the top bit
+        SHL                     ; DF = row bit 2, D = row bits 0-1 on top
+        ANI 0xC0                ; (64 r) AND 0xFF; DF is left alone
+        STR R2
+        GLO RB
+        ANI 0x07                ; c
+        OR
+        PLO R8
+        LDI HIGH(GRID)
+        ADCI 0                  ; + 1 for rows 4-7
+        PHI R8
+
+        GLO RB                  ; the display shows the marker
+        STR R2
+        OUT 4
+        DEC R2
+        LDN R8                  ; Q on if the cell is marked
+        BZ GR4
+        SEQ
+        BR GR5
+GR4:    REQ
+
+GR5:    B4 GR6                  ; IN marks the cell
+        INP 4
+        GLO RA
+        XOR
+        BZ GR5                  ; no key
+        LDX
+        PLO RA
+        ANI 0x0F
+        PLO R7                  ; R7 = MOVES + key
+        LDN R7
+        STR R2
+        GLO RB
+        ADD                     ; the marker after the move
+        PLO RC
+        ANI 0x88                ; bit 3 or 7 set: off the grid
+        BNZ GR5
+        GLO RC
+        PLO RB
+        BR GR3
+
+GR6:    LDI 1
+        STR R8
+GR7:    B4 GR7                  ; wait for IN's release
+        BR GR3
+
+; what each key adds to the marker: 9 up, 4 left, 6 right, 1 down
+        .page
+MOVES:  .db 0x00, 0x10, 0x00, 0x00, 0xFF, 0x00, 0x01, 0x00
+        .db 0x00, 0xF0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00</pre></div>
+ <p>Run it and the display shows <code>00</code>, the marker at row 0, column 0. Press 6, 6 and 1, and the display shows <code>01</code>, <code>02</code> and <code>12</code>. Press 9 to go back up to <code>02</code>, then IN, and the cell at <code>0x7002</code> becomes 1 and Q lights. Move off it and Q goes out; come back and it lights again. Pressing 4 at column 0 or 9 at row 0 changes nothing. The same key three times in a row moves only twice, as in stack.asm, and pressing 5 in between, which moves nowhere, makes the next press of the same key count again.</p>
+ <h3>Clearing the cells</h3>
+ <p>The program begins by writing 0 into the 64 cells. In the emulator they are 0 already, but an ELF II's RAM is not cleared at power-on, and a program that relies on zeros has to write them. The loop is a loop inside a loop, eight cells and then a step of 56 bytes to the start of the next row.</p>
+ <div class="listing" data-from="grid.asm" data-cap="Excerpt from grid.asm. Clearing eight rows of eight, stepping 64 bytes a row."><pre>; clear the 64 cells: eight rows of eight bytes, 56 skipped after each
+        LDI HIGH(GRID)
+        PHI R8
+        LDI LOW(GRID)
+        PLO R8
+        LDI 8
+        PLO R9                  ; R9.0 = rows to go
+GR1:    LDI 8
+        PLO RA                  ; RA.0 = cells to go in this row
+GR2:    LDI 0
+        STR R8
+        INC R8
+        DEC RA
+        GLO RA
+        BNZ GR2
+        GLO R8                  ; R8 + 56: the start of the next row
+        ADI 56
+        PLO R8
+        GHI R8
+        ADCI 0                  ; rows 4-7 are in the next page
+        PHI R8
+        DEC R9
+        GLO R9
+        BNZ GR1</pre></div>
+ <p><code>INC R8</code> steps through a row. Adding 56 to a pointer is a 16-bit addition done a byte at a time, as chapter 5 did it for numbers, with <code>ADI 56</code> on the low byte and <code>ADCI 0</code> to carry into the high byte. After row 3 that carry is the step from <code>0x70C8</code> to <code>0x7100</code>, the next page. The test fills all 512 bytes with <code>0xAA</code> before the program starts and checks afterwards that exactly the 64 cells are 0 and the other 448 bytes are untouched.</p>
+ <h3>From row and column to address</h3>
+ <p>The marker's position lives in RB.0 as one byte with the row in the high digit and the column in the low, the form the display shows. In binary that is <code>0rrr 0ccc</code>. The address 64 r + c is a different arrangement of the same six bits:</p>
+ <div class="bitrow"><span class="lab">RB.0</span><div class="bits"><div class="h">0</div><div class="s">r2</div><div class="s">r1</div><div class="s">r0</div><div class="h">0</div><div class="s">c2</div><div class="s">c1</div><div class="s">c0</div></div></div>
+ <div class="bitrow"><span class="lab">R8.1</span><div class="bits"><div>0</div><div>1</div><div>1</div><div>1</div><div>0</div><div>0</div><div>0</div><div class="s">r2</div></div></div>
+ <div class="bitrow"><span class="lab">R8.0</span><div class="bits"><div class="s">r1</div><div class="s">r0</div><div>0</div><div>0</div><div>0</div><div class="s">c2</div><div class="s">c1</div><div class="s">c0</div></div></div>
+ <p class="note">Bit 7 on the left. The high byte of the address is <code>0x70</code> plus the top bit of the row; the low byte holds the row's two low bits at the top and the column at the bottom.</p>
+ <p>Shifting RB.0 left twice moves r1 and r0 to bits 7 and 6, where the low byte wants them. The first <code>SHL</code> pushes out a 0 into DF. The second pushes out r2, which is exactly the bit the high byte needs, so it is left in DF. <code>ANI 0xC0</code> clears the column bits that came along, <code>OR</code> brings in the column from a fresh copy of RB.0, and <code>PLO R8</code> stores the low byte. Then <code>LDI HIGH(GRID) / ADCI 0</code> makes the high byte, <code>0x70</code> plus r2. Between the <code>SHL</code> and the <code>ADCI</code> are <code>ANI</code>, <code>STR</code>, <code>GLO</code>, <code>OR</code>, <code>PLO</code> and <code>LDI</code>, and none of them changes DF (chapter 5's rule: logic leaves DF alone).</p>
+ <h3>Moves from a table, and the <code>0x88</code> test</h3>
+ <p>A key turns into a move through a second sixteen-byte table, <code>MOVES</code>, page-aligned like the squares. The entry for each key is the number to add to RB.0: <code>0x10</code> for 1 (a row down), <code>0x01</code> for 6, and for 9 and 4 the two's complement of those, <code>0xF0</code> and <code>0xFF</code>, so that adding them subtracts. Every other key adds 0 and moves nothing, and a single <code>ADD</code> serves all four directions.</p>
+ <p>The edges of the grid need no comparisons. In the form <code>0rrr 0ccc</code> both fields are three bits with a spare bit above them. A move that would take the column to 8 sets bit 3 (<code>0x37 + 0x01 = 0x38</code>), and one that would take it below 0 borrows through the low digit and leaves it as F, which also has bit 3 set (<code>0x30 + 0xFF</code> is <code>0x2F</code> in eight bits). The row does the same with bit 7, going up from row 0 (<code>0x05 + 0xF0 = 0xF5</code>) or down from row 7 (<code>0x75 + 0x10 = 0x85</code>). A position is on the grid exactly when <code>ANI 0x88</code> gives zero, so the program computes the new position into RC.0, tests it, and copies it to RB.0 only if the test passes. Chess programs have used this layout, a 16-wide board of which only 8 columns are real, under the name "<code>0x88</code>". The test tries all four moves from all 64 cells and checks that the <code>0x88</code> test agrees with an ordinary bounds check every time.</p>
+ <p>IN stores 1 at M(R8), which still holds the address computed for the marker, and the program waits for IN to be released before it carries on, so one press marks one cell. The Q LED follows <code>LDN R8</code> and is on when the cell holds anything but 0. The test also checks that the card's Q terminal decodes no text from it.</p>
+</div></div></section>
+
+<section id="map"><div class="wrap"><div class="col">
+ <h2>Laying out 32 KB</h2>
+ <p>The 1802's addresses are sixteen bits, so it can address 64 KB. The ELF II has 32 KB of RAM, <code>0x0000</code> to <code>0x7FFF</code>, and the book's programs live entirely inside it. The emulator gives a program 64 KB, so a program that wanders above <code>0x7FFF</code> works in the emulator and fails on the ELF II; the book's test bench rejects any program that touches those addresses. The layout this book uses is the one in the figure at the top of the chapter:</p>
+ <ul>
+  <li>the program at <code>0x0000</code>, because the 1802 starts at R0 = 0 after a reset and that is where every program loads;</li>
+  <li>its tables right after the code, each aligned to a page with <code>.page</code> where the lookup needs it;</li>
+  <li>buffers and grids above that, at fixed addresses chosen as constants (<code>0x6000</code>, <code>0x7000</code>);</li>
+  <li>the stack at the top, starting at <code>0x7FFF</code> and growing down.</li>
+ </ul>
+ <p>The programs above fit that layout as follows.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Program</th><th>Code</th><th>Tables and data</th></tr></thead>
+  <tbody>
+   <tr><td>sum.asm</td><td><code>0x0000</code>-<code>0x002C</code></td><td>its table, <code>0x002D</code>-<code>0x0040</code></td></tr>
+   <tr><td>copy.asm</td><td><code>0x0000</code>-<code>0x0087</code></td><td>copies at <code>0x6000</code>-<code>0x612B</code> and <code>0x6200</code>-<code>0x632B</code></td></tr>
+   <tr><td>stack.asm</td><td><code>0x0000</code>-<code>0x003F</code></td><td>the stack, a byte a key, down from <code>0x7FFF</code></td></tr>
+   <tr><td>squares.asm</td><td><code>0x0000</code>-<code>0x0013</code></td><td><code>SQUARES</code>, <code>0x0100</code>-<code>0x010F</code></td></tr>
+   <tr><td>ones.asm</td><td><code>0x0000</code>-<code>0x0022</code></td><td><code>ONES</code>, <code>0x0100</code>-<code>0x01FF</code>, built when it runs</td></tr>
+   <tr><td>grid.asm</td><td><code>0x0000</code>-<code>0x0069</code></td><td><code>MOVES</code>, <code>0x0100</code>-<code>0x010F</code>; cells in <code>0x7000</code>-<code>0x71C7</code></td></tr>
+  </tbody>
+ </table></div>
+ <p>All of them also use M(R2) at <code>0x7FFF</code>, at least as the scratch byte for the display. The emulator's Listing tab shows the address of every byte the assembler produced, and its last line is where a program ends; that is the number to check before choosing where data goes.</p>
+ <p>A fixed address for a buffer, written as a constant, has advantages over a label at the end of the program. The address does not move when the program grows, so a test, a hex dump or a note in a notebook stays correct, and it can be chosen to be page-aligned or to make its arithmetic cheap, as <code>0x7000</code> is for the grid. The cost is that nothing connects the constant to the program's actual size. If the program grows past <code>0x6000</code>, copy.asm will copy over its own code, and the assembler will not object. Large buffers well above the code, and a comment at the top of the program that lists them, are the defense the book uses. SNAKE's header has such a map, with its program and data from <code>0x0000</code>, the grid at <code>0x7000</code>, its variables at <code>0x7800</code>, and its stack from <code>0x7FF0</code> down.</p>
+ <p>The stack needs its own room. No instruction checks it, so a deep stack runs silently into whatever is below it, and the result is a program that fails in a way unrelated to its cause. Apart from stack.asm, the programs so far use a byte or two of stack. Chapter 8's subroutine calls take two bytes of stack for each level of nesting, and chapter 13's interrupt routine saves a few more. The book keeps the top page or two free of data for it.</p>
+ <p>Finally, memory is not cleared at power-on. The emulator's RAM starts as 00 everywhere, and a program can appear to work there while depending on that. On an ELF II whose program was keyed in by hand, the bytes the program did not write hold whatever the RAM came up with. grid.asm clears its cells and ones.asm writes every byte of its table before using it, and any program whose data must start at zero should do the same.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>In grid.asm's layout (rows of 64 bytes at <code>0x7000</code>), what are the addresses of cells (5, 3), (3, 7) and (7, 7)? Which cell is at <code>0x7085</code>? Check each in the emulator: move the marker there and see what the display shows.</p>
+   <details><summary>Answer</summary><p>(5, 3) is <code>0x7000</code> + 320 + 3 = <code>0x7143</code>; (3, 7) is <code>0x7000</code> + 192 + 7 = <code>0x70C7</code>; (7, 7) is <code>0x7000</code> + 448 + 7 = <code>0x71C7</code>, the last cell of the grid. <code>0x7085</code> is 133 bytes past <code>0x7000</code>, which is 2 × 64 + 5: row 2, column 5, and the display shows <code>25</code> there. In the bit layout, <code>0x85</code> is binary <code>1000 0101</code>, whose top two bits give r1 r0 = 10, the bottom three give c = 101, and the high byte <code>0x70</code> says r2 = 0.</p></details></li>
+  <li><p>This program pushes three bytes and pops two, one of them with the wrong instruction, then pushes again. When it stops, what are D and R2 (the register panel shows both), and what do the bytes at <code>0x7FFD</code>, <code>0x7FFE</code> and <code>0x7FFF</code> hold? Which instruction broke the stack rule, and what did the last push destroy?</p>
+   <div class="listing" data-file="ex2-pushpop.asm" data-cap="Exercise 7.2, the program to run."><pre>; ex2-pushpop.asm (chapter 7, exercise 2): three pushes, two pops (one
+; of them wrong) and a push. Run it, then read D and R2 in the
+; register panel.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+        LDI 0x11
+        STXD
+        LDI 0x22
+        STXD
+        LDI 0x33
+        STXD
+        IRX
+        LDX
+        IRX
+        LDXA
+        LDI 0x44
+        STXD
+        IDL</pre></div>
+   <details><summary>Answer</summary><p>The pushes leave <code>0x11</code> at <code>0x7FFF</code>, <code>0x22</code> at <code>0x7FFE</code>, <code>0x33</code> at <code>0x7FFD</code> and R2 at <code>0x7FFC</code>. <code>IRX / LDX</code> is a correct pop, leaving D = <code>0x33</code> and R2 = <code>0x7FFD</code>. <code>IRX / LDXA</code> reads <code>0x22</code> correctly, but <code>LDXA</code> then steps R2 up to <code>0x7FFF</code>, so R2 points at <code>0x11</code>, which is still on the stack. By the rule, R2 should point at <code>0x7FFE</code>, the byte just popped. The last push writes <code>0x44</code> at <code>0x7FFF</code> over the <code>0x11</code> and leaves R2 at <code>0x7FFE</code>. At the <code>IDL</code>: D = <code>0x44</code>, R2 = <code>0x7FFE</code>, and the three bytes are <code>33 22 44</code>. A popped byte is not erased, which is why <code>0x22</code> and <code>0x33</code> are still there.</p></details></li>
+  <li><p>Add an eleventh entry to sum.asm's table, 3<sup>10</sup> = 59,049, and set <code>COUNT</code> to 11. What does the display show before and after IN, and what is DF when the loop ends? What happened to the total?</p>
+   <details><summary>Answer</summary><p>The true total is 29,524 + 59,049 = 88,573, which is <code>0x159FD</code> and needs seventeen bits. R8 keeps the low sixteen, <code>0x59FD</code>, so the display shows <code>59</code> and then <code>FD</code>. The seventeenth bit is the carry out of the last <code>ADC</code>, left in DF, which is 1 (you can read it in the register panel while the program waits for IN). To keep it, the program would need a third byte for the total, with the carry added into it after each entry.</p></details></li>
+  <li><p>In copy.asm, change both <code>REV + LENGTH - 1</code> in the reversed copy (not the ones in the second check) to <code>REV + LENGTH</code>. Which addresses does the reversed copy now fill? In the emulator the display no longer shows <code>00</code>; it shows <code>87</code>. Why that many errors, and not 300?</p>
+   <details><summary>Answer</summary><p>The reversed copy now starts one byte higher and fills <code>0x6201</code> to <code>0x632C</code>. The check still reads from <code>0x632B</code> down, so where it expects SRC byte i it finds SRC byte i + 1, and for the last comparison it reads <code>0x6200</code>, which was never written and in the emulator holds 00. The check counts the places where a byte differs from the one after it. Runs of equal bytes, such as the zeros after the program and repeated opcodes, compare equal, so of the 300 comparisons 135 fail, which is <code>0x87</code>. The first check, of the forward copy, still passes.</p></details></li>
+  <li><p>Delete the <code>.page</code> from squares.asm, put the table somewhere that crosses a page boundary on purpose (<code>.org 0x00F8</code> before it does), and change the lookup so it still works. How much does a lookup cost now?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-squares2.asm" data-cap="Exercise 7.5, a solution."><pre>; ex5-squares2.asm (chapter 7, exercise 5): squares.asm with its
+; table placed across a page boundary on purpose, and a lookup that
+; carries into the high byte so it works anywhere. F still shows E1.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+SQ1:    INP 4
+        ANI 0x0F
+        ADI LOW(SQUARES)        ; DF = 1 if the entry is in the next page
+        PLO R7
+        LDI HIGH(SQUARES)       ; LDI leaves DF alone
+        ADCI 0
+        PHI R7                  ; R7 = SQUARES + key, all 16 bits
+        LDN R7
+        STR R2
+        OUT 4
+        DEC R2
+        BR SQ1
+
+        .org 0x00F8             ; eight entries in page 0, eight in page 1
+SQUARES:
+        .db 0*0, 1*1, 2*2, 3*3, 4*4, 5*5, 6*6, 7*7
+        .db 8*8, 9*9, 10*10, 11*11, 12*12, 13*13, 14*14, 15*15</pre></div>
+    <p>Keys 0 to 7 find their squares in page 0 and keys 8 to F in page 1, and every key shows the right square. The loop is 12 instruction times a pass instead of 8; <code>ADI</code>, <code>LDI</code>, <code>ADCI</code> and <code>PHI</code> are the price of a table that is not aligned. <code>LDI</code> does not change DF, so the carry from <code>ADI</code> survives to the <code>ADCI</code>.</p>
+   </details></li>
+  <li><p>Write a program that finds the largest byte in a table of twelve, taking the bytes as unsigned (0 to 255), and shows it. With the table <code>3C 91 07 55 C8 7F 00 C7 12 A0 80 64</code> it should show <code>C8</code>.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex6-largest.asm" data-cap="Exercise 7.6, a solution."><pre>; ex6-largest.asm (chapter 7, exercise 6): finds the largest byte in a
+; table of twelve, counting them as unsigned (0-255), and shows it: C8.
+
+STACK   = 0x7FFF
+COUNT   = 12
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+        LDI HIGH(TABLE)
+        PHI R7
+        LDI LOW(TABLE)
+        PLO R7
+        LDI COUNT
+        PLO R9                  ; R9.0 = entries to look at
+        LDI 0
+        PLO RB                  ; RB.0 = the largest so far
+        SEX R7                  ; X = R7: SD and LDX read the entry
+LG1:    GLO RB
+        SD                      ; entry - largest; DF = 0 on a borrow
+        BNF LG2                 ; a borrow: the entry is smaller
+        LDX
+        PLO RB                  ; a new largest
+LG2:    IRX
+        DEC R9
+        GLO R9
+        BNZ LG1
+        SEX R2
+
+        GLO RB
+        STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+TABLE:  .db 0x3C, 0x91, 0x07, 0x55, 0xC8, 0x7F
+        .db 0x00, 0xC7, 0x12, 0xA0, 0x80, 0x64</pre></div>
+    <p>With X = R7, <code>SD</code> computes the entry minus the largest so far, M(R(X)) − D, without moving the entry into D first. DF = 1 means no borrow, so the entry is at least as large, and <code>LDX</code> fetches it again to become the new largest. <code>IRX</code> steps to the next entry on both paths. Taken as signed bytes, <code>0x7F</code> (127) would be the largest and <code>0xC8</code> would be −56; chapter 5's signed comparison would be needed for that. The test runs the solution on fifty random tables as well.</p>
+   </details></li>
+  <li><p>A harder one: a memory tape. Record key events and the time between them, in hundredths of a second, as the keys are pressed. When IN is pressed, play them back on the display with the same timing, and play them again at each later press of IN. Decide what to do with gaps longer than a byte of hundredths can hold.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex7-tape.asm" data-cap="Exercise 7.7, a solution."><pre>; ex7-tape.asm (chapter 7, exercise 7): a memory tape. Press keys; each
+; shows as you press it and goes on the tape with the time since the
+; one before, in hundredths of a second (2.55 s at most). IN ends the
+; recording and plays the keys back on the display with the same
+; timing. Each later press of IN plays the tape again.
+
+STACK   = 0x7FFF
+TAPE    = 0x0200                ; key, hundredths, key, hundredths, ... 0xFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+
+        LDI HIGH(TAPE)
+        PHI R8
+        LDI LOW(TAPE)
+        PLO R8                  ; R8 = the next free place on the tape
+        INP 4
+        PLO RA                  ; RA.0 = the keypad byte last seen
+        LDI 0
+        PHI RB
+        PLO RB                  ; RB = hundredths since the last key
+
+; one pass of the recording loop is 1,120 instruction times
+TP1:    INC RB
+        LDI 0
+        PLO RE
+TP2:    DEC RE
+        GLO RE
+        BNZ TP2
+        LDI 114
+        PLO RE
+TP3:    DEC RE
+        GLO RE
+        BNZ TP3
+        B4 TP5                  ; IN: the end of the recording
+        INP 4
+        GLO RA
+        XOR
+        BZ TP1                  ; no key
+        LDX
+        PLO RA
+        ANI 0x0F                ; the key
+        STR R8
+        INC R8
+        STR R2
+        OUT 4
+        DEC R2
+        GHI RB
+        BZ TP4
+        LDI 0xFF
+        PLO RB                  ; over 2.55 s: keep 2.55 s
+TP4:    GLO RB
+        STR R8
+        INC R8
+        LDI 0
+        PHI RB
+        PLO RB
+        BR TP1
+
+TP5:    B4 TP5                  ; wait for IN's release
+        LDI 0xFF
+        STR R8                  ; the end of the tape
+
+PLAY:   LDI HIGH(TAPE)
+        PHI R9
+        LDI LOW(TAPE)
+        PLO R9
+PB1:    LDA R9                  ; a key, or the end
+        PLO RA
+        XRI 0xFF
+        BZ PB6
+        LDA R9                  ; its time
+        BZ PB5
+        PLO RF
+PB2:    LDI 0                   ; one hundredth, as in stack.asm
+        PLO RE
+PB3:    DEC RE
+        GLO RE
+        BNZ PB3
+        LDI 115
+        PLO RE
+PB4:    DEC RE
+        GLO RE
+        BNZ PB4
+        DEC RF
+        GLO RF
+        BNZ PB2
+PB5:    GLO RA
+        STR R2
+        OUT 4
+        DEC R2
+        BR PB1
+
+PB6:    BN4 PB6                 ; wait for IN
+PB7:    B4 PB7                  ; and its release
+        BR PLAY</pre></div>
+    <p>The tape is pairs of bytes from <code>0x0200</code> up, each a key and the hundredths since the key before it, ended by <code>0xFF</code> (no key is <code>0xFF</code> after <code>ANI 0x0F</code>, so it cannot be confused with one). Gaps of more than 2.55 s are stored as 255. RB counts in 16 bits so that a long gap does not wrap round to a small number before it is clamped.</p>
+    <p>The design problem is the recording loop. It has to count hundredths while watching the keypad, so each pass with no key must take exactly 1,120 instruction times, the same as one hundredth of the playback's delay. The delay inside the pass is two runs of <code>DEC RE / GLO RE / BNZ</code>, 3 instruction times a turn, so the rest of the pass has to make up a number that leaves a multiple of 3. With <code>INC RB</code> at the top, the two <code>LDI / PLO</code> pairs and the five instructions that test IN and the keypad, the rest is 10, and 256 + 114 turns make 1,110 more, 1,120 in all. Putting <code>INC RB</code> at the top of the loop, rather than in a separate counting step, also lets the no-key path branch straight back with <code>BZ TP1</code>.</p>
+    <p>A key is seen at the end of the pass in which it was pressed, so each recorded time is within a hundredth of the true gap. Playback reproduces the gaps between those sightings; the test measures every played gap 5 instruction times (45 µs) shorter than the recorded one, the difference between the extra instructions on the recording's key path and the playback's own loop.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 8 builds its subroutines on the stack, where a call saves its return address with <code>STXD</code>, and on the habit of passing a pointer in a register for the code that receives it to walk.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch06-keypad.html" rel="prev">← Chapter 6: The keypad and the IN button</a> · <a href="index.html">Contents</a> · <a href="ch08-subroutines.html" rel="next">Chapter 8: Subroutines without a call instruction →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch07-memory/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

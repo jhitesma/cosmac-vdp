@@ -1,0 +1,3061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bitmaps and the palette · Programming the 1802</title>
+<meta name="claude:search" content="Bitmaps and the palette · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 14 of a book on programming the RCA CDP1802 on an AVI ELF II: bitmap layers on the COSMAC VDP card, pixel addresses at 1, 2, 4 and 8 bits a pixel, plotting, Bresenham's line in byte arithmetic, read-modify-write through the VRAM pointer, palette animation and text over a bitmap.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 14 · Part III: Video</div>
+    <h1>Bitmaps and the palette</h1>
+    <p class="stand">A bitmap layer makes the screen a grid of pixels addressed one by one. The programs compute where a pixel lives in VRAM at each color depth, plot it, draw lines with nothing but byte arithmetic, and make a still picture move by rewriting <b>48 bytes of palette a frame</b>.</p>
+   </div>
+   <figure class="shot">
+    <img src="img/ch14-bitmaps/lines.png" width="640" height="480" alt="Sixteen straight lines in different colors radiating from the center of a black screen to points on its edges, each made of visible square pixels.">
+    <figcaption>lines.asm: sixteen lines from (80, 60) to the edges of a 160 × 120 bitmap, drawn pixel by pixel by the 1802 in 1.08 s.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#layer">A bitmap layer</a><a href="#cube">The color cube</a><a href="#plot">Plotting</a><a href="#lines">Lines</a><a href="#packed">Packed pixels</a><a href="#cycle">Palette animation</a><a href="#text">Text over a bitmap</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="layer"><div class="wrap"><div class="col">
+ <h2>A bitmap layer</h2>
+ <p>Everything the card has shown so far has come from layer 1 in its power-on state, a text layer whose map holds character codes and attributes. A bitmap layer drops the indirection. Each byte (or part of a byte) of its data is one pixel, and the pixel's value is a palette index, so the picture on the screen is the contents of VRAM read row by row. The card has two layers, L0 at the back and L1 in front, each described by sixteen registers, L0's at <code>0x30</code>-<code>0x3F</code> and L1's at <code>0x40</code>-<code>0x4F</code>. <code>card.asm</code> names the offsets, so <code>L0 + STRIDE</code> is register <code>0x37</code>. For a bitmap, these are the ones that matter (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">SPEC</a> 4.2):</p>
+ <table>
+  <tr><th>Offset</th><th>Name</th><th>Bytes</th><th>For a bitmap</th></tr>
+  <tr><td><code>+0</code></td><td><code>TYPE</code></td><td>1</td><td>Bits 1-0: 1 for a bitmap (0 off, 2 text, 3 tiles). Bits 3-2: the depth, 0 to 3 for 1, 2, 4 or 8 bits a pixel. Bit 5: pixels of value 0 are transparent</td></tr>
+  <tr><td><code>+1</code></td><td><code>SCALE</code></td><td>1</td><td>Bits 2-0 the horizontal scale, bits 6-4 the vertical: n means each layer pixel is 2<sup>n</sup> output pixels across (or down), up to ×16</td></tr>
+  <tr><td><code>+2</code></td><td><code>BASE</code></td><td>3</td><td>The VRAM address of the top-left pixel, low byte first</td></tr>
+  <tr><td><code>+7</code></td><td><code>STRIDE</code></td><td>2</td><td>Bytes from the start of one row to the start of the next (0: the natural size, enough to cover the window)</td></tr>
+  <tr><td><code>+9</code>, <code>+B</code></td><td><code>SCROLL_X</code>, <code>SCROLL_Y</code></td><td>2 each</td><td>As in chapter 13: the layer pixel shown at the window's corner</td></tr>
+  <tr><td><code>+D</code></td><td><code>PAL_OFFSET</code></td><td>1</td><td>Added to every pixel value at depths below 8 (modulo 256); ignored at 8</td></tr>
+  <tr><td><code>+E</code></td><td><code>ROWS</code></td><td>2</td><td>Pixel rows before the picture starts again from the top (0: the natural size, enough to cover the window)</td></tr>
+ </table>
+ <p>The output is always 640 × 480. A layer at scale ×4 in both directions draws each of its pixels as a 4 × 4 block, so it is 160 pixels wide and 120 high, and at 8 bits a pixel (bpp, from here on) that is 160 bytes a row and 19,200 bytes in all. The card's VRAM is 256 KB, and SPEC 2.1 tabulates what the common sizes cost:</p>
+ <table>
+  <tr><th>Pixels</th><th>Scale</th><th>Bytes at 1 bpp</th><th>2 bpp</th><th>4 bpp</th><th>8 bpp</th></tr>
+  <tr><td>640 × 480</td><td>×1</td><td>38,400</td><td>76,800</td><td>153,600</td><td>307,200</td></tr>
+  <tr><td>320 × 240</td><td>×2</td><td>9,600</td><td>19,200</td><td>38,400</td><td>76,800</td></tr>
+  <tr><td>160 × 120</td><td>×4</td><td>2,400</td><td>4,800</td><td>9,600</td><td>19,200</td></tr>
+  <tr><td>80 × 60</td><td>×8</td><td>600</td><td>1,200</td><td>2,400</td><td>4,800</td></tr>
+ </table>
+ <p>The last entry of the first row is the one size that does not fit in 256 KB at all. The rest leave room, but VRAM is not empty space. The power-on text map sits at <code>0x00000</code>, 4,800 bytes long, and the two fonts sit at the top, the 8 × 8 font at <code>0x3E800</code> and the 8 × 16 font at <code>0x3F000</code> (SPEC 5). Every program here puts its bitmap at <code>0x10000</code>, which keeps the arithmetic short. A bitmap that starts on a 64 KB boundary and is shorter than 64 KB has pixel addresses whose top byte never changes, so the 1802 computes only the 16-bit offset of a pixel and sends <code>0x01</code> as the third byte of the address every time. No carry ever has to travel from bit 15 into bit 16.</p>
+ <figure>
+  <svg viewBox="0 0 680 190" role="img" aria-label="A bar representing the card's 256 KB of VRAM from 0x00000 to 0x3FFFF, with the regions this chapter uses marked: the power-on text map at 0x00000, the empty text map sketch.asm uses at 0x08000, the 19,200-byte bitmap at 0x10000 to 0x14AFF, exercise 8's second bitmap at 0x20000, and the two fonts at 0x3E800 and 0x3F000.">
+   <g font-family="JetBrains Mono, monospace" font-size="12" fill="currentColor">
+    <text x="20" y="26" text-anchor="middle">0x00000</text><text x="170" y="26" text-anchor="middle">0x10000</text><text x="320" y="26" text-anchor="middle">0x20000</text><text x="470" y="26" text-anchor="middle">0x30000</text><text x="620" y="26" text-anchor="middle">0x40000</text>
+   </g>
+   <g stroke="currentColor" stroke-width="1"><line x1="20" y1="32" x2="20" y2="40"/><line x1="170" y1="32" x2="170" y2="40"/><line x1="320" y1="32" x2="320" y2="40"/><line x1="470" y1="32" x2="470" y2="40"/><line x1="620" y1="32" x2="620" y2="40"/></g>
+   <rect x="20" y="40" width="600" height="36" fill="none" stroke="currentColor"/>
+   <rect x="20" y="40" width="11" height="36" fill="#3aa655" opacity="0.5"/>
+   <rect x="95" y="40" width="11" height="36" fill="#3aa655" opacity="0.5"/>
+   <rect x="170" y="40" width="44" height="36" fill="#3aa655"/>
+   <rect x="320" y="40" width="44" height="36" fill="#3aa655" opacity="0.35" stroke="#3aa655" stroke-dasharray="4 3"/>
+   <rect x="606" y="40" width="14" height="36" fill="currentColor" opacity="0.45"/>
+   <g stroke="currentColor" stroke-width="1" opacity="0.7"><line x1="25" y1="76" x2="25" y2="100"/><line x1="100" y1="76" x2="100" y2="136"/><line x1="192" y1="76" x2="192" y2="100"/><line x1="342" y1="76" x2="342" y2="136"/><line x1="613" y1="76" x2="613" y2="100"/></g>
+   <g font-family="Literata, serif" font-size="13" fill="currentColor">
+    <text x="25" y="116">text map</text><text x="100" y="152">sketch.asm's map</text><text x="192" y="116">the bitmap</text><text x="342" y="152">exercise 8's second page</text><text x="613" y="116" text-anchor="end">fonts</text>
+   </g>
+   <g font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" opacity="0.8">
+    <text x="25" y="131">0x00000</text><text x="100" y="167">0x08000</text><text x="192" y="131">0x10000-0x14AFF</text><text x="342" y="167">0x20000</text><text x="613" y="131" text-anchor="end">0x3E800</text>
+   </g>
+  </svg>
+  <figcaption>The card's 256 KB of VRAM to scale, and where the programs put things. Each bitmap starts on a 64 KB boundary so that a pixel's address bits 16-23 are a constant.</figcaption>
+ </figure>
+ <p>To show a bitmap, the program writes L0's registers with <code>TYPE</code> = <code>0x0D</code>, which is <code>0000 1101</code> in binary (bitmap in bits 1-0, depth 3 for 8 bpp in bits 3-2), <code>SCALE</code> = <code>0x22</code> (×4 both ways), <code>BASE</code> = <code>0x10000</code> as the three bytes <code>00 00 01</code>, <code>STRIDE</code> = 160 and <code>ROWS</code> = 120. Zero in <code>STRIDE</code> and <code>ROWS</code> would give the same numbers, since a 160 × 120 picture is exactly what covers the window at ×4, but the programs write them out so that the table says what the layer is. The table goes through <code>WREGS</code> from chapter 12, and all sixteen of L0's registers fit in one entry because the selection moves on by one after each data write. Layer 1 must go too. It is the front layer and its power-on text cells are opaque blue, so it would hide the bitmap completely; one more entry writes 0 to L1's <code>TYPE</code>. Both sets of layer registers are shadowed, and with <code>AUTO</code> on (the power-on state) they take effect together at the next vertical blank.</p>
+ <p>The first program fills the bitmap with bars of color. It points <code>ADDR0</code> at <code>0x10000</code> with <code>SETADDR</code>, which leaves <code>VDATA0</code> selected, and then sends all 19,200 bytes in order with <code>OUT 2</code>, so that the pixels arrive in exactly the order the card draws them, left to right along a row and rows from the top down.</p>
+ <div class="listing" data-file="bars.asm" data-cap="Listing 14.1, bars.asm. Sets up an 8 bpp bitmap at ×4 and writes all 19,200 of its pixels in order, as bars of the color cube."><pre>; bars.asm (chapter 14): the power-on palette's 6 x 6 x 6 color cube as
+; bars on an 8 bpp bitmap, 160 x 120 pixels at x4. Six bands top to
+; bottom, one for each red level; in each band 36 bars of 4 pixels,
+; index 16 + 36 r + 6 g + b counting up from left to right.
+
+BITMAP  = 0x10000               ; VRAM address of the bitmap
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(BITMAP)
+        PHI RC
+        LDI LOW(BITMAP)
+        PLO RC
+        LDI BITMAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI 16                  ; the band's first index, 16 + 36 r
+        PLO R8
+BA1:    LDI 20                  ; pixel rows in a band
+        PLO R9
+BA2:    LDI 0                   ; 8 black pixels on the left
+        STR R2
+        LDI 8
+        PLO RA
+BA3:    OUT 2
+        DEC R2
+        DEC RA
+        GLO RA
+        BNZ BA3
+        GLO R8                  ; 36 bars of 4 pixels
+        STR R2
+        LDI 36
+        PLO RA
+BA4:    OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        LDN R2                  ; the next bar's index
+        ADI 1
+        STR R2
+        DEC RA
+        GLO RA
+        BNZ BA4
+        LDI 0                   ; 8 black pixels on the right
+        STR R2
+        LDI 8
+        PLO RA
+BA5:    OUT 2
+        DEC R2
+        DEC RA
+        GLO RA
+        BNZ BA5
+        DEC R9
+        GLO R9
+        BNZ BA2
+        GLO R8                  ; next red level
+        ADI 36
+        PLO R8
+        XRI 16 + 216
+        BNZ BA1
+DONE:   IDL
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; L0: an 8 bpp bitmap (TYPE 0x0D) at x4 both ways (SCALE 0x22), BASE
+; BITMAP, 160 bytes a row, 120 rows. L1, the text screen, off.
+SETUP:  .db L0, 16
+        .db 0x0D, 0x22, LOW(BITMAP), HIGH(BITMAP), BITMAP &gt;&gt; 16
+        .db 0, 0, 160, 0, 0, 0, 0, 0, 0, 120, 0
+        .db L1 + TYPE, 1, 0
+        .db 0xFF</pre></div>
+ <p>Assemble and run it with Ctrl+Enter. Six bands appear from the top of the screen down, the whole picture in about two-thirds of a second, and the 1802 stops at <code>IDL</code> with the picture left on the screen (the card keeps drawing VRAM whatever the CPU does). Each band is 36 bars of four pixels with an eight-pixel black margin each side. From <code>MAIN</code> to <code>IDL</code> the program takes 72,107 instruction times, 0.64 s, a little under four instruction times a byte. The inner loop explains most of that. The value being sent lives at M(R2), where <code>OUT 2</code> takes it from, so <code>OUT 2</code> / <code>DEC R2</code> sends one pixel in two instruction times, and the same byte is also the loop's running index, since <code>LDN R2</code> / <code>ADI 1</code> / <code>STR R2</code> moves on to the next bar without the value ever living in a register.</p>
+</div></div></section>
+
+<section id="cube"><div class="wrap"><div class="col">
+ <h2>The palette and the color cube</h2>
+ <p>A pixel's value is an index into the palette, 256 entries of three bytes each, red, green and blue. At power-on the palette holds xterm's 256 colors (SPEC 5), and they come in three groups. Entries 0-15 are the sixteen basic colors that the text screen's attributes have used since chapter 12. Entries 232-255 are 24 greys, entry 232 + i having all three components at 8 + 10 i. Between them, entries 16-231 are a cube of 6 × 6 × 6 colors. Each of red, green and blue takes one of six levels, <code>00 5F 87 AF D7 FF</code>, and the color with levels r, g and b (each 0-5) is entry</p>
+ <p style="text-align:center"><code>16 + 36 r + 6 g + b</code>.</p>
+ <p>That formula is what <code>bars.asm</code> lays out. Inside a band the bar number runs 0 to 35 and the program sends 16 + 36 r + bar, so the bar number is 6 g + b. Blue counts fastest, rising through its six levels in each group of six bars, and green rises one level per group, which is why each band reads as six blocks that each brighten from left to right. Red changes from band to band, because the program adds 36 after every 20 rows, and the loop ends when the index reaches 16 + 216 = 232, the first grey. Whenever a program needs a particular color, it can pick one from the cube by arithmetic instead of defining it. Orange, full red with green at level 2, is 16 + 180 + 12 = 208, and the circle in exercise 6 uses it.</p>
+ <figure>
+  <img src="img/ch14-bitmaps/bars.png" width="640" height="480" alt="Six horizontal bands of colored vertical bars on black, the top band dark blues and greens, the bottom band bright reds, oranges, pinks and yellow-white.">
+  <figcaption>bars.asm on the model: the 216 colors of the cube, red rising from band to band, green from group to group and blue from bar to bar.</figcaption>
+ </figure>
+ <p>Programs change the palette through two registers. <code>PAL_INDEX</code> (<code>0x20</code>) says which entry to write, and <code>PAL_DATA</code> (<code>0x21</code>) is a stream register like <code>VDATA0</code>. The selection stays on it, and its writes go to red, green and blue in turn, after which the index moves on to the next entry. Writing <code>PAL_INDEX</code> again starts over at red. A detail of the select-then-data rule makes this cheap from a <code>WREGS</code> table. After the data write to <code>PAL_INDEX</code>, the selection advances to <code>0x21</code>, which is <code>PAL_DATA</code>, and stays there, so a single table entry such as</p>
+ <div class="listing" data-from="mono.asm" data-cap="Excerpt from mono.asm. One WREGS entry that sets palette entry 1."><pre>        .db PAL_INDEX, 4, 1, 0x40, 0xFF, 0x60</pre></div>
+ <p>writes the index and then a whole color, here making entry 1 a light green. The palette is not shadowed. A write changes the color on the screen at once, on whatever line the card happens to be drawing, and that fact will matter when the colors start to move.</p>
+ <p><code>ROWS</code> deserves a look before going on, because it turns the bitmap from a block of memory into a pattern. The card treats a layer's data as a rectangle <code>STRIDE</code> bytes wide and <code>ROWS</code> rows high that repeats in both directions to cover the window. With <code>ROWS</code> = 120 the rectangle is the whole screen and nothing repeats. Had <code>bars.asm</code> set <code>ROWS</code> to 20, the card would have drawn the first band six times down the screen from 3,200 bytes of data, and the 1802 would only have had to write those. Chapter 15 makes much of this with tile maps; for a bitmap it is worth remembering whenever a picture has a repeating vertical structure.</p>
+</div></div></section>
+
+<section id="plot"><div class="wrap"><div class="col">
+ <h2>Plotting a pixel</h2>
+ <p>Writing the bitmap in order is fast because the card's pointer does the addressing. Drawing anything other than stripes needs the opposite, one pixel at an arbitrary (x, y), which means computing its address and pointing <code>ADDR0</code> at it. For the 160 × 120 × 8 bpp layer the address is</p>
+ <p style="text-align:center"><code>0x10000 + 160 y + x</code>,</p>
+ <p>and the 1802 has no multiply instruction, but a multiplication by the constant 160 needs none. The number 160 is 128 + 32, and multiplying by a power of two is a shift, so 160 y = (y shifted left 7) + (y shifted left 5). Shifting a 16-bit value left seven places one bit at a time would cost seven <code>SHL</code>/<code>SHLC</code> pairs plus the moves in and out of D, but a shift by seven is almost a shift by eight, which costs nothing, because y shifted left eight places is y in the high byte. Shifting left seven is that, then right one, so the high byte of 128 y is y shifted right once, and the bit that falls out becomes bit 7 of the low byte. On the 1802 that is <code>GHI R7</code> / <code>SHR</code> (D = y / 2, DF = y's lowest bit) followed by <code>LDI 0</code> / <code>SHRC</code>, which shifts DF into bit 7 of a zero, the same move <code>RAND</code> makes in chapter 8. The shift by five is cheaper in a different way. Because y is at most 119, it has seven bits, so y shifted left 5 has at most twelve. Its high byte is y shifted right three times and its low byte is y shifted left five times with the overflow thrown away. Adding the two products and x is then ordinary 16-bit addition with <code>ADD</code> and <code>ADC</code>, through M(R2).</p>
+ <p>That gives the address. The card then needs six bytes for the pixel, in this order. They are <code>ADDR0</code>'s number on the control port, the three address bytes on the data port (the selection moves through <code>0x10</code>, <code>0x11</code> and <code>0x12</code>), <code>VDATA0</code>'s number on the control port, and finally the color on the data port. Sent the way chapter 12 sent single bytes, each would cost <code>STR R2</code> / <code>OUT</code> / <code>DEC R2</code>, three instruction times. <code>PLOT</code> instead builds the six bytes as a little packet on the stack and sends it with six <code>OUT</code>s in a row:</p>
+ <div class="listing" data-from="plot.asm" data-cap="Excerpt from plot.asm. The end of PLOT: the last three bytes of the packet are pushed, and six OUTs send all six."><pre>        STXD                    ; bits 8-15,
+        GLO RE
+        STXD                    ; bits 0-7,
+        LDI ADDR0
+        STXD                    ; and select ADDR0
+        IRX
+        OUT 3
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 3
+        OUT 2
+        DEC R2                  ; R2 back where it was
+        SEP R5</pre></div>
+ <p><code>PLOT</code> pushes the packet with <code>STXD</code> in reverse order, the color first and the select of <code>ADDR0</code> last, computing each byte immediately before pushing it. <code>IRX</code> then points R2 at the last byte pushed, which is the first to send. Each <code>OUT</code> sends M(R2) and adds one to R2, so the six <code>OUT</code>s walk up through the packet in order and leave R2 one above where it started, and a <code>DEC R2</code> puts it back. Pushing a byte and sending it costs two instruction times, the <code>STXD</code> and the <code>OUT</code>, instead of three, and the packet has a property that matters in chapter 13's world of interrupts. Until a byte has been sent it lies at or above R2, so an interrupt routine that pushes onto the stack in the middle of the sending cannot overwrite it.</p>
+ <p>The rest of <code>plot.asm</code> uses <code>PLOT</code> to draw a border round the picture and a diagonal.</p>
+ <div class="listing" data-file="plot.asm" data-cap="Listing 14.2, plot.asm. PLOT, and a border and a diagonal drawn with it one pixel at a time."><pre>; plot.asm (chapter 14): a PLOT subroutine for the 160 x 120 x 8 bpp
+; bitmap, drawing a white border round the picture and a yellow
+; diagonal from the top-left corner, one pixel at a time.
+
+BITMAP  = 0x10000               ; VRAM address of the bitmap
+WHITE   = 15                    ; palette indices
+YELLOW  = 11
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI 0                   ; top and bottom rows
+        PLO R7
+PL1:    LDI 0
+        PHI R7
+        LDI WHITE
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+        LDI 119
+        PHI R7
+        LDI WHITE
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+        INC R7
+        GLO R7
+        XRI 160
+        BNZ PL1
+        LDI 0                   ; left and right columns
+        PHI R7
+PL2:    LDI 0
+        PLO R7
+        LDI WHITE
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+        LDI 159
+        PLO R7
+        LDI WHITE
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 120
+        BNZ PL2
+        LDI 0                   ; the diagonal, x = y
+        PLO R7
+        PHI R7
+PL3:    LDI YELLOW
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+PL4:    GLO R7
+        ADI 1
+        PLO R7
+        PHI R7
+        XRI 120
+        BNZ PL3
+DONE:   IDL
+
+; PLOT: pixel (R7.0, R7.1) of the 160 x 120 x 8 bpp bitmap at BITMAP
+; to color D. The address is BITMAP + 160 y + x, and 160 y = 128 y +
+; 32 y. The six bytes for the card are pushed on the stack and sent
+; from there. No clipping: x must be 0-159, y 0-119. Uses RE, RF.
+PLOT:   STXD                    ; packet, last byte first: the color,
+        LDI VDATA0
+        STXD                    ; select VDATA0,
+        LDI BITMAP &gt;&gt; 16
+        STXD                    ; ADDR0 bits 16-23,
+        GLO R7                  ; RE = 128 y + x
+        STR R2
+        GHI R7
+        SHR
+        PHI RE                  ; y &gt;&gt; 1
+        LDI 0
+        SHRC                    ; y's low bit to bit 7
+        ADD
+        PLO RE
+        GHI RE
+        ADCI 0
+        PHI RE
+        GHI R7                  ; RF = 32 y (y &lt; 128)
+        SHR
+        SHR
+        SHR
+        PHI RF
+        GHI R7
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2                  ; RE += RF
+        GLO RE
+        ADD
+        PLO RE
+        GHI RF
+        STR R2
+        GHI RE
+        ADC
+        STXD                    ; bits 8-15,
+        GLO RE
+        STXD                    ; bits 0-7,
+        LDI ADDR0
+        STXD                    ; and select ADDR0
+        IRX
+        OUT 3
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 3
+        OUT 2
+        DEC R2                  ; R2 back where it was
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+SETUP:  .db L0, 16
+        .db 0x0D, 0x22, LOW(BITMAP), HIGH(BITMAP), BITMAP &gt;&gt; 16
+        .db 0, 0, 160, 0, 0, 0, 0, 0, 0, 120, 0
+        .db L1 + TYPE, 1, 0
+        .db 0xFF</pre></div>
+ <p>The program draws a white frame one pixel wide (four output pixels) round the edge of the screen and a yellow diagonal from the top-left corner down to the bottom row at x = 119, a quarter of the way in from the right, because the picture is 120 pixels high and the line keeps x equal to y. <code>PLOT</code> has no clipping. It trusts the caller to keep x in 0-159 and y in 0-119, and a y of 120 or more would write somewhere past the bitmap's end, into VRAM the program may be using for something else.</p>
+ <p>One pixel costs 82 instruction times with the call, 49 of them in <code>PLOT</code>'s own instructions and the 33 that SCRT spends on any call and return. That is 22 pixels in a frame's 1,866 instruction times, and covering all 19,200 pixels of the screen one <code>PLOT</code> at a time would take 1,574,400 instruction times, 14.1 s, where <code>bars.asm</code> filled it in 0.64 s. The comparison sets the pattern for the rest of the book. Per-pixel addressing is for things that are scattered or few, such as points and lines. Anything that comes in runs goes to the card as a run, through the pointer, and from chapter 16 on through the blitter. The whole of <code>plot.asm</code>, 680 calls of <code>PLOT</code>, takes 59,651 instruction times.</p>
+</div></div></section>
+
+<section id="lines"><div class="wrap"><div class="col">
+ <h2>Drawing lines in byte arithmetic</h2>
+ <p>A straight line from (x0, y0) to (x1, y1) on a grid of pixels is a sequence of steps along the axis on which the line is longer, with a step along the other axis now and then. Bresenham's algorithm decides when, using only addition and subtraction. Take the case where the line is longer in x, with distance dx along x and dy along y, dx at least dy. Every pixel moves x one step. An error term starts at dx / 2, and each step subtracts dy from it; when the subtraction would take it below zero, the line has drifted half a pixel off its row, so y steps and dx is added back. Over the dx steps, dy is subtracted dx times and dx is added back dy times, so y moves exactly dy, and starting at half of dx puts each y step in the middle of a run instead of at its end, which is what makes the line look straight.</p>
+ <p>Textbook versions keep the error as a signed number, often doubled to avoid the halving, and on the 1802 that means signed 16-bit arithmetic. The version here keeps the error in one unsigned byte. Because <code>SM</code> leaves DF = 0 exactly when the result went below zero (chapter 5), the question the algorithm asks at every pixel, whether the error has gone negative, is answered by the subtraction itself, and the program branches on DF without ever looking at a sign. When it has gone negative, the byte holds the true value plus 256, and adding dx back gives the right answer modulo 256 because the corrected error is again between 0 and dx − 1. Every value involved stays below 256 (dx is at most 159 on this screen), so a byte is enough throughout. The direction of each step is handled the same way. The step is 1 or <code>0xFF</code>, and adding <code>0xFF</code> to a coordinate byte subtracts one from it.</p>
+ <p><code>LINE</code> keeps the point it is at in R7, which is exactly where <code>PLOT</code> wants its argument, so drawing a pixel is a load of the color and a call. It finds the two distances and steps first, using <code>SD</code> for x1 − x0 and negating with <code>SDI 0</code> when DF says it went below zero, then compares the distances with one more subtraction and runs one of two loops, x the long way or y the long way. The loops are mirror images. Each counts the pixels in RC.1, from the long distance down to 0, so a line is the long distance plus one pixels and both ends are drawn.</p>
+ <div class="listing" data-file="lines.asm" data-cap="Listing 14.3, lines.asm. LINE, and a star of sixteen lines drawn with it from a table of end points and colors."><pre>; lines.asm (chapter 14): a LINE subroutine (Bresenham's algorithm in
+; unsigned bytes) drawing a star of sixteen lines from the middle of
+; the 160 x 120 x 8 bpp bitmap to points on its edge, each line in its
+; own color from the cube.
+
+BITMAP  = 0x10000               ; VRAM address of the bitmap
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(STAR)
+        PHI RD
+        LDI LOW(STAR)
+        PLO RD
+LI1:    LDA RD                  ; x of the far end, or 0xFF
+        PLO R8
+        XRI 0xFF
+        BZ DONE
+        LDA RD
+        PHI R8                  ; its y
+        LDI 80                  ; from the middle
+        PLO R7
+        LDI 60
+        PHI R7
+        LDA RD                  ; the color
+LI2:    SEP R4
+        .db HIGH(LINE), LOW(LINE)
+LI3:    BR LI1
+DONE:   IDL
+
+; LINE: a line from (R7.0, R7.1) to (R8.0, R8.1) in color D, both ends
+; drawn. RA holds the distances, RB the steps (1 or 0xFF), RC.0 the
+; error and RC.1 the pixels left; R7 ends at (R8.0, R8.1). Uses R9-RC,
+; and RE, RF in PLOT.
+LINE:   PLO R9                  ; the color
+        GLO R8                  ; RA.0 = |x1 - x0|, RB.0 = x step
+        STR R2
+        GLO R7
+        SD                      ; x1 - x0, DF = 0 if negative
+        BDF LN1
+        SDI 0
+        PLO RA
+        LDI 0xFF
+        BR LN2
+LN1:    PLO RA
+        LDI 1
+LN2:    PLO RB
+        GHI R8                  ; RA.1 = |y1 - y0|, RB.1 = y step
+        STR R2
+        GHI R7
+        SD
+        BDF LN3
+        SDI 0
+        PHI RA
+        LDI 0xFF
+        BR LN4
+LN3:    PHI RA
+        LDI 1
+LN4:    PHI RB
+        GHI RA
+        STR R2
+        GLO RA
+        SM                      ; dx - dy, DF = 0 if dy is larger
+        BNF LN6
+        GLO RA                  ; x the long way: dx + 1 pixels
+        PHI RC
+        SHR
+        PLO RC                  ; error starts at dx / 2
+LN5:    GLO R9
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+        GHI RC
+        BZ LN9
+        SMI 1
+        PHI RC
+        GLO RB                  ; x one step
+        STR R2
+        GLO R7
+        ADD
+        PLO R7
+        GHI RA                  ; error - dy
+        STR R2
+        GLO RC
+        SM
+        PLO RC
+        BDF LN5                 ; no borrow: y stays
+        GLO RA                  ; error + dx
+        STR R2
+        GLO RC
+        ADD
+        PLO RC
+        GHI RB                  ; and y one step
+        STR R2
+        GHI R7
+        ADD
+        PHI R7
+        BR LN5
+LN6:    GHI RA                  ; y the long way: dy + 1 pixels
+        PHI RC
+        SHR
+        PLO RC                  ; error starts at dy / 2
+LN7:    GLO R9
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+        GHI RC
+        BZ LN9
+        SMI 1
+        PHI RC
+        GHI RB                  ; y one step
+        STR R2
+        GHI R7
+        ADD
+        PHI R7
+        GLO RA                  ; error - dx
+        STR R2
+        GLO RC
+        SM
+        PLO RC
+        BDF LN7                 ; no borrow: x stays
+        GHI RA                  ; error + dy
+        STR R2
+        GLO RC
+        ADD
+        PLO RC
+        GLO RB                  ; and x one step
+        STR R2
+        GLO R7
+        ADD
+        PLO R7
+        BR LN7
+LN9:    SEP R5
+
+; PLOT: pixel (R7.0, R7.1) of the 160 x 120 x 8 bpp bitmap at BITMAP
+; to color D. The address is BITMAP + 160 y + x, and 160 y = 128 y +
+; 32 y. The six bytes for the card are pushed on the stack and sent
+; from there. No clipping: x must be 0-159, y 0-119. Uses RE, RF.
+PLOT:   STXD                    ; packet, last byte first: the color,
+        LDI VDATA0
+        STXD                    ; select VDATA0,
+        LDI BITMAP &gt;&gt; 16
+        STXD                    ; ADDR0 bits 16-23,
+        GLO R7                  ; RE = 128 y + x
+        STR R2
+        GHI R7
+        SHR
+        PHI RE                  ; y &gt;&gt; 1
+        LDI 0
+        SHRC                    ; y's low bit to bit 7
+        ADD
+        PLO RE
+        GHI RE
+        ADCI 0
+        PHI RE
+        GHI R7                  ; RF = 32 y (y &lt; 128)
+        SHR
+        SHR
+        SHR
+        PHI RF
+        GHI R7
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2                  ; RE += RF
+        GLO RE
+        ADD
+        PLO RE
+        GHI RF
+        STR R2
+        GHI RE
+        ADC
+        STXD                    ; bits 8-15,
+        GLO RE
+        STXD                    ; bits 0-7,
+        LDI ADDR0
+        STXD                    ; and select ADDR0
+        IRX
+        OUT 3
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 3
+        OUT 2
+        DEC R2                  ; R2 back where it was
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+SETUP:  .db L0, 16
+        .db 0x0D, 0x22, LOW(BITMAP), HIGH(BITMAP), BITMAP &gt;&gt; 16
+        .db 0, 0, 160, 0, 0, 0, 0, 0, 0, 120, 0
+        .db L1 + TYPE, 1, 0
+        .db 0xFF
+
+; The far ends: x, y, color; 0xFF ends the table
+STAR:   .db 0, 0, 196,  40, 0, 202,  80, 0, 208,  120, 0, 214
+        .db 159, 0, 226,  159, 30, 190,  159, 60, 154,  159, 90, 118
+        .db 159, 119, 82,  120, 119, 46,  80, 119, 47,  40, 119, 51
+        .db 0, 119, 33,  0, 90, 63,  0, 60, 129,  0, 30, 165
+        .db 0xFF</pre></div>
+ <p>When it runs, sixteen lines grow one after another from the center to the edges, starting with the red one to the top-left corner and going round clockwise, each in its own color from the cube, and the whole star is done in 121,250 instruction times, 1.08 s. The book's test draws the same sixteen lines with the same algorithm in JavaScript and compares all 19,200 pixels with the card's VRAM. The main program walks its table with RD, which is free in the chapters before 17, because <code>LINE</code> uses R7 to RC and <code>PLOT</code> RE and RF.</p>
+ <p>A pixel of <code>LINE</code> costs 98 instruction times when only the long coordinate steps and 109 when the short one steps too, of which 82 are the call to <code>PLOT</code>. The line to the top-left corner goes 80 pixels across and 60 up, and of its 80 steps the 60 that also move y cost 109 each while the other 20 cost 98. The loop overhead is small next to the plot; what would make lines faster is cheaper addressing, and along a line the next address is always the last one plus 1, minus 1, plus 160 or minus 160, which a program in a hurry could exploit with <code>STEP0</code> instead of recomputing 160 y every pixel.</p>
+</div></div></section>
+
+<section id="packed"><div class="wrap"><div class="col">
+ <h2>Packed pixels: 1, 2 and 4 bits</h2>
+ <p>At 8 bpp a byte is a pixel. At lower depths a byte holds several, and the card packs them most significant bits first (SPEC 2.2). At 1 bpp the leftmost of eight pixels is bit 7, and at 4 bpp the left pixel of a pair is the high nibble.</p>
+ <figure>
+  <svg viewBox="0 0 640 230" role="img" aria-label="One byte, bits 7 to 0, divided into pixels at each depth: at 8 bpp the whole byte is one pixel; at 4 bpp bits 7-4 are the left pixel and bits 3-0 the right; at 2 bpp four pixels of two bits from bits 7-6 down to 1-0; at 1 bpp eight pixels, bit 7 the leftmost. The byte holding pixel x is x at 8 bpp, x shifted right 1 at 4 bpp, 2 at 2 bpp and 3 at 1 bpp.">
+   <g font-family="JetBrains Mono, monospace" font-size="12" fill="currentColor" text-anchor="middle">
+    <text x="175" y="22">7</text><text x="225" y="22">6</text><text x="275" y="22">5</text><text x="325" y="22">4</text><text x="375" y="22">3</text><text x="425" y="22">2</text><text x="475" y="22">1</text><text x="525" y="22">0</text>
+   </g>
+   <g font-family="Literata, serif" font-size="14" fill="currentColor">
+    <text x="20" y="57">8 bpp</text><text x="20" y="102">4 bpp</text><text x="20" y="147">2 bpp</text><text x="20" y="192">1 bpp</text>
+   </g>
+   <g fill="none" stroke="currentColor">
+    <rect x="150" y="36" width="400" height="32"/>
+    <rect x="150" y="81" width="200" height="32"/><rect x="350" y="81" width="200" height="32"/>
+    <rect x="150" y="126" width="100" height="32"/><rect x="250" y="126" width="100" height="32"/><rect x="350" y="126" width="100" height="32"/><rect x="450" y="126" width="100" height="32"/>
+    <rect x="150" y="171" width="50" height="32"/><rect x="200" y="171" width="50" height="32"/><rect x="250" y="171" width="50" height="32"/><rect x="300" y="171" width="50" height="32"/><rect x="350" y="171" width="50" height="32"/><rect x="400" y="171" width="50" height="32"/><rect x="450" y="171" width="50" height="32"/><rect x="500" y="171" width="50" height="32"/>
+   </g>
+   <rect x="150" y="36" width="400" height="32" fill="#3aa655" opacity="0.25"/>
+   <rect x="150" y="81" width="200" height="32" fill="#3aa655" opacity="0.25"/>
+   <rect x="150" y="126" width="100" height="32" fill="#3aa655" opacity="0.25"/>
+   <rect x="150" y="171" width="50" height="32" fill="#3aa655" opacity="0.25"/>
+   <g font-family="JetBrains Mono, monospace" font-size="12" fill="currentColor" text-anchor="middle">
+    <text x="350" y="57">pixel x</text>
+    <text x="250" y="102">even x</text><text x="450" y="102">odd x</text>
+    <text x="200" y="147">x&amp;3=0</text><text x="300" y="147">1</text><text x="400" y="147">2</text><text x="500" y="147">3</text>
+    <text x="175" y="192">0</text><text x="225" y="192">1</text><text x="275" y="192">2</text><text x="325" y="192">3</text><text x="375" y="192">4</text><text x="425" y="192">5</text><text x="475" y="192">6</text><text x="525" y="192">7</text>
+   </g>
+   <g font-family="JetBrains Mono, monospace" font-size="12" fill="currentColor">
+    <text x="566" y="57">byte x</text><text x="566" y="102">x &gt;&gt; 1</text><text x="566" y="147">x &gt;&gt; 2</text><text x="566" y="192">x &gt;&gt; 3</text>
+   </g>
+  </svg>
+  <figcaption>Where pixel x of a row lives at each depth. The byte is the row's start plus the expression on the right; the shaded field is the leftmost pixel of the byte. At 1 bpp the bottom row's numbers are x &amp; 7.</figcaption>
+ </figure>
+ <p>With fewer bits a pixel, the same memory holds more pixels. A 320 × 240 picture at 1 bpp is 9,600 bytes, half the 160 × 120 × 8 bpp bitmap, for four times as many pixels. The cost comes at the plotting end. Writing a pixel now means changing one bit of a byte while keeping the seven pixels that share it, so the program has to know what the byte holds. It could keep a copy of the bitmap in RAM, but 9,600 bytes is more than a quarter of the ELF II's memory. It can instead ask the card, because <code>VDATA0</code> reads as well as writes.</p>
+ <p>Reading has the subtlety that chapter 12 described. Writing any byte of <code>ADDR0</code> makes the card fetch the byte at the new address ahead of time (SPEC 4.3), and a read of <code>VDATA0</code> returns that prefetched byte, steps the pointer by <code>STEP0</code>, and prefetches again. With <code>STEP0</code> at its power-on value of 1, a read followed by a write would read the pixel's byte and write the result into the byte after it. <code>STEP0</code> is a signed 16-bit step, and 0 is allowed. With <code>STEP0</code> = 0 the read returns the byte and leaves the pointer where it was, and the write that follows goes back to the same address. One address setup then serves both halves of a read-modify-write. <code>INP 2</code> helps too. As chapter 6 explained, <code>INP</code> stores the byte at M(R(X)) as well as putting it in D, so after <code>INP 2</code> the old byte is already at M(R2), which is where <code>OR</code> takes its operand from.</p>
+ <div class="listing" data-from="mono.asm" data-cap="Excerpt from mono.asm. The end of PLOT1: the packet selects ADDR0, sets it and selects VDATA0; then INP 2 reads the byte, OR sets the pixel&#x27;s bit, and OUT 2 writes it back to the same address."><pre>        IRX
+        OUT 3
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 3
+        DEC R2
+        INP 2                   ; the byte, also at M(R2)
+        GLO RE
+        OR
+        STR R2
+        OUT 2                   ; back to the same address
+        DEC R2
+        SEP R5</pre></div>
+ <p><code>PLOT1</code> computes the byte's offset as 40 y + x / 8, with 40 y = 32 y + 8 y by the same shifting as before. Here x runs to 319 and needs nine bits, so it comes in all of R7, and x / 8 is the nine-bit value shifted right three places. <code>GHI R7</code> / <code>SHR</code> drops x's bit 8 into DF, <code>GLO R7</code> / <code>SHRC</code> brings it in at the top of the low byte, and two more <code>SHR</code>s finish the shift. The bit inside the byte is <code>0x80</code> shifted right by x &amp; 7, which <code>PLOT1</code> looks up in an eight-byte table, <code>MASKS</code>, by adding x &amp; 7 to the table's low address. That works only if the eight bytes do not cross a page boundary (chapter 7), and the book's test checks that they do not.</p>
+ <p>The picture <code>mono.asm</code> draws needs a plot of single bits in no particular order, which is what <code>PLOT1</code> is for. It is the "chaos game". Start at one corner of a triangle, pick one of the three corners at random, move halfway towards it, plot the point, and repeat. Every move halves the distance to the chosen corner, so the points fall into three half-size copies of the triangle, and since the same is true inside each copy, the points land only on Sierpinski's triangle, the figure of triangles with their middles removed at every scale. A point that starts on the figure (a corner is on it) never leaves it. The corners come from <code>RAND</code> (chapter 8). <code>ANI 3</code> gives 0 to 3, and 3 is rejected and drawn again, so the method itself favors no corner.</p>
+ <p>The halfway move is an average, and averages of nine-bit numbers are where DF earns its keep. For y the corners are at 8 and 231, so y + corner can reach 462 and needs nine bits; <code>ADD</code> leaves bit 8 of the sum in DF, and <code>SHRC</code> shifts the byte right and puts DF in at the top, which is exactly (y + corner) / 2 in two instructions. For x the sum has ten bits and lives in two bytes, so the high byte is shifted with <code>SHR</code> and its low bit carried into the low byte with <code>SHRC</code>.</p>
+ <div class="listing" data-file="mono.asm" data-cap="Listing 14.4, mono.asm. A 320 × 240 bitmap at 1 bpp, PLOT1&#x27;s read-modify-write of one bit, and the chaos game played 12,000 times on it."><pre>; mono.asm (chapter 14): a 320 x 240 bitmap at 1 bpp, x2, drawn by
+; PLOT1, which sets one bit of a byte by reading the byte back from
+; VRAM. The picture is the "chaos game": from a corner, jump halfway
+; to a corner picked at random, plot, and repeat, 12,000 times.
+
+BITMAP  = 0x10000               ; VRAM address of the bitmap
+POINTS  = 12000
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(POINTS)
+        PHI R9
+        LDI LOW(POINTS)
+        PLO R9
+        LDI 0                   ; start on the top corner, (160, 8)
+        PHI R7
+        LDI 160
+        PLO R7
+        LDI 8
+        PLO R8
+MO1:    SEP R4
+        .db HIGH(PLOT1), LOW(PLOT1)
+MO2:    SEP R4                  ; a corner: 0, 1 or 2
+        .db HIGH(RAND), LOW(RAND)
+        ANI 3
+        PLO RA
+        XRI 3
+        BZ MO2
+        GLO RA                  ; RA = CORNERS + 3 x corner
+        SHL
+        STR R2
+        GLO RA
+        ADD
+        ADI LOW(CORNERS)
+        PLO RA
+        LDI HIGH(CORNERS)
+        PHI RA
+        LDA RA                  ; x = (x + corner x) / 2, in 16 bits
+        STR R2
+        GLO R7
+        ADD
+        PLO R7
+        LDA RA
+        STR R2
+        GHI R7
+        ADC
+        SHR
+        PHI R7
+        GLO R7
+        SHRC
+        PLO R7
+        LDN RA                  ; y = (y + corner y) / 2: ADD leaves
+        STR R2                  ; bit 8 of the sum in DF and SHRC
+        GLO R8                  ; brings it back in
+        ADD
+        SHRC
+        PLO R8
+        DEC R9
+        GHI R9
+        BNZ MO1
+        GLO R9
+        BNZ MO1
+DONE:   IDL
+
+; PLOT1: set pixel (R7, R8.0) of the 320 x 240 x 1 bpp bitmap at
+; BITMAP; R7 = x (0-319), R8.0 = y (0-239). The byte is BITMAP + 40 y
+; + x / 8 and the bit is 0x80 &gt;&gt; (x &amp; 7). It reads the byte, ORs the
+; bit in and writes it back, so STEP0 must be 0. Uses RE, RF.
+PLOT1:  GLO R8                  ; RF = 32 y
+        SHR
+        SHR
+        SHR
+        PHI RF
+        GLO R8
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        PLO RF
+        GLO R8                  ; RE.1 = 8 y &gt;&gt; 8
+        SHR
+        SHR
+        SHR
+        SHR
+        SHR
+        PHI RE
+        GLO R8                  ; RF += 8 y
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO RF
+        ADD
+        PLO RF
+        GHI RE
+        STR R2
+        GHI RF
+        ADC
+        PHI RF
+        GHI R7                  ; RF += x &gt;&gt; 3 (x has 9 bits)
+        SHR
+        GLO R7
+        SHRC
+        SHR
+        SHR
+        STR R2
+        GLO RF
+        ADD
+        PLO RF
+        GHI RF
+        ADCI 0
+        PHI RF
+        GLO R7                  ; RE.0 = the bit, from MASKS
+        ANI 7
+        ADI LOW(MASKS)
+        PLO RE
+        LDI HIGH(MASKS)
+        PHI RE
+        LDN RE
+        PLO RE
+        LDI VDATA0              ; packet, last byte first
+        STXD
+        LDI BITMAP &gt;&gt; 16
+        STXD
+        GHI RF
+        STXD
+        GLO RF
+        STXD
+        LDI ADDR0
+        STXD
+        IRX
+        OUT 3
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 3
+        DEC R2
+        INP 2                   ; the byte, also at M(R2)
+        GLO RE
+        OR
+        STR R2
+        OUT 2                   ; back to the same address
+        DEC R2
+        SEP R5
+
+; RAND: D = a random byte (xorshift16: x ^= x &lt;&lt; 7, x ^= x &gt;&gt; 9,
+; x ^= x &lt;&lt; 8), the state in the two bytes at SEED. Uses RE, RF.
+RAND:   LDI HIGH(SEED)
+        PHI RF
+        LDI LOW(SEED)
+        PLO RF
+        LDA RF
+        PHI RE
+        LDN RF
+        PLO RE
+        GHI RE                  ; high ^= (high &lt;&lt; 7 | low &gt;&gt; 1)
+        SHR
+        GLO RE
+        SHRC
+        STR R2
+        GHI RE
+        XOR
+        PHI RE
+        GLO RE                  ; low ^= low &lt;&lt; 7
+        SHR
+        LDI 0
+        SHRC
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        GHI RE                  ; low ^= high &gt;&gt; 1
+        SHR
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        STR R2                  ; high ^= low
+        GHI RE
+        XOR
+        PHI RE
+        DEC RF                  ; store the state, high byte first
+        STR RF
+        INC RF
+        GLO RE
+        STR RF
+        SEP R5
+SEED:   .db 0xAC, 0xE1
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; L0: a 1 bpp bitmap (TYPE 0x01) at x2 (SCALE 0x11), 40 bytes a row,
+; 240 rows; L1 off; STEP0 = 0; palette entry 1 a green.
+SETUP:  .db L0, 16
+        .db 0x01, 0x11, LOW(BITMAP), HIGH(BITMAP), BITMAP &gt;&gt; 16
+        .db 0, 0, 40, 0, 0, 0, 0, 0, 0, 240, 0
+        .db L1 + TYPE, 1, 0
+        .db STEP0, 2, 0, 0
+        .db PAL_INDEX, 4, 1, 0x40, 0xFF, 0x60
+        .db 0xFF
+
+CORNERS:
+        .db LOW(160), HIGH(160), 8
+        .db LOW(16), HIGH(16), 231
+        .db LOW(303), HIGH(303), 231
+MASKS:  .db 0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01</pre></div>
+ <p>Run it, and give it time. The triangle fills in from scattered green points over about 26 s, 2,905,264 instruction times. The setup table also writes <code>STEP0</code> = 0 and makes palette entry 1 green, so that pixels of value 1 are green and the rest black (value 0 is entry 0). Of the 12,000 points, many land on pixels already set, and the finished picture has 6,667 pixels lit.</p>
+ <figure>
+  <img src="img/ch14-bitmaps/mono.png" width="640" height="480" alt="A green Sierpinski triangle made of single pixels on black, with large empty triangles at its center and smaller ones nested inside each part.">
+  <figcaption>mono.asm after its 12,000 points: Sierpinski's triangle at 320 × 240, one bit a pixel.</figcaption>
+ </figure>
+ <p>A pixel by <code>PLOT1</code> costs 109 instruction times with the call, against 82 for <code>PLOT</code> at 8 bpp. About half of the extra 27 goes into the address, since 40 y and a nine-bit x take 45 instructions where <code>PLOT</code>'s 160 y + x took 31; the mask lookup takes 8 and the read before the write the rest. The general trade is that the lower depths save VRAM and give finer pixels, but each pixel costs the 1802 more to set, and setting one pixel without disturbing its neighbors means reading something back, from the card or from a copy in RAM. A 2 or 4 bpp plot works the same way with a mask of two or four bits and the new value shifted into place under it; <code>cycle.asm</code> in the next section avoids the question at 4 bpp by writing whole bytes, two pixels at a time.</p>
+</div></div></section>
+
+<section id="cycle"><div class="wrap"><div class="col">
+ <h2>Moving the palette instead of the pixels</h2>
+ <p>Animating a bitmap by rewriting pixels runs into the costs measured above at once. Even streamed, the 160 × 120 × 8 bpp bitmap takes 0.64 s to write, nearly 39 frames. A change of palette costs the same however many pixels it affects, because the pixels stay as they are and only the meaning of their values changes. Every pixel with value 5 shows palette entry 5, so rewriting entry 5 recolors all of them at once, for three bytes.</p>
+ <p><code>cycle.asm</code> draws diagonal stripes on a 4 bpp bitmap, 160 × 120 at ×4, with <code>TYPE</code> = <code>0x09</code> (<code>0000 1001</code> in binary, a bitmap at depth 2 for 4 bpp), 80 bytes a row and 9,600 bytes in all. The value of pixel (x, y) is ((x + y) shifted right 2) &amp; 15, so each diagonal band of four pixels has one value and the values run 0 to 15 and start again, sixteen bands in a repeating cycle. <code>PAL_OFFSET</code> is 240, and the card adds it to every value at depths below 8, so values 0-15 show entries 240-255, which at power-on are the brightest sixteen of xterm's greys. The fill loop computes two pixels for each byte, the left in the high nibble, and keeps x + y only in R9.0; the low byte is enough, because the value depends only on x + y modulo 64 and 256 is a multiple of 64.</p>
+ <p>Once the stripes are in VRAM, the program never touches VRAM again. In every frame it rewrites entries 240-255 from a table of sixteen hues round the color wheel, starting one hue further on each time, so that in phase p entry 240 + i gets hue (i + p) mod 16. Each band therefore takes the color the band beside it had a frame before, and the stripes slide diagonally up and to the left. The table holds the sixteen hues twice over, 96 bytes, so that any sixteen consecutive hues lie in a row and one call of <code>STREAM</code> (chapter 12) sends the 48 bytes, six groups of eight, with no wrap-around to handle.</p>
+ <div class="listing" data-file="cycle.asm" data-cap="Listing 14.5, cycle.asm. Diagonal stripes on a 4 bpp bitmap, set up once, then moved only by rotating sixteen palette entries every frame."><pre>; cycle.asm (chapter 14): diagonal stripes in 16 colors on a 4 bpp
+; bitmap, 160 x 120 at x4, that move with no pixel rewritten: once a
+; frame the program writes palette entries 240-255 again, each one
+; taking the color of the entry after it.
+
+BITMAP  = 0x10000               ; VRAM address of the bitmap
+FIRST   = 240                   ; the 16 entries the stripes use
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(BITMAP)
+        PHI RC
+        LDI LOW(BITMAP)
+        PLO RC
+        LDI BITMAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI 0                   ; R8.0 = y
+        PLO R8
+CY1:    GLO R8                  ; R9.0 = x + y, for x = 0
+        PLO R9
+        LDI 80                  ; bytes in a row, two pixels each
+        PLO RA
+CY2:    GLO R9                  ; left pixel: ((x + y) &gt;&gt; 2) &amp; 15,
+        SHL                     ; in the high nibble
+        SHL
+        ANI 0xF0
+        STR R2
+        INC R9
+        GLO R9                  ; right pixel, low nibble
+        SHR
+        SHR
+        ANI 0x0F
+        OR
+        STR R2
+        OUT 2
+        DEC R2
+        INC R9
+        DEC RA
+        GLO RA
+        BNZ CY2
+        INC R8
+        GLO R8
+        XRI 120
+        BNZ CY1
+        LDI 0                   ; R8.0 = the phase, 0-15
+        PLO R8
+CY3:    GLO R8                  ; RA = HUES + 3 x phase
+        SHL
+        STR R2
+        GLO R8
+        ADD
+        ADI LOW(HUES)
+        PLO RA
+        LDI HIGH(HUES)
+        ADCI 0
+        PHI RA
+        LDI 0                   ; 6 x 8 = 48 bytes, 16 entries
+        PHI RB
+        LDI 6
+        PLO RB
+        SEP R4                  ; everything ready: wait for the blank
+        .db HIGH(WAITVB), LOW(WAITVB)
+CY4:    LDI PAL_INDEX           ; select PAL_INDEX
+        STR R2
+        OUT 3
+        DEC R2
+        LDI FIRST               ; entry 240; the selection moves on
+        STR R2                  ; to PAL_DATA
+        OUT 2
+        DEC R2
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+CY5:    GLO R8
+        ADI 1
+        ANI 15
+        PLO R8
+        BR CY3
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; L0: a 4 bpp bitmap (TYPE 0x09) at x4 (SCALE 0x22), 80 bytes a row,
+; 120 rows, PAL_OFFSET 240, so pixel value v shows entry 240 + v.
+SETUP:  .db L0, 16
+        .db 0x09, 0x22, LOW(BITMAP), HIGH(BITMAP), BITMAP &gt;&gt; 16
+        .db 0, 0, 80, 0, 0, 0, 0, 0, FIRST, 120, 0
+        .db L1 + TYPE, 1, 0
+        .db 0xFF
+
+; Sixteen hues round the color wheel, R G B, twice over, so that any
+; 16 entries in a row can be sent without wrapping
+HUES:   .db 0xFF, 0x00, 0x00,  0xFF, 0x60, 0x00,  0xFF, 0xBF, 0x00,  0xDF, 0xFF, 0x00
+        .db 0x80, 0xFF, 0x00,  0x20, 0xFF, 0x00,  0x00, 0xFF, 0x40,  0x00, 0xFF, 0x9F
+        .db 0x00, 0xFF, 0xFF,  0x00, 0x9F, 0xFF,  0x00, 0x40, 0xFF,  0x20, 0x00, 0xFF
+        .db 0x80, 0x00, 0xFF,  0xDF, 0x00, 0xFF,  0xFF, 0x00, 0xBF,  0xFF, 0x00, 0x60
+        .db 0xFF, 0x00, 0x00,  0xFF, 0x60, 0x00,  0xFF, 0xBF, 0x00,  0xDF, 0xFF, 0x00
+        .db 0x80, 0xFF, 0x00,  0x20, 0xFF, 0x00,  0x00, 0xFF, 0x40,  0x00, 0xFF, 0x9F
+        .db 0x00, 0xFF, 0xFF,  0x00, 0x9F, 0xFF,  0x00, 0x40, 0xFF,  0x20, 0x00, 0xFF
+        .db 0x80, 0x00, 0xFF,  0xDF, 0x00, 0xFF,  0xFF, 0x00, 0xBF,  0xFF, 0x00, 0x60</pre></div>
+ <p>For the first 1.56 s (173,947 instruction times) the stripes are drawn in grey, because the program is still writing VRAM and entries 240-255 still hold the power-on greys. Then the colors arrive and the rainbow starts to slide, one band a frame, sixteen frames for the pattern to come round to where it began. The book's test checks every frame for 64 frames that entries 240-255 hold the hues in the right rotation and that not one byte of the bitmap has changed.</p>
+ <figure>
+  <img src="img/ch14-bitmaps/cycle.png" width="640" height="480" alt="Diagonal stripes in sixteen rainbow colors filling the screen, running from lower left to upper right.">
+  <figcaption>cycle.asm on the model, a few frames after the palette started turning. The pixels in VRAM are the same in every frame; only entries 240-255 change.</figcaption>
+ </figure>
+ <p>Where in the frame the palette is written matters more than how fast. The layer registers are shadowed and take effect at the vertical blank, but the palette is not, and a write shows from the line the card is drawing at that moment. If the 48 bytes went out in the middle of the picture, the frame would show the old colors above that line and the new ones below, a visible tear that moved about from frame to frame. The vertical blank lasts 45 lines, and at chapter 13's 3.55 instruction times a line that is 160 instruction times, so every palette byte must land inside it. The loop therefore does everything it can before it waits. It computes the table address in RA and the count in RB, and only then calls <code>WAITVB</code>. After the blank starts, only the selection of entry 240 and <code>STREAM</code> are left, and the last palette byte goes out 117 to 119 instruction times into the blank (the spread comes from where in <code>WAITVB</code>'s three-instruction polling loop the blank begins). The work in a frame totals 172 instruction times out of 1,866; the program spends the rest of the frame waiting.</p>
+ <p>An 8 bpp bitmap with values 240-255 would cycle in the same way, and the 4 bpp layer is there for two other reasons. At 4 bpp the picture takes half the VRAM, and <code>PAL_OFFSET</code> adds a second control, since one register write moves the whole picture onto a different group of sixteen entries, and switching between two groups set up in advance is a change of all sixteen colors for one byte.</p>
+</div></div></section>
+
+<section id="text"><div class="wrap"><div class="col">
+ <h2>Text over the bitmap</h2>
+ <p>The last program in the chapter puts the two layers together. The bitmap is on L0, and a line of text on L1 sits in front of it with the bitmap showing between the letters. That needs transparency. With <code>TYPE</code> bit 5 set, a layer pixel whose raw value is 0 is transparent, and the card shows the layer behind it, or the backdrop if there is none (SPEC 2.2). For a text layer, the raw value of a pixel is the attribute nibble that colors it, the foreground nibble for the pixels of the glyph and the background nibble for the rest. A cell whose attribute has a background of 0 therefore has see-through gaps between the strokes of its letter, and a cell whose attribute is 0 altogether is invisible.</p>
+ <p>The power-on map is no help, because every cell holds attribute <code>0x47</code>, a blue background. Clearing it to attribute 0 would mean writing 4,800 bytes. <code>sketch.asm</code> moves the map instead. L1's <code>BASE</code> goes to <code>0x08000</code>, where VRAM is all zeros, and there every cell is character 0 with attribute 0. That is a whole screen of invisible text for the price of writing three bytes of <code>BASE</code>. Writing a cell with a character and an attribute such as <code>0x07</code> (grey on 0) then puts one visible letter over the bitmap. The text layer's colors are palette entries 0-15 plus its <code>PAL_OFFSET</code> of 0, so a color from that range can name itself in its own color, which is why the program's eight pen colors are all basic colors. The setup entry for L1 writes five registers, <code>TYPE</code> = <code>0x32</code> (text, 8 × 16 glyphs, transparent), <code>SCALE</code> and the three bytes of <code>BASE</code>, and stops short of <code>PATTERN</code>, which keeps pointing at the power-on font.</p>
+ <p>The program is an etch-a-sketch. A pen moves over the 160 × 120 × 8 bpp bitmap one pixel a frame, drawing as it goes. The keypad steers it with the cross 9 4 6 1 (up, left, right, down), 0 stops it, and 5 changes its color; IN clears the picture. Keys come from <code>KEYED</code> (chapter 8), and a table, <code>DIRS</code>, turns each key into a step in x and a step in y, the same 1 and <code>0xFF</code> that <code>LINE</code> uses, with <code>0x80</code> marking the keys that do not steer. Before each move the program computes the next position and stops the pen if it would leave the picture, which means x becoming 160 or <code>0xFF</code> or y becoming 120 or <code>0xFF</code>. A byte that wraps to <code>0xFF</code> is how a step to the left of 0 shows up, so one comparison catches it.</p>
+ <p>Row 0 of the text layer shows the pen's color by name and its position in hex, written by <code>SHOW</code> whenever either changes. <code>SHOW</code> points <code>ADDR0</code> at the map with <code>SETADDR</code> and sends character and attribute pairs through <code>PUTCH</code>; <code>PUTHX</code> and <code>PUTXD</code> turn a byte into two hex digits the way <code>PUTHEX</code> and <code>PUTDIG</code> did in chapter 10, with one call fewer, because where <code>PUTDIG</code> calls <code>PUTC</code>, <code>PUTXD</code> runs straight on into <code>PUTCH</code>, the routine that sends the character and its attribute. <code>CLS</code> clears the bitmap with X pointing at a single byte of 0. Each <code>OUT 2</code> sends it and steps R(X) past it, and <code>DEC RA</code> steps back, two instruction times a pixel, eight to a turn of the loop.</p>
+ <div class="listing" data-file="sketch.asm" data-cap="Listing 14.6, sketch.asm. An etch-a-sketch on the 8 bpp bitmap, with a transparent text layer in front naming the pen&#x27;s color and showing its position."><pre>; sketch.asm (chapter 14): an etch-a-sketch on the 160 x 120 x 8 bpp
+; bitmap. 9 4 6 1 set the pen moving up, left, right or down, one
+; pixel a frame, drawing as it goes; 0 stops it; 5 picks the next of
+; eight colors; IN clears the picture. Row 0 of a transparent text
+; layer over the bitmap names the color and shows the pen's x and y.
+
+BITMAP  = 0x10000               ; VRAM address of the bitmap
+TEXT    = 0x08000               ; the text map, in VRAM that is all 0
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI 80                  ; R7 = the pen, x and y
+        PLO R7
+        LDI 60
+        PHI R7
+        LDI 0
+        PLO R8                  ; R8 = its step, x and y
+        PHI R8
+        PLO R9                  ; R9.0 = the color, 0-7
+        SEP R4
+        .db HIGH(SHOW), LOW(SHOW)
+SK1:    GLO R9                  ; draw the pen in its color
+        SHL
+        SHL
+        SHL
+        ADI LOW(COLORS)
+        PLO RB
+        LDI HIGH(COLORS)
+        PHI RB
+        LDN RB
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+SK2:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        BN4 SK3                 ; IN: clear the picture
+        SEP R4
+        .db HIGH(CLS), LOW(CLS)
+        BR SK1
+SK3:    SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ SK5
+        SMI 1                   ; the key
+        PLO RA
+        XRI 5
+        BNZ SK4
+        GLO R9                  ; 5: the next color
+        ADI 1
+        ANI 7
+        PLO R9
+        SEP R4
+        .db HIGH(SHOW), LOW(SHOW)
+        BR SK1
+SK4:    GLO RA                  ; RB = DIRS + 2 x key
+        SHL
+        ADI LOW(DIRS)
+        PLO RB
+        LDI HIGH(DIRS)
+        PHI RB
+        LDN RB
+        XRI 0x80                ; not a key that steers
+        BZ SK5
+        LDA RB
+        PLO R8
+        LDN RB
+        PHI R8
+SK5:    GLO R8                  ; standing still?
+        BNZ SK6
+        GHI R8
+        BZ SK2
+SK6:    GLO R8                  ; RA = the pen's next place
+        STR R2
+        GLO R7
+        ADD
+        PLO RA
+        XRI 160                 ; off the right
+        BZ SK7
+        GLO RA
+        XRI 0xFF                ; off the left
+        BZ SK7
+        GHI R8
+        STR R2
+        GHI R7
+        ADD
+        PHI RA
+        XRI 120                 ; off the bottom
+        BZ SK7
+        GHI RA
+        XRI 0xFF                ; off the top
+        BZ SK7
+        GLO RA                  ; move there
+        PLO R7
+        GHI RA
+        PHI R7
+        SEP R4
+        .db HIGH(SHOW), LOW(SHOW)
+        BR SK1
+SK7:    LDI 0                   ; at an edge: stop
+        PLO R8
+        PHI R8
+        BR SK2
+
+; SHOW: row 0 of the text map: the color's name in that color, then
+; X and Y in hex in grey, from column 1. Uses RB, RC.
+SHOW:   LDI HIGH(TEXT + 2)
+        PHI RC
+        LDI LOW(TEXT + 2)
+        PLO RC
+        LDI TEXT &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        GLO R9                  ; RB = COLORS + 8 x color
+        SHL
+        SHL
+        SHL
+        ADI LOW(COLORS)
+        PLO RB
+        LDI HIGH(COLORS)
+        PHI RB
+        LDA RB                  ; the attribute: the color on 0, which
+        PLO RC                  ; is transparent
+        LDI 7                   ; seven letters
+        PHI RC
+SH1:    LDA RB
+        SEP R4
+        .db HIGH(PUTCH), LOW(PUTCH)
+        GHI RC
+        SMI 1
+        PHI RC
+        BNZ SH1
+        LDI 0x07                ; grey on transparent
+        PLO RC
+        LDI HIGH(XY)
+        PHI RB
+        LDI LOW(XY)
+        PLO RB
+        LDA RB                  ; " X "
+        SEP R4
+        .db HIGH(PUTCH), LOW(PUTCH)
+        LDA RB
+        SEP R4
+        .db HIGH(PUTCH), LOW(PUTCH)
+        LDA RB
+        SEP R4
+        .db HIGH(PUTCH), LOW(PUTCH)
+        GLO R7
+        SEP R4
+        .db HIGH(PUTHX), LOW(PUTHX)
+        LDA RB                  ; " Y "
+        SEP R4
+        .db HIGH(PUTCH), LOW(PUTCH)
+        LDA RB
+        SEP R4
+        .db HIGH(PUTCH), LOW(PUTCH)
+        LDA RB
+        SEP R4
+        .db HIGH(PUTCH), LOW(PUTCH)
+        GHI R7
+        SEP R4
+        .db HIGH(PUTHX), LOW(PUTHX)
+        SEP R5
+
+; PUTHX: D as two hex digits, PUTXD: D (0-15) as one, PUTCH: D as a
+; character, each with attribute RC.0, to the selected VDATA0.
+PUTHX:  STXD                    ; keep the byte
+        SHR
+        SHR
+        SHR
+        SHR
+        SEP R4
+        .db HIGH(PUTXD), LOW(PUTXD)
+        IRX
+        LDX
+        ANI 0x0F                ; on into PUTXD with the low digit
+PUTXD:  SMI 10
+        BDF PX1
+        ADI 10 + 0x30           ; 0-9: '0'-'9'
+        BR PUTCH
+PX1:    ADI 0x41                ; 10-15: 'A'-'F'
+PUTCH:  STR R2
+        OUT 2
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        SEP R5
+
+; CLS: clear the bitmap, 19,200 bytes, eight to a turn of the loop:
+; X points at a 0 that each OUT steps past and DEC RA steps back to.
+; Uses RA, RB, RC.
+CLS:    LDI HIGH(BITMAP)
+        PHI RC
+        LDI LOW(BITMAP)
+        PLO RC
+        LDI BITMAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(ZERO)
+        PHI RA
+        LDI LOW(ZERO)
+        PLO RA
+        LDI HIGH(19200 // 8)
+        PHI RB
+        LDI LOW(19200 // 8)
+        PLO RB
+        SEX RA
+CL1:    OUT 2
+        DEC RA
+        OUT 2
+        DEC RA
+        OUT 2
+        DEC RA
+        OUT 2
+        DEC RA
+        OUT 2
+        DEC RA
+        OUT 2
+        DEC RA
+        OUT 2
+        DEC RA
+        OUT 2
+        DEC RA
+        DEC RB
+        GHI RB
+        BNZ CL1
+        GLO RB
+        BNZ CL1
+        SEX R2
+        SEP R5
+
+; PLOT: pixel (R7.0, R7.1) of the 160 x 120 x 8 bpp bitmap at BITMAP
+; to color D. The address is BITMAP + 160 y + x, and 160 y = 128 y +
+; 32 y. The six bytes for the card are pushed on the stack and sent
+; from there. No clipping: x must be 0-159, y 0-119. Uses RE, RF.
+PLOT:   STXD                    ; packet, last byte first: the color,
+        LDI VDATA0
+        STXD                    ; select VDATA0,
+        LDI BITMAP &gt;&gt; 16
+        STXD                    ; ADDR0 bits 16-23,
+        GLO R7                  ; RE = 128 y + x
+        STR R2
+        GHI R7
+        SHR
+        PHI RE                  ; y &gt;&gt; 1
+        LDI 0
+        SHRC                    ; y's low bit to bit 7
+        ADD
+        PLO RE
+        GHI RE
+        ADCI 0
+        PHI RE
+        GHI R7                  ; RF = 32 y (y &lt; 128)
+        SHR
+        SHR
+        SHR
+        PHI RF
+        GHI R7
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2                  ; RE += RF
+        GLO RE
+        ADD
+        PLO RE
+        GHI RF
+        STR R2
+        GHI RE
+        ADC
+        STXD                    ; bits 8-15,
+        GLO RE
+        STXD                    ; bits 0-7,
+        LDI ADDR0
+        STXD                    ; and select ADDR0
+        IRX
+        OUT 3
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 3
+        OUT 2
+        DEC R2                  ; R2 back where it was
+        SEP R5
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; L0 the bitmap; L1 text, 8 x 16 glyphs, transparent (TYPE 0x32), its
+; map at TEXT.
+SETUP:  .db L0, 16
+        .db 0x0D, 0x22, LOW(BITMAP), HIGH(BITMAP), BITMAP &gt;&gt; 16
+        .db 0, 0, 160, 0, 0, 0, 0, 0, 0, 120, 0
+        .db L1, 5, 0x32, 0x00, LOW(TEXT), HIGH(TEXT), TEXT &gt;&gt; 16
+        .db 0xFF
+
+; For each key, the pen's x step and y step; 0x80: not a direction
+DIRS:   .db 0, 0,  0, 1,  0x80, 0,  0x80, 0
+        .db 0xFF, 0,  0x80, 0,  1, 0,  0x80, 0
+        .db 0x80, 0,  0, 0xFF,  0x80, 0,  0x80, 0
+        .db 0x80, 0,  0x80, 0,  0x80, 0,  0x80, 0
+
+; The eight colors: palette index, then the name in 7 letters
+COLORS: .db 15, "WHITE  "
+        .db 9, "RED    "
+        .db 10, "GREEN  "
+        .db 11, "YELLOW "
+        .db 12, "BLUE   "
+        .db 13, "MAGENTA"
+        .db 14, "CYAN   "
+        .db 7, "GREY   "
+XY:     .db " X  Y "
+ZERO:   .db 0</pre></div>
+ <p>Run it. The top line reads <code>WHITE   X 50 Y 3C</code> and a white dot marks the middle of the screen. Press 6 and the pen runs to the right, the X on the top line counting up; press 9 and it turns upwards; press 0 and it stops. Press 5 and the name changes to <code>RED</code>, in red, and the line goes on in red. The pen can run up under the text, and the bitmap shows between the letters wherever they leave a gap. Press IN and the picture clears, leaving the pen where it was.</p>
+ <figure>
+  <img src="img/ch14-bitmaps/sketch.png" width="640" height="480" alt="A black screen with a drawn path of lines in white, red, green, yellow and blue, and at the top left the word BLUE in blue followed by X 4C Y 28 in grey.">
+  <figcaption>sketch.asm after a short drawing, the pen stopped. Each change of color was a press of 5 while the pen was moving.</figcaption>
+ </figure>
+ <p>Chapter 6's limit on the keypad shows up here, and with a visible effect. Press 5 three times in a row and the color steps only twice, because after the second press the keypad byte reads <code>55</code>, and a third 5 leaves it reading <code>55</code>, so <code>KEYED</code> sees no change. To step on further, press another key between, 0 if the pen is standing still. Steering never runs into this, since pressing the key for the direction the pen already has does nothing anyway.</p>
+ <p>A frame in which the pen moves costs 1,060 or 1,061 instruction times, of which <code>SHOW</code> takes 846 for its seventeen cells, each sent by an SCRT call of its own at 33 instruction times of overhead apiece. A frame in which the pen stands still costs 83. Both are inside the 1,866 of a frame, so the pen moves every frame without falling behind. Clearing the picture takes 46,197 instruction times, 0.41 s, so the pen stops answering the keypad for about 25 frames after IN while <code>CLS</code> runs.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>How many bytes of VRAM does each of these bitmaps take: 320 × 240 at 4 bpp, 640 × 480 at 2 bpp, 80 × 60 at 8 bpp? Would a 640 × 480 bitmap at 4 bpp, placed at <code>0x10000</code>, reach the fonts? Why can the card not show 640 × 480 at 8 bpp?</p>
+   <details><summary>Answer</summary><p>Width times height times bits a pixel, divided by 8: 38,400, 76,800 and 4,800 bytes. The 4 bpp picture at full resolution is 153,600 bytes, so from <code>0x10000</code> it ends at <code>0x357FF</code>, well below the 8 × 8 font at <code>0x3E800</code>. At 8 bpp the full screen needs 307,200 bytes, more than the whole 262,144 bytes of a 256 KB card, which is the footnote to SPEC 2.1's table.</p></details></li>
+  <li><p>Give the <code>TYPE</code> and <code>SCALE</code> bytes, and the natural <code>STRIDE</code>, for: (a) a transparent 2 bpp bitmap of 320 × 120; (b) a 1 bpp bitmap at the full 640 × 480.</p>
+   <details><summary>Answer</summary><p>(a) <code>TYPE</code> = <code>0x25</code>: bitmap (1) in bits 1-0, depth 1 for 2 bpp in bits 3-2 (<code>0x04</code>), and bit 5 (<code>0x20</code>). 320 across is ×2 and 120 down is ×4, so <code>SCALE</code> = <code>0x21</code>, the vertical scale in the high nibble. <code>STRIDE</code> is 320 × 2 / 8 = 80. (b) <code>TYPE</code> = <code>0x01</code>, <code>SCALE</code> = <code>0x00</code>, <code>STRIDE</code> 80 (640 / 8), and 38,400 bytes.</p></details></li>
+  <li><p>In <code>mono.asm</code>'s bitmap, which VRAM byte and which bit hold pixel (200, 37)? Where would the same pixel be in a 320 × 240 bitmap at 4 bpp, and at 2 bpp, both at <code>0x10000</code>?</p>
+   <details><summary>Answer</summary><p>At 1 bpp the row is 40 bytes, so the byte is <code>0x10000</code> + 40 × 37 + 200 / 8 = <code>0x10000</code> + 1,480 + 25 = <code>0x105E1</code>, and since 200 &amp; 7 = 0 the bit is bit 7, the mask <code>0x80</code>. At 4 bpp the row is 160 bytes and the byte is 160 × 37 + 100 on from the start, <code>0x11784</code>; x is even, so it is the high nibble. At 2 bpp the row is 80 bytes, and 80 × 37 + 50 gives <code>0x10BC2</code>, and 200 &amp; 3 = 0 puts the pixel in bits 7-6.</p></details></li>
+  <li><p>Suppose <code>mono.asm</code>'s setup table left out the entry that makes <code>STEP0</code> 0. What would <code>PLOT1</code> do, and what would the picture look like?</p>
+   <details><summary>Answer</summary><p>The read would return the right byte, the one at the pixel's address, but would step the pointer on by 1, so the write of that byte with the new bit set would land in the next byte, the eight pixels to the right. Each point would overwrite its right-hand neighbor byte with a copy of its own byte plus the new bit, destroying whatever that byte held. The triangle would still appear, but one byte, eight pixels, to the right of where it belongs, and thinner and ragged, because every write replaces a whole byte and wipes out the points that byte held. The finished picture has 4,768 pixels lit instead of 6,667. The book's test runs exactly this variant and checks the result against a model of that mistake.</p></details></li>
+  <li><p><code>cycle.asm</code> computes RA and RB before it calls <code>WAITVB</code>. What would you expect to see if those instructions were moved after the call, and what if the program wrote the palette without waiting for the blank at all?</p>
+   <details><summary>Answer</summary><p>Moved after the call, those fourteen instructions would delay the writes by fourteen instruction times, and the last palette byte would go out 131 to 133 instruction times into the blank instead of 117 to 119. That still fits in the 160, so nothing would show, but the margin would shrink from 41 to 27, and another 28 instruction times of work there would push the last entry past the end of the blank, so that the top lines of the picture showed some old colors for a frame. Without the wait, the writes would land anywhere in the frame. Above the line being drawn when they happened, the bands would keep the old colors for the rest of that frame, and the boundary would move from frame to frame as a flickering tear.</p></details></li>
+  <li><p>Write a program that draws a filled circle of radius 50 in the middle of the 160 × 120 × 8 bpp bitmap with the midpoint algorithm: x starts at the radius, y at 0, and a decision value d at 1 − r. Each step draws the four horizontal spans that the eight symmetric points (±x, ±y) and (±y, ±x) bound, then adds 1 to y; if d is negative it adds 2 y + 1 to d, and otherwise subtracts 1 from x and adds 2 (y − x) + 1. Stop when y passes x. Can d live in one byte?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex6-circle.asm" data-cap="Exercise 14.6, a solution."><pre>; ex6-circle.asm (chapter 14, exercise 6): a filled circle of radius
+; 50 in the middle of the 160 x 120 x 8 bpp bitmap, by the midpoint
+; algorithm: each step draws four spans, one in each octant pair.
+
+BITMAP  = 0x10000               ; VRAM address of the bitmap
+CX      = 80                    ; the center
+CY      = 60
+RADIUS  = 50
+ORANGE  = 208                   ; 16 + 36 x 5 + 6 x 2: ff8700
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI ORANGE              ; RA.1 = the color for SPAN
+        PHI RA
+        LDI RADIUS              ; R8.0 = x, R8.1 = y
+        PLO R8
+        LDI 0
+        PHI R8
+        LDI 1 - RADIUS          ; R9.0 = d, signed
+        PLO R9
+CI1:    GLO R8                  ; CX - x to CX + x at CY + y
+        STR R2
+        LDI CX
+        SM
+        PLO R7
+        GLO R8
+        ADI CX
+        PLO RA
+        GHI R8
+        ADI CY
+        PHI R7
+        SEP R4
+        .db HIGH(SPAN), LOW(SPAN)
+        GLO R8                  ; and at CY - y
+        STR R2
+        LDI CX
+        SM
+        PLO R7
+        GHI R8
+        STR R2
+        LDI CY
+        SM
+        PHI R7
+        SEP R4
+        .db HIGH(SPAN), LOW(SPAN)
+        GHI R8                  ; CX - y to CX + y at CY + x
+        STR R2
+        LDI CX
+        SM
+        PLO R7
+        GHI R8
+        ADI CX
+        PLO RA
+        GLO R8
+        ADI CY
+        PHI R7
+        SEP R4
+        .db HIGH(SPAN), LOW(SPAN)
+        GHI R8                  ; and at CY - x
+        STR R2
+        LDI CX
+        SM
+        PLO R7
+        GLO R8
+        STR R2
+        LDI CY
+        SM
+        PHI R7
+        SEP R4
+        .db HIGH(SPAN), LOW(SPAN)
+        GHI R8                  ; y + 1
+        ADI 1
+        PHI R8
+        GLO R9                  ; d &lt; 0: d += 2 y + 1
+        ANI 0x80
+        BZ CI2
+        GHI R8
+        SHL
+        ADI 1
+        STR R2
+        GLO R9
+        ADD
+        PLO R9
+        BR CI3
+CI2:    GLO R8                  ; else x - 1, d += 2 (y - x) + 1
+        SMI 1
+        PLO R8
+        STR R2
+        GHI R8
+        SM
+        SHL
+        ADI 1
+        STR R2
+        GLO R9
+        ADD
+        PLO R9
+CI3:    GHI R8                  ; again while y &lt;= x
+        STR R2
+        GLO R8
+        SM
+        BDF CI1
+DONE:   IDL
+
+; SPAN: pixels from (R7.0, R7.1) right to (RA.0, R7.1) in color RA.1.
+; R7.0 ends at RA.0. Uses RE, RF in PLOT.
+SPAN:   GHI RA
+        SEP R4
+        .db HIGH(PLOT), LOW(PLOT)
+        GLO RA
+        STR R2
+        GLO R7
+        XOR
+        BZ SP9
+        INC R7
+        BR SPAN
+SP9:    SEP R5
+
+; PLOT: pixel (R7.0, R7.1) of the 160 x 120 x 8 bpp bitmap at BITMAP
+; to color D. The address is BITMAP + 160 y + x, and 160 y = 128 y +
+; 32 y. The six bytes for the card are pushed on the stack and sent
+; from there. No clipping: x must be 0-159, y 0-119. Uses RE, RF.
+PLOT:   STXD                    ; packet, last byte first: the color,
+        LDI VDATA0
+        STXD                    ; select VDATA0,
+        LDI BITMAP &gt;&gt; 16
+        STXD                    ; ADDR0 bits 16-23,
+        GLO R7                  ; RE = 128 y + x
+        STR R2
+        GHI R7
+        SHR
+        PHI RE                  ; y &gt;&gt; 1
+        LDI 0
+        SHRC                    ; y's low bit to bit 7
+        ADD
+        PLO RE
+        GHI RE
+        ADCI 0
+        PHI RE
+        GHI R7                  ; RF = 32 y (y &lt; 128)
+        SHR
+        SHR
+        SHR
+        PHI RF
+        GHI R7
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2                  ; RE += RF
+        GLO RE
+        ADD
+        PLO RE
+        GHI RF
+        STR R2
+        GHI RE
+        ADC
+        STXD                    ; bits 8-15,
+        GLO RE
+        STXD                    ; bits 0-7,
+        LDI ADDR0
+        STXD                    ; and select ADDR0
+        IRX
+        OUT 3
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 3
+        OUT 2
+        DEC R2                  ; R2 back where it was
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+SETUP:  .db L0, 16
+        .db 0x0D, 0x22, LOW(BITMAP), HIGH(BITMAP), BITMAP &gt;&gt; 16
+        .db 0, 0, 160, 0, 0, 0, 0, 0, 0, 120, 0
+        .db L1 + TYPE, 1, 0
+        .db 0xFF</pre></div>
+    <p>For radius 50, d stays between −67 and 62, so a byte read as signed holds it, and the sign is bit 7, tested with <code>ANI 0x80</code>. The updates are ordinary byte additions because two's complement makes the same bits right whatever the signs. <code>SPAN</code> is a loop of <code>PLOT</code> calls with the color in RA.1. The disc is 8,005 pixels, but the spans overlap near the 45-degree points, and the program makes 9,216 calls to <code>PLOT</code> in 836,292 instruction times, 7.5 s; drawing each span by setting <code>ADDR0</code> once and streaming its pixels, as <code>bars.asm</code> does, would be many times faster.</p>
+   </details></li>
+  <li><p><code>PLOT</code> computes 160 y every time. Write <code>PLOTT</code>, which looks 160 y up instead, in a table of 120 low bytes and 120 high bytes that the program builds in RAM at <code>0x7E00</code> when it starts, and redraw <code>plot.asm</code>'s picture with it. How much does it save a pixel, and what is now the biggest part of the cost?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex7-plott.asm" data-cap="Exercise 14.7, a solution."><pre>; ex7-plott.asm (chapter 14, exercise 7): plot.asm's border and
+; diagonal again, drawn by PLOTT, which looks 160 y up in a table that
+; the program builds at startup instead of computing it every pixel.
+
+BITMAP  = 0x10000               ; VRAM address of the bitmap
+ROWTAB  = 0x7E00                ; 160 y: low bytes at ROWTAB + y, high
+                                ; bytes at ROWTAB + 0x80 + y
+WHITE   = 15                    ; palette indices
+YELLOW  = 11
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(ROWTAB)        ; RA = ROWTAB + y, RB = 160 y
+        PHI RA
+        LDI 0
+        PLO RA
+        PHI RB
+        PLO RB
+TB1:    GLO RB
+        STR RA                  ; low byte
+        GLO RA
+        ORI 0x80
+        PLO RA
+        GHI RB
+        STR RA                  ; high byte, 0x80 on
+        GLO RA
+        ANI 0x7F
+        PLO RA
+        GLO RB                  ; RB += 160
+        ADI 160
+        PLO RB
+        GHI RB
+        ADCI 0
+        PHI RB
+        INC RA
+        GLO RA
+        XRI 120
+        BNZ TB1
+        LDI 0                   ; top and bottom rows
+        PLO R7
+PL1:    LDI 0
+        PHI R7
+        LDI WHITE
+        SEP R4
+        .db HIGH(PLOTT), LOW(PLOTT)
+        LDI 119
+        PHI R7
+        LDI WHITE
+        SEP R4
+        .db HIGH(PLOTT), LOW(PLOTT)
+        INC R7
+        GLO R7
+        XRI 160
+        BNZ PL1
+        LDI 0                   ; left and right columns
+        PHI R7
+PL2:    LDI 0
+        PLO R7
+        LDI WHITE
+        SEP R4
+        .db HIGH(PLOTT), LOW(PLOTT)
+        LDI 159
+        PLO R7
+        LDI WHITE
+        SEP R4
+        .db HIGH(PLOTT), LOW(PLOTT)
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 120
+        BNZ PL2
+        LDI 0                   ; the diagonal, x = y
+        PLO R7
+        PHI R7
+PL3:    LDI YELLOW
+        SEP R4
+        .db HIGH(PLOTT), LOW(PLOTT)
+PL4:    GLO R7
+        ADI 1
+        PLO R7
+        PHI R7
+        XRI 120
+        BNZ PL3
+DONE:   IDL
+
+; PLOTT: pixel (R7.0, R7.1) of the 160 x 120 x 8 bpp bitmap at
+; BITMAP to color D, as PLOT, with 160 y from the table at ROWTAB.
+; Uses RE, RF.
+PLOTT:  STXD                    ; packet, last byte first: the color,
+        LDI VDATA0
+        STXD                    ; select VDATA0,
+        LDI BITMAP &gt;&gt; 16
+        STXD                    ; ADDR0 bits 16-23,
+        GHI R7                  ; RF = ROWTAB + y
+        PLO RF
+        LDI HIGH(ROWTAB)
+        PHI RF
+        LDN RF                  ; low byte of 160 y, plus x
+        STR R2
+        GLO R7
+        ADD
+        PLO RE
+        GLO RF                  ; high byte, plus the carry
+        ORI 0x80
+        PLO RF
+        LDN RF
+        ADCI 0
+        STXD                    ; bits 8-15,
+        GLO RE
+        STXD                    ; bits 0-7,
+        LDI ADDR0
+        STXD                    ; and select ADDR0
+        IRX
+        OUT 3
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 3
+        OUT 2
+        DEC R2                  ; R2 back where it was
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+SETUP:  .db L0, 16
+        .db 0x0D, 0x22, LOW(BITMAP), HIGH(BITMAP), BITMAP &gt;&gt; 16
+        .db 0, 0, 160, 0, 0, 0, 0, 0, 0, 120, 0
+        .db L1 + TYPE, 1, 0
+        .db 0xFF</pre></div>
+    <p>The table has the low byte of 160 y at <code>0x7E00</code> + y and the high byte at <code>0x7E80</code> + y, so one <code>ORI 0x80</code> moves the pointer from one to the other without touching the high byte or DF, and the carry from adding x survives into the <code>ADCI 0</code>. Building it takes 2,402 instruction times. A pixel now costs 65 instruction times with the call, 17 fewer than <code>PLOT</code>'s 82, and the picture takes 50,497 instruction times instead of 59,651. Of the 65, 33 are the SCRT call and return, so the call is now the largest single cost; a program that plots in bulk would put the plot inline in its loop or make it a fast call (chapter 8).</p>
+   </details></li>
+  <li><p>Harder: double buffering. Make a 16 × 16 square bounce round the 160 × 120 × 8 bpp picture so that the screen never shows a half-drawn step. Keep two bitmaps, at <code>0x10000</code> and <code>0x20000</code>. While one is on screen, draw in the other: rub out the square where that page last had it, draw it at its new place, then flip L0's <code>BASE</code> to that page using chapter 13's <code>AUTO</code> and <code>COMMIT</code>. What must the program wait for before it starts on the next step, and why?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex8-flip.asm" data-cap="Exercise 14.8, a solution."><pre>; ex8-flip.asm (chapter 14, exercise 8): double buffering. A 16 x 16
+; square bounces round the 160 x 120 x 8 bpp picture. Each step is
+; drawn into the bitmap that is not on screen, then L0's BASE is
+; flipped with AUTO off and COMMIT, so only finished pictures show.
+
+PAGEA   = 0x10000               ; the two bitmaps; they differ only in
+PAGEB   = 0x20000               ; BASE bits 16-23
+COLOR   = 226                   ; 16 + 36 x 5 + 6 x 5: ffff00
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI 20                  ; R7 = the square's corner, x and y
+        PLO R7
+        LDI 10
+        PHI R7
+        LDI 1                   ; R8 = its steps, x and y
+        PLO R8
+        PHI R8
+        LDI PAGEB &gt;&gt; 16         ; R9.0 = the page to draw in, 1 or 2
+        PLO R9
+FL1:    GLO R9                  ; RD = OLD + 2 x (page - 1)
+        SMI 1
+        SHL
+        ADI LOW(OLD)
+        PLO RD
+        LDI HIGH(OLD)
+        PHI RD
+        LDA RD                  ; rub out what this page last showed
+        PLO RA
+        LDN RD
+        PHI RA
+        LDI 0
+        SEP R4
+        .db HIGH(SQUARE), LOW(SQUARE)
+        GLO R8                  ; x one step; turn round at 0 and 144
+        STR R2
+        GLO R7
+        ADD
+        PLO R7
+        BZ FL2
+        XRI 144
+        BNZ FL3
+FL2:    GLO R8
+        SDI 0
+        PLO R8
+FL3:    GHI R8                  ; y the same, at 0 and 104
+        STR R2
+        GHI R7
+        ADD
+        PHI R7
+        BZ FL4
+        XRI 104
+        BNZ FL5
+FL4:    GHI R8
+        SDI 0
+        PHI R8
+FL5:    GLO R7                  ; draw it at its new place
+        PLO RA
+        GHI R7
+        PHI RA
+        LDI COLOR
+        SEP R4
+        .db HIGH(SQUARE), LOW(SQUARE)
+        GHI R7                  ; and remember the place
+        STR RD
+        DEC RD
+        GLO R7
+        STR RD
+        LDI L0 + BASE + 2       ; show this page from the next blank
+        STR R2
+        OUT 3
+        DEC R2
+        GLO R9
+        STR R2
+        OUT 2
+        DEC R2
+        LDI CTRL
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0x05                ; COMMIT, DISPLAY on, AUTO off
+        STR R2
+        OUT 2
+        DEC R2
+FL6:    INP 3                   ; wait until the flip has happened:
+        ANI 0x08                ; the other page is still on screen
+        BNZ FL6                 ; until STATUS.COMMIT clears
+        GLO R9                  ; draw in the other page next
+        XRI 3
+        PLO R9
+        BR FL1
+
+        .page                   ; SQUARE's loop must not cross a page
+; SQUARE: a 16 x 16 square in color D, top left at (RA.0, RA.1), in
+; the bitmap whose address bits 16-23 are R9.0. Uses RB, RC, and RF
+; (here and in SETADDR).
+SQUARE: PHI RB                  ; the color
+        GLO RA                  ; RC = 128 y + x
+        STR R2
+        GHI RA
+        SHR
+        PHI RC
+        LDI 0
+        SHRC
+        ADD
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        GHI RA                  ; RF = 32 y
+        SHR
+        SHR
+        SHR
+        PHI RF
+        GHI RA
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2                  ; RC += RF
+        GLO RC
+        ADD
+        PLO RC
+        GHI RF
+        STR R2
+        GHI RC
+        ADC
+        PHI RC
+        LDI 16                  ; rows
+        PLO RB
+SQ1:    GLO R9
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        GHI RB
+        STR R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        GLO RC                  ; the next row, 160 bytes on
+        ADI 160
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        DEC RB
+        GLO RB
+        BNZ SQ1
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; L0 the bitmap, at PAGEA; L1 off; AUTO off and a COMMIT, so the
+; layer registers apply together at the first blank.
+SETUP:  .db L0, 16
+        .db 0x0D, 0x22, LOW(PAGEA), HIGH(PAGEA), PAGEA &gt;&gt; 16
+        .db 0, 0, 160, 0, 0, 0, 0, 0, 0, 120, 0
+        .db L1 + TYPE, 1, 0
+        .db CTRL, 1, 0x05
+        .db 0xFF
+
+; Where each page last had the square drawn, x and y: page A, page B
+OLD:    .db 20, 10, 20, 10</pre></div>
+    <p>The two pages differ only in <code>BASE</code>'s third byte, so a flip is one register write followed by <code>COMMIT</code>. After the commit the program waits for <code>STATUS</code> bit 3 (<code>COMMIT</code>) to clear. Until then the page that was drawn last is not yet on screen and the other one still is, and the next step draws into that other one; starting early would erase the square on the page being shown. Each page has to rub out its own old square, two steps old, which is why there are two remembered positions in <code>OLD</code>. A step costs 3,326 instruction times, more than a frame, so the square moves at about 30 steps a second, a flip every second frame; the test checks at every frame that the page on screen holds exactly one complete square. <code>SQUARE</code>'s loop would cross a page boundary where it falls, so a <code>.page</code> moves the routine to the start of the next page (chapter 2).</p>
+   </details></li>
+ </ol>
+ <p>Chapter 15 builds pictures out of tiles instead of single pixels. It keeps everything from this chapter about layers, depths, palette indices, <code>PAL_OFFSET</code> and transparency, and puts a map between the layer and its pixels.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch13-frames.html" rel="prev">← Chapter 13: Frames, the vertical blank and interrupts</a> · <a href="index.html">Contents</a> · <a href="ch15-tiles.html" rel="next">Chapter 15: Tiles, maps and layers →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch14-bitmaps/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

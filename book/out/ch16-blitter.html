@@ -1,0 +1,4131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The blitter and the window · Programming the 1802</title>
+<meta name="claude:search" content="The blitter and the window · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 16 of a book on programming the RCA CDP1802 on an AVI ELF II: the COSMAC VDP's blitter, fills and copies of rectangles in VRAM, BUSY, metacells drawn by one blit, a field kept both in VRAM and in RAM, the WINDOW register and an iris, and a shape moved over a bitmap by transparent copies.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 16 · Part III: Video</div>
+    <h1>The blitter and the window</h1>
+    <p class="stand">The card can fill and copy rectangles of its own memory while the 1802 does something else. Here it clears a 9,600-byte map for 92 instruction times, draws a 16 × 16 cell with <b>one blit of nine bytes</b>, opens the picture like a camera's iris, and moves a ball over a bitmap without leaving a trail.</p>
+   </div>
+   <figure class="shot">
+    <img src="img/ch16-blitter/hero.png" width="640" height="480" alt="A field of 40 by 30 square cells on a black floor dotted with grey, walled in red brick. Two rooms of brick walls stand inside it, each holding three cyan gems, with a gap in each room's wall and a yellow cursor bracket on the wall cell beside the gap of the second.">
+    <figcaption>paint.asm after a few minutes at the keypad: every cell that is not floor is one blit from a library of four, and the floor is one fill.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#engine">The blitter</a><a href="#busy">BUSY</a><a href="#cost">Two clears</a><a href="#metacells">Metacells</a><a href="#drawc">DRAWC</a><a href="#paint">Kept twice</a><a href="#window">The window</a><a href="#iris">An iris</a><a href="#stamp">A stamp</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="engine"><div class="wrap"><div class="col">
+ <h2>A copy engine inside the card</h2>
+ <p>Every byte that reached VRAM in the last four chapters went there through <code>OUT 2</code>, one instruction time each at best. A frame is 1,866 instruction times, so an 1802 that did nothing else could write at most 1,866 bytes of VRAM between one vertical blank and the next, and a real program has other work in every frame. <code>STREAM</code>, chapter 12's unrolled loop, spends 13 instruction times on every 8 bytes. Chapter 15's tile map for a whole screen is 80 × 60 entries of 2 bytes, 9,600 bytes, and the next section measures the 1802 taking almost ten frames to rewrite it.</p>
+ <p>The card has a second way to change VRAM. Its <dfn>blitter</dfn> fills a rectangle of VRAM with one byte value, or copies a rectangle from one place in VRAM to another, and the 1802's part in it is to describe the rectangle. One such operation is a <dfn>blit</dfn>. The description lives in sixteen registers, <code>0x60</code> to <code>0x6F</code>, which <code>card.asm</code> has named since chapter 12:</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Register</th><th>Address</th><th>Holds</th></tr></thead>
+  <tbody>
+   <tr><td><code>BLT_SRC</code></td><td><code>0x60</code>-<code>0x62</code></td><td>the first byte to copy from, a 24-bit VRAM address, low byte first</td></tr>
+   <tr><td><code>BLT_DST</code></td><td><code>0x63</code>-<code>0x65</code></td><td>the first byte to write, the same way</td></tr>
+   <tr><td><code>BLT_W</code></td><td><code>0x66</code>-<code>0x67</code></td><td>the width of the rectangle in bytes</td></tr>
+   <tr><td><code>BLT_H</code></td><td><code>0x68</code>-<code>0x69</code></td><td>its height in rows</td></tr>
+   <tr><td><code>BLT_SSTRIDE</code></td><td><code>0x6A</code>-<code>0x6B</code></td><td>bytes from the start of one source row to the next</td></tr>
+   <tr><td><code>BLT_DSTRIDE</code></td><td><code>0x6C</code>-<code>0x6D</code></td><td>the same for the destination</td></tr>
+   <tr><td><code>BLT_VALUE</code></td><td><code>0x6E</code></td><td>the byte a fill writes, or the byte a transparent copy skips</td></tr>
+   <tr><td><code>BLT_OP</code></td><td><code>0x6F</code></td><td>writing it starts the operation: 0 fill, 1 copy, 2 copy skipping <code>BLT_VALUE</code>; 3 to 255 do nothing</td></tr>
+  </tbody>
+ </table></div>
+ <p>A rectangle here is <code>BLT_H</code> rows of <code>BLT_W</code> bytes. Row i of the destination starts at <code>BLT_DST</code> + i × <code>BLT_DSTRIDE</code>, and row i of the source at <code>BLT_SRC</code> + i × <code>BLT_SSTRIDE</code>. Everything is counted in bytes, since the blitter knows nothing about layers, pixels or map entries, and an address that runs past the end of VRAM wraps round to the start, as every VRAM address does (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">SPEC</a> 4.3 and 4.6).</p>
+ <figure>
+  <svg viewBox="0 0 640 230" role="img" aria-label="VRAM drawn as lines of 20 bytes, each line following on from the one above. A shaded rectangle three lines high and five bytes wide starts at the address BLT_DST. Brackets mark BLT_W = 5 across the top of the rectangle, BLT_H = 3 down its side, and BLT_DSTRIDE = 20 across a whole line of the drawing.">
+   <g font-family="JetBrains Mono, monospace" font-size="13" fill="currentColor">
+    <g stroke="currentColor" stroke-width="1" opacity="0.35" fill="none">
+     <path d="M60 40 H580 M60 70 H580 M60 100 H580 M60 130 H580 M60 160 H580 M60 190 H580"/>
+     <path d="M60 40 V190 M86 40 V190 M112 40 V190 M138 40 V190 M164 40 V190 M190 40 V190 M216 40 V190 M242 40 V190 M268 40 V190 M294 40 V190 M320 40 V190 M346 40 V190 M372 40 V190 M398 40 V190 M424 40 V190 M450 40 V190 M476 40 V190 M502 40 V190 M528 40 V190 M554 40 V190 M580 40 V190"/>
+    </g>
+    <rect x="216" y="70" width="130" height="90" fill="#3aa655" opacity="0.35"/>
+    <g stroke="currentColor" stroke-width="1.5" fill="none">
+     <path d="M216 58 H346 M216 52 V64 M346 52 V64"/>
+     <path d="M362 70 V160 M356 70 H368 M356 160 H368"/>
+     <path d="M60 202 H580 M60 196 V208 M580 196 V208"/>
+    </g>
+    <text x="281" y="48" text-anchor="middle">BLT_W = 5</text>
+    <text x="372" y="120">BLT_H = 3</text>
+    <text x="212" y="36" text-anchor="end">BLT_DST</text>
+    <path d="M214 38 L226 68" stroke="currentColor" fill="none"/>
+    <text x="320" y="224" text-anchor="middle">BLT_DSTRIDE = 20</text>
+   </g>
+  </svg>
+  <figcaption>A blit's rectangle, with VRAM drawn 20 bytes to a line so that the destination stride is the width of the drawing. In a program the stride is often the width of whatever it keeps in VRAM, such as 160 for a text map.</figcaption>
+ </figure>
+ <p>A data write moves the selection on by one, so a program that selects <code>BLT_DST</code> and writes thirteen bytes fills in the destination, the size, both strides and the value, and its thirteenth byte lands in <code>BLT_OP</code> and starts the fill. That is a table for chapter 12's <code>WREGS</code>, and the first program is two such tables.</p>
+ <div class="listing" data-file="firstblit.asm" data-cap="Listing 16.1, firstblit.asm. Two fills on the power-on text screen, each one WREGS table."><pre>; firstblit.asm (chapter 16): two blitter fills on the power-on text
+; screen. The first writes 0x20 into 10 rows of 40 bytes, which is a
+; block of spaces on green 20 cells wide; the second writes 0x1B into
+; every other byte of row 0, the attributes, so the banner's row turns
+; bright yellow on red. Then IDL.
+
+BOXAT   = 8 * 160 + 2 * 20      ; row 8, column 20 of the text map
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(BOX)
+        PHI RA
+        LDI LOW(BOX)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; until the first fill is done
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; past the 0xFF, at BANNER
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+DONE:   IDL
+
+        .page                   ; the shared routines, in one page
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; Thirteen bytes from BLT_DST to BLT_OP: the destination, W and H, the
+; two strides, the value, and the operation, whose write starts it.
+BOX:    .db BLT_DST, 13, LOW(BOXAT), HIGH(BOXAT), 0
+        .db 40, 0, 10, 0        ; 40 bytes wide, 10 rows
+        .db 0, 0, 160, 0        ; no source; rows 160 bytes apart
+        .db 0x20, 0             ; the value; BLT_OP 0, fill
+        .db 0xFF
+BANNER: .db BLT_DST, 13, 1, 0, 0 ; the attribute of cell 0
+        .db 1, 0, 80, 0         ; 1 byte wide, 80 rows
+        .db 0, 0, 2, 0          ; each "row" 2 bytes on
+        .db 0x1B, 0             ; yellow on red; fill
+        .db 0xFF</pre></div>
+ <p>When it runs, the screen keeps its power-on blue, row 0 turns red with the banner <code>COSMAC VDP v0.2  256K</code> in bright yellow, and a green block 20 cells wide and 10 rows deep appears with its top left corner at row 8, column 20. Then the 1802 stops at <code>IDL</code>.</p>
+ <figure>
+  <img src="img/ch16-blitter/firstblit.png" width="640" height="480" alt="The blue power-on text screen. Row 0 is red, with the banner COSMAC VDP v0.2 256K in yellow; a solid green rectangle sits left of center, from a quarter of the way down to above the middle.">
+  <figcaption>firstblit.asm. Both changes are fills. One writes every byte of a rectangle, the other every second byte of one text row.</figcaption>
+ </figure>
+ <p>The green block is a fill with no regard for what the bytes mean. The text map at <code>0x00000</code> holds a character and then an attribute for each cell, 160 bytes a row, and the fill writes <code>0x20</code> into 40 consecutive bytes of each of ten rows. Every character in the block becomes <code>0x20</code>, a space, and every attribute becomes <code>0x20</code>, black on green, so the block shows as solid green. The coincidence that the code for a space is also a usable attribute is what makes one fill enough; with any other color it is not, which the first exercise takes up.</p>
+ <p>The banner's row is a fill whose rectangle is one byte wide and 80 rows high, with a destination stride of 2. Its "rows" are the 80 attributes of text row 0, at <code>0x00001</code>, <code>0x00003</code> and so on up to <code>0x0009F</code>, and the characters between them are never touched. A stride is only the distance between the starts of two runs of bytes, and with runs of one byte it picks out every second, fourth or 160th byte of VRAM. Both tables send 0 for <code>BLT_SSTRIDE</code>, which a fill does not use, because it sits between <code>BLT_H</code> and <code>BLT_DSTRIDE</code> in the run.</p>
+</div></div></section>
+
+<section id="busy"><div class="wrap"><div class="col">
+ <h2>Starting, waiting, and BUSY</h2>
+ <p>The write to <code>BLT_OP</code> is the only thing that starts the blitter. The other fifteen registers can be written in any order and at any time while the blitter is idle, and they keep their values afterwards, so a second blit that differs from the first only in its destination needs only the destination and <code>BLT_OP</code> written again. The programs here set the registers that never change once, at startup, and for each blit send the few bytes that do.</p>
+ <p>Between the start of an operation and its end, bit 6 of STATUS, <code>BUSY</code>, reads 1. While it does, the card ignores every write to the blitter's registers. It does not queue them, and nothing reports that they were lost. A program that starts a blit and at once writes the registers for the next one can have some of those writes land after the first blit ends and some disappear, and the second blit then runs with a mixture of old and new values. So every program here waits for <code>BUSY</code> to clear before it writes a blitter register, with <code>BWAIT</code>, the second routine in <code>book/lib/waitvb.asm</code>, the file chapter 13 introduced:</p>
+ <div class="listing" data-from="firstblit.asm" data-cap="Excerpt from firstblit.asm. BWAIT, from book/lib/waitvb.asm."><pre>; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5</pre></div>
+ <p>The loop is 3 instruction times a pass. <code>INP 3</code> reads STATUS whatever register is selected, so the wait does not disturb a selection a program is in the middle of, and it leaves a copy of STATUS at M(R2) as every <code>INP</code> does. <code>ANI BUSY</code> keeps bit 6.</p>
+ <p>How long a blit takes is something the specification deliberately leaves open. SPEC 4.6 sets no speed, and says only that programs must poll <code>BUSY</code> or take the blitter-done interrupt and must not count on how long an operation takes. The model behind the emulator takes the opposite extreme and finishes each operation inside the <code>OUT</code> that writes <code>BLT_OP</code>, so in the emulator <code>BUSY</code> never reads 1 and <code>BWAIT</code> returns from its first pass. Every program below would therefore run in the emulator with its waits deleted, and on an ELF II with the card could lose register writes, or whole blits, depending on how long each blit happened to take.</p>
+ <p>The rule about VRAM is milder. <code>VDATA0</code> and <code>VDATA1</code> may be used while a blit runs, and the card applies the accesses in the order the 1802 made them, so a write through <code>VDATA0</code> sent after a blit started is queued behind the blit. A read while <code>BUSY</code> is set returns an undefined byte (SPEC 4.3). A program that wants to know what is on the screen should not ask VRAM, for that reason and because reading VRAM is slow, and the paint program later in the chapter keeps its own record in RAM instead.</p>
+ <p>There are two other ways to wait, neither used here. Bit 2 of <code>IRQ_STATUS</code> latches when a blit finishes, and with bit 2 of <code>IRQ_ENABLE</code> set it pulls /INT, so an interrupt routine in the shape of chapter 13's can start the next blit from a queue. And <code>FLAG_SRC</code> = 2 puts <code>BUSY</code> on /FLAG, which reaches the 1802 as EF2, so that <code>BW: B2 BW</code> waits at one instruction time a pass. That costs the vertical blank's signal on EF2, which is why the book keeps <code>FLAG_SRC</code> at its default.</p>
+</div></div></section>
+
+<section id="cost"><div class="wrap"><div class="col">
+ <h2>Clearing a map two ways</h2>
+ <p>The measurement that justifies the blitter is a clear of chapter 15's full-screen tile map. The next program sets up layer 1 as a 4 bpp tile map of 80 × 60 entries at VRAM <code>0x04000</code>, with its tile patterns at <code>0x10000</code>, and then clears the map with bricks by <code>STREAM</code> and with floor by one fill, one after the other each time IN is pressed. The setup is a routine, <code>INIT</code>, which the rest of the chapter's tile programs share:</p>
+ <div class="listing" data-from="clearcost.asm" data-cap="Excerpt from clearcost.asm. INIT, the same in every tile program of the chapter."><pre>; INIT: the tiles at TILES, the metacell library at LIBRARY, layer 1 a
+; 4 bpp tile map at MAP, the map filled with floor by the blitter,
+; which is left set up for metacells. Uses RA, RB, RC.
+INIT:   LDI LOW(TILES)
+        PLO RC
+        LDI HIGH(TILES)
+        PHI RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(TILED)
+        PHI RA
+        LDI LOW(TILED)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 4 * 32 / 8          ; four tiles
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI LOW(LIBRARY)
+        PLO RC
+        LDI HIGH(LIBRARY)
+        PHI RC
+        LDI LIBRARY &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(METAD)
+        PHI RA
+        LDI LOW(METAD)
+        PLO RA
+        LDI 4 * 8 / 8           ; four metacells (RB.1 is
+        PLO RB                  ; 0 after STREAM)
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(INITREGS)
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; the fill must end before BLT_W
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and BLT_H change: METAREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5</pre></div>
+ <p><code>INIT</code> streams four tiles to <code>TILES</code> and the 32-byte metacell library to <code>LIBRARY</code> (the library is the next section's subject), and then sends one <code>WREGS</code> table, <code>INITREGS</code>. Its first line makes the backdrop black. The next four set layer 1's sixteen registers in one run. <code>TYPE</code> <code>0x0B</code> is a tile layer at 4 bpp, <code>SCALE</code> 0 is ×1, <code>BASE</code> is the map, <code>PATTERN</code> <code>0x0100</code> puts the tiles at <code>0x10000</code>, <code>STRIDE</code> 160 and <code>ROWS</code> 60 give the map its 80 × 60 entries, and the scroll and palette offset are 0. Being shadowed, they reach the screen together at the next vertical blank. The last three lines of the table are a fill of the whole map, 160 bytes wide and 60 rows high, with both strides set as well. The source stride of 4 and the destination stride of 160 are what every metacell blit later needs; the fill itself uses only the second. Before <code>METAREGS</code> sets the width and height to a metacell's 4 and 2, <code>INIT</code> calls <code>BWAIT</code>, because those two writes would be ignored if the fill were still running.</p>
+ <p>The fill writes 0 into all 9,600 bytes, which makes every map entry <code>0x0000</code>, tile 0 in palette bank 0 with no flips. That is why the floor is tile 0. A fill writes one value into every byte, so the only map entries a fill can produce are those whose two bytes are equal, <code>0x0000</code>, <code>0x0101</code>, <code>0x0202</code> and so on, and of those only <code>0x0000</code> means tile 0 in bank 0 with no flips. SNAKE makes the same choice for the same reason, clearing its layer 1 to tile 0, which is transparent there.</p>
+ <div class="listing" data-file="clearcost.asm" data-cap="Listing 16.2, clearcost.asm. The map cleared by STREAM and by a fill, alternately, one per press of IN."><pre>; clearcost.asm (chapter 16): the same 80 x 60 tile map, 9,600 bytes,
+; cleared two ways. First STREAM writes it with bricks from a row
+; built in RAM, which you can watch come down the screen; press IN
+; and one blitter fill makes it floor again; IN once more, bricks.
+
+MAP     = 0x04000               ; layer 1's map: 80 x 60 entries, 160 bytes a row
+LIBRARY = 0x09000               ; the metacells: 8 bytes each
+TILES   = 0x10000               ; the tile patterns: 32 bytes each
+FLOOR   = 0                     ; the metacell types
+WALL    = 1
+GEM     = 2
+CURSOR  = 3
+ROW     = 0x7000                ; 160 bytes: one map row of bricks
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(INIT), LOW(INIT)
+        LDI HIGH(ROW)           ; the row: 80 entries of tile 1
+        PHI RA
+        LDI LOW(ROW)
+        PLO RA
+CC1:    LDI 0x01
+        STR RA
+        INC RA
+        LDI 0x00
+        STR RA
+        INC RA
+        GLO RA
+        XRI LOW(ROW + 160)
+        BNZ CC1
+CC2:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+SCLEAR: LDI LOW(MAP)            ; the clear by STREAM
+        PLO RC
+        LDI HIGH(MAP)
+        PHI RC
+        LDI MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI 60                  ; sixty rows; ADDR0 runs on
+        PLO R7
+CC3:    LDI HIGH(ROW)
+        PHI RA
+        LDI LOW(ROW)
+        PLO RA
+        LDI 160 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        DEC R7
+        GLO R7
+        BNZ CC3
+SDONE:  SEP R4
+        .db HIGH(WAITIN), LOW(WAITIN)
+        SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+FCLEAR: LDI HIGH(FILL)          ; the clear by the blitter
+        PHI RA
+        LDI LOW(FILL)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+FDONE:  SEP R4
+        .db HIGH(WAITIN), LOW(WAITIN)
+        BR CC2
+
+; WAITIN: wait for IN to be pressed and let go.
+WAITIN: BN4 WAITIN
+WI1:    B4 WI1
+        SEP R5
+
+; INIT: the tiles at TILES, the metacell library at LIBRARY, layer 1 a
+; 4 bpp tile map at MAP, the map filled with floor by the blitter,
+; which is left set up for metacells. Uses RA, RB, RC.
+INIT:   LDI LOW(TILES)
+        PLO RC
+        LDI HIGH(TILES)
+        PHI RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(TILED)
+        PHI RA
+        LDI LOW(TILED)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 4 * 32 / 8          ; four tiles
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI LOW(LIBRARY)
+        PLO RC
+        LDI HIGH(LIBRARY)
+        PHI RC
+        LDI LIBRARY &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(METAD)
+        PHI RA
+        LDI LOW(METAD)
+        PLO RA
+        LDI 4 * 8 / 8           ; four metacells (RB.1 is
+        PLO RB                  ; 0 after STREAM)
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(INITREGS)
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; the fill must end before BLT_W
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and BLT_H change: METAREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+        .page                   ; the shared routines, in one page
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; The fill: the destination, W and H, then BLT_VALUE and BLT_OP. The
+; strides are as INIT left them.
+FILL:   .db BLT_DST, 7, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16, 160, 0, 60, 0
+        .db BLT_VALUE, 2, FLOOR, 0
+        .db 0xFF
+
+; The four tiles, 4 bpp: each hex digit is a pixel, a palette index
+; in bank 0 (the 16 basic colors). Tile 0 is the floor, so a map of
+; zeros is a floor.
+TILED:  .db 0x00, 0x00, 0x00, 0x00 ; 0 floor: black, a grey dot
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x08, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x88, 0x88, 0x88, 0x88 ; 1 brick: red, grey mortar
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x88, 0x88, 0x88, 0x88
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x00, 0x00, 0x00, 0x06 ; 2 a quarter of a gem
+        .db 0x00, 0x00, 0x00, 0x6F
+        .db 0x00, 0x00, 0x06, 0xFE
+        .db 0x00, 0x00, 0x6F, 0xEE
+        .db 0x00, 0x06, 0xFE, 0xEE
+        .db 0x00, 0x6F, 0xEE, 0xEE
+        .db 0x06, 0xFE, 0xEE, 0xEE
+        .db 0x6F, 0xEE, 0xEE, 0xEE
+        .db 0xBB, 0xBB, 0xB0, 0x00 ; 3 a corner of the cursor
+        .db 0xBB, 0xBB, 0xB0, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+
+; The metacell library: four map entries a cell (top left, top right,
+; bottom left, bottom right), little-endian. 0x0400 flips a tile
+; left to right, 0x0800 top to bottom.
+METAD:  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; floor
+        .db 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00 ; wall
+        .db 0x02, 0x00, 0x02, 0x04, 0x02, 0x08, 0x02, 0x0C ; gem
+        .db 0x03, 0x00, 0x03, 0x04, 0x03, 0x08, 0x03, 0x0C ; cursor
+
+; DRAWC's blit: select BLT_SRC, the source, the destination, select
+; BLT_OP, 1 (copy). DRAWC fills in the bytes that change.
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+
+        .db BACKDROP, 1, 0      ; black
+        .db L1, 16, 0x0B, 0     ; layer 1: tiles, 4 bpp, x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; BASE
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN
+        .db 160, 0, 0, 0, 0, 0, 0, 60, 0 ; STRIDE, scroll, offset, ROWS
+        .db BLT_DST, 13, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; fill the map:
+        .db 160, 0, 60, 0, 4, 0, 160, 0 ; W, H, the two strides
+        .db FLOOR, 0            ; BLT_VALUE; BLT_OP 0, go
+        .db 0xFF
+METAREGS:
+
+        .db BLT_W, 4, 4, 0, 2, 0 ; a metacell: 4 bytes, 2 rows
+        .db 0xFF</pre></div>
+ <p>Run it. Red brick comes down the screen from the top, fast enough to see as a sweep and too fast to follow; the field below the moving edge is the black, grey-dotted floor. Press IN and the whole screen is floor again at once; press it again and the bricks come down again.</p>
+ <figure>
+  <img src="img/ch16-blitter/clearhalf.png" width="640" height="480" alt="The top half of the screen covered in red brick, the bottom half black with a fine grid of grey dots; the boundary is a horizontal line a little above the middle, with a step in it partway across.">
+  <figcaption>The model's picture 9,000 instruction times into the clear by STREAM. The card draws whatever the map holds as the raster reaches it, and for almost ten frames the map is part bricks and part floor.</figcaption>
+ </figure>
+ <p>From <code>SCLEAR</code> to <code>SDONE</code> the 1802 spends 18,301 instruction times, 9.8 frames. Inside <code>STREAM</code>, 1,200 groups of 8 bytes at 13 each come to 15,600. Each of the 60 rows adds 44, for pointing RA at the row, setting the count, the call and return, <code>STREAM</code>'s two <code>SEX</code> instructions and the loop round it, which is 2,640 more, and the <code>SETADDR</code> call and the few instructions before the loop make up the remaining 61. Even an unrolled run of 9,600 <code>OUT 2</code> instructions, which would take up 9,600 bytes of the ELF II's 32 KB to hold, would need 9,600 instruction times, more than five frames.</p>
+ <p>From <code>FCLEAR</code> to <code>FDONE</code> the fill takes 92 instruction times, 4 to point RA at <code>FILL</code>, 33 for the call and return, and 55 inside <code>WREGS</code> for two runs of registers carrying nine bytes between them. That is a 199th of the time the clear by <code>STREAM</code> took, and none of the 92 depends on the size of the rectangle, so a fill of a single byte would cost the same. On the card the 1802 learns that the fill is over only when <code>BUSY</code> clears, but until it needs the blitter again it is free to work on something else.</p>
+</div></div></section>
+
+<section id="metacells"><div class="wrap"><div class="col">
+ <h2>Metacells: one cell, one blit</h2>
+ <p>An 8 × 8 tile is small for a game piece on a 640 × 480 screen. SNAKE, and chapter 17's game, work on a field of 16 × 16 cells instead, 40 across and 30 down. Each cell is four tiles in a square, four map entries in two rows of the map. For the cell in row r and column c, the top two entries are the 4 bytes at <code>MAP</code> + 320 r + 4 c, because a cell row is two map rows of 160 bytes, and a cell is two entries of 2 bytes across. The bottom two entries are 160 bytes further on.</p>
+ <p>Writing those 8 bytes through <code>VDATA0</code> needs two <code>SETADDR</code> calls, since the two rows are not next to each other, and each call costs 54 instruction times before the first of the eight <code>OUT</code>s has been sent. The blitter can write them with one copy, if the 8 bytes already exist somewhere in VRAM. So at startup the program streams the 8 bytes of every kind of cell it will ever draw into a <dfn>metacell</dfn> library at <code>LIBRARY</code>, <code>0x09000</code>, and draws a cell by copying its library entry onto the map.</p>
+ <figure>
+  <svg viewBox="0 0 640 200" role="img" aria-label="On the left, a library entry: eight bytes in a row at LIBRARY plus 8 times the type, labelled TL, TR, BL and BR, two bytes each. The blitter reads them as two rows of four bytes, 4 bytes apart. On the right, part of the layer 1 map, where TL and TR land at MAP plus 320 r plus 4 c and BL and BR 160 bytes further on, in the next map row.">
+   <g font-family="JetBrains Mono, monospace" font-size="13" fill="currentColor">
+    <g stroke="currentColor" stroke-width="1.5" fill="none">
+     <rect x="20" y="50" width="240" height="34"/>
+     <path d="M80 50 V84 M140 50 V84 M200 50 V84"/>
+     <rect x="420" y="50" width="120" height="34"/><rect x="420" y="120" width="120" height="34"/>
+     <path d="M480 50 V84 M480 120 V154"/>
+     <path d="M140 92 C 220 150, 330 160, 410 140" marker-end="url(#h16)"/>
+     <path d="M140 42 C 220 10, 330 10, 410 60" marker-end="url(#h16)"/>
+    </g>
+    <path d="M400 40 H600 M400 106 H600 M400 172 H600" stroke="currentColor" opacity="0.3"/>
+    <rect x="20" y="50" width="120" height="34" fill="#3aa655" opacity="0.3"/>
+    <rect x="420" y="50" width="120" height="34" fill="#3aa655" opacity="0.3"/>
+    <text x="50" y="72" text-anchor="middle">TL</text><text x="110" y="72" text-anchor="middle">TR</text>
+    <text x="170" y="72" text-anchor="middle">BL</text><text x="230" y="72" text-anchor="middle">BR</text>
+    <text x="450" y="72" text-anchor="middle">TL</text><text x="510" y="72" text-anchor="middle">TR</text>
+    <text x="450" y="142" text-anchor="middle">BL</text><text x="510" y="142" text-anchor="middle">BR</text>
+    <text x="20" y="106">LIBRARY + 8 × type</text>
+    <text x="420" y="34">MAP + 320 r + 4 c</text>
+    <text x="548" y="142">+ 160</text>
+    <text x="320" y="190" text-anchor="middle" font-family="Literata, serif">BLT_W 4, BLT_H 2, BLT_SSTRIDE 4, BLT_DSTRIDE 160</text>
+   </g>
+   <defs><marker id="h16" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+  </svg>
+  <figcaption>A metacell blit. The library keeps a cell's four entries in a row; a source stride of 4 makes them two rows of 4 bytes, and a destination stride of 160 puts the second row under the first on the map.</figcaption>
+ </figure>
+ <p>The copy is 4 bytes wide and 2 rows high, with a source stride of 4 and a destination stride of 160. Those four values are the same for every cell, and <code>INIT</code> leaves them set. What changes from one cell to the next is the source, which says what to draw, and the destination, which says where, and these are six consecutive registers, <code>BLT_SRC</code> at <code>0x60</code> to <code>0x62</code> and <code>BLT_DST</code> at <code>0x63</code> to <code>0x65</code>. One select and six data writes set both, then a select of <code>BLT_OP</code> and a write of 1 start the copy. Nine bytes go to the card for each cell, and the program keeps them as a record in RAM, <code>BLK</code>, that it fills in and then streams with <code>SEX RF</code> and nine <code>OUT</code>s:</p>
+ <div class="listing" data-from="cells.asm" data-cap="Excerpt from cells.asm. The nine bytes of a metacell blit; DRAWC fills in the source's low byte and the destination's low and middle bytes."><pre>; DRAWC's blit: select BLT_SRC, the source, the destination, select
+; BLT_OP, 1 (copy). DRAWC fills in the bytes that change.
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1</pre></div>
+ <p>The first byte and the eighth go to the control port and select a register, the others go to the data port, and each <code>OUT</code> moves RF on to the next. Its fixed bytes never change. The library and the map are both in the first 64 KB of VRAM, so the high byte of each address is 0, and the source's middle byte is always <code>HIGH(LIBRARY)</code>.</p>
+ <p>The library itself is four cells of 8 bytes, built from four tiles. A tile at 4 bpp is 32 bytes, four bytes a row, and since each pixel is a nibble, each hex digit in the source is one pixel. The listing of the tiles is a picture of them, if you read the digits as palette indices, where 8 is grey, 1 red, 6 cyan, E bright cyan, F white and B bright yellow, all in bank 0, the sixteen basic colors at the bottom of the power-on palette.</p>
+ <div class="listing" data-from="cells.asm" data-cap="Excerpt from cells.asm. The tiles and the metacell library."><pre>; The four tiles, 4 bpp: each hex digit is a pixel, a palette index
+; in bank 0 (the 16 basic colors). Tile 0 is the floor, so a map of
+; zeros is a floor.
+TILED:  .db 0x00, 0x00, 0x00, 0x00 ; 0 floor: black, a grey dot
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x08, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x88, 0x88, 0x88, 0x88 ; 1 brick: red, grey mortar
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x88, 0x88, 0x88, 0x88
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x00, 0x00, 0x00, 0x06 ; 2 a quarter of a gem
+        .db 0x00, 0x00, 0x00, 0x6F
+        .db 0x00, 0x00, 0x06, 0xFE
+        .db 0x00, 0x00, 0x6F, 0xEE
+        .db 0x00, 0x06, 0xFE, 0xEE
+        .db 0x00, 0x6F, 0xEE, 0xEE
+        .db 0x06, 0xFE, 0xEE, 0xEE
+        .db 0x6F, 0xEE, 0xEE, 0xEE
+        .db 0xBB, 0xBB, 0xB0, 0x00 ; 3 a corner of the cursor
+        .db 0xBB, 0xBB, 0xB0, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+
+; The metacell library: four map entries a cell (top left, top right,
+; bottom left, bottom right), little-endian. 0x0400 flips a tile
+; left to right, 0x0800 top to bottom.
+METAD:  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; floor
+        .db 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00 ; wall
+        .db 0x02, 0x00, 0x02, 0x04, 0x02, 0x08, 0x02, 0x0C ; gem
+        .db 0x03, 0x00, 0x03, 0x04, 0x03, 0x08, 0x03, 0x0C ; cursor</pre></div>
+ <p>The wall is four copies of the brick tile. The gem and the cursor are each four copies of one quarter, flipped by the map entry's bits 10 and 11 (chapter 15) into the other three corners. The top right entry <code>0x0402</code> is tile 2 flipped left to right, the bottom left <code>0x0802</code> flipped top to bottom, and the bottom right <code>0x0C02</code> both ways. A symmetric shape costs one tile instead of four this way, which matters less for VRAM, of which the card has plenty, than for the tables in the 1802's 32 KB that hold the tiles until they are streamed.</p>
+ <div class="listing" data-file="cells.asm" data-cap="Listing 16.3, cells.asm. INIT, then a wall round the field, six gems and a cursor, each cell drawn by DRAWC."><pre>; cells.asm (chapter 16): a 40 x 30 field of 16 x 16 cells on a 4 bpp
+; tile layer, each cell drawn by one blit from a library of metacells
+; in VRAM: floor (a fill of the whole map), a wall round the edge,
+; six gems and one cursor. DRAWC is the routine chapter 17 copies.
+
+MAP     = 0x04000               ; layer 1's map: 80 x 60 entries, 160 bytes a row
+LIBRARY = 0x09000               ; the metacells: 8 bytes each
+TILES   = 0x10000               ; the tile patterns: 32 bytes each
+FLOOR   = 0                     ; the metacell types
+WALL    = 1
+GEM     = 2
+CURSOR  = 3
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(INIT), LOW(INIT)
+        SEP R4
+        .db HIGH(BORDER), LOW(BORDER)
+        LDI HIGH(GEMS)          ; gems where the table says
+        PHI R8
+        LDI LOW(GEMS)
+        PLO R8
+CE1:    LDA R8                  ; a row, or 0xFF at the end
+        PHI R7
+        XRI 0xFF
+        BZ CE2
+        LDA R8                  ; the column
+        PLO R7
+        LDI GEM
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        BR CE1
+CE2:    LDI 15                  ; and the cursor at row 15, column 20
+        PHI R7
+        LDI 20
+        PLO R7
+        LDI CURSOR
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+DONE:   IDL
+
+        .page                   ; so no short branch crosses one
+; DRAWC: draw the metacell of type D (0-31) at cell row R7.1 (0-29),
+; column R7.0 (0-39). One blit, LIBRARY + 8 x type to MAP + 320 x row
+; + 4 x column, sent as the nine bytes at BLK. Uses RE, RF.
+DRAWC:  PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DC1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DC1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        SEP R5
+
+; INIT: the tiles at TILES, the metacell library at LIBRARY, layer 1 a
+; 4 bpp tile map at MAP, the map filled with floor by the blitter,
+; which is left set up for metacells. Uses RA, RB, RC.
+INIT:   LDI LOW(TILES)
+        PLO RC
+        LDI HIGH(TILES)
+        PHI RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(TILED)
+        PHI RA
+        LDI LOW(TILED)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 4 * 32 / 8          ; four tiles
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI LOW(LIBRARY)
+        PLO RC
+        LDI HIGH(LIBRARY)
+        PHI RC
+        LDI LIBRARY &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(METAD)
+        PHI RA
+        LDI LOW(METAD)
+        PLO RA
+        LDI 4 * 8 / 8           ; four metacells (RB.1 is
+        PLO RB                  ; 0 after STREAM)
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(INITREGS)
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; the fill must end before BLT_W
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and BLT_H change: METAREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; BORDER: wall cells round the edge of the 40 x 30 field. Uses R7.
+BORDER: LDI 0                   ; rows 0 and 29, every column
+        PLO R7
+BO1:    LDI 0
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 29
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        INC R7
+        GLO R7
+        XRI 40
+        BNZ BO1
+        LDI 1                   ; columns 0 and 39, rows 1-28
+        PHI R7
+BO2:    LDI 0
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 39
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 29
+        BNZ BO2
+        SEP R5
+
+        .page                   ; the shared routines, in one page
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+GEMS:   .db 5, 8, 5, 31, 12, 19, 20, 6, 22, 30, 24, 15, 0xFF
+
+; The four tiles, 4 bpp: each hex digit is a pixel, a palette index
+; in bank 0 (the 16 basic colors). Tile 0 is the floor, so a map of
+; zeros is a floor.
+TILED:  .db 0x00, 0x00, 0x00, 0x00 ; 0 floor: black, a grey dot
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x08, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x88, 0x88, 0x88, 0x88 ; 1 brick: red, grey mortar
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x88, 0x88, 0x88, 0x88
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x00, 0x00, 0x00, 0x06 ; 2 a quarter of a gem
+        .db 0x00, 0x00, 0x00, 0x6F
+        .db 0x00, 0x00, 0x06, 0xFE
+        .db 0x00, 0x00, 0x6F, 0xEE
+        .db 0x00, 0x06, 0xFE, 0xEE
+        .db 0x00, 0x6F, 0xEE, 0xEE
+        .db 0x06, 0xFE, 0xEE, 0xEE
+        .db 0x6F, 0xEE, 0xEE, 0xEE
+        .db 0xBB, 0xBB, 0xB0, 0x00 ; 3 a corner of the cursor
+        .db 0xBB, 0xBB, 0xB0, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+
+; The metacell library: four map entries a cell (top left, top right,
+; bottom left, bottom right), little-endian. 0x0400 flips a tile
+; left to right, 0x0800 top to bottom.
+METAD:  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; floor
+        .db 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00 ; wall
+        .db 0x02, 0x00, 0x02, 0x04, 0x02, 0x08, 0x02, 0x0C ; gem
+        .db 0x03, 0x00, 0x03, 0x04, 0x03, 0x08, 0x03, 0x0C ; cursor
+
+; DRAWC's blit: select BLT_SRC, the source, the destination, select
+; BLT_OP, 1 (copy). DRAWC fills in the bytes that change.
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+
+        .db BACKDROP, 1, 0      ; black
+        .db L1, 16, 0x0B, 0     ; layer 1: tiles, 4 bpp, x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; BASE
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN
+        .db 160, 0, 0, 0, 0, 0, 0, 60, 0 ; STRIDE, scroll, offset, ROWS
+        .db BLT_DST, 13, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; fill the map:
+        .db 160, 0, 60, 0, 4, 0, 160, 0 ; W, H, the two strides
+        .db FLOOR, 0            ; BLT_VALUE; BLT_OP 0, go
+        .db 0xFF
+METAREGS:
+
+        .db BLT_W, 4, 4, 0, 2, 0 ; a metacell: 4 bytes, 2 rows
+        .db 0xFF</pre></div>
+ <p>In the emulator the screen fills with the black floor, a red brick wall appears round the edge, six cyan gems appear inside, and a yellow cursor bracket marks row 15, column 20. Then the 1802 stops at <code>IDL</code>.</p>
+ <figure>
+  <img src="img/ch16-blitter/cells.png" width="640" height="480" alt="A black field with a fine grey dot grid inside a one-cell red brick border; six cyan diamond gems scattered over it and a small yellow square bracket a little below and right of the center.">
+  <figcaption>cells.asm, with 143 cells drawn by 143 blits on a map filled with floor by one more.</figcaption>
+ </figure>
+</div></div></section>
+
+<section id="drawc"><div class="wrap"><div class="col">
+ <h2>DRAWC, byte by byte</h2>
+ <p><code>DRAWC</code> takes the type in D and the cell in R7, its row in R7.1 and its column in R7.0. It changes only RE and RF, the scratch registers every shared routine may use, and the free byte at M(R2), which is what lets chapter 17 call it from a game loop with its state in R7 to RC.</p>
+ <div class="listing" data-from="cells.asm" data-cap="Excerpt from cells.asm. DRAWC, which chapter 17 copies unchanged."><pre>; DRAWC: draw the metacell of type D (0-31) at cell row R7.1 (0-29),
+; column R7.0 (0-39). One blit, LIBRARY + 8 x type to MAP + 320 x row
+; + 4 x column, sent as the nine bytes at BLK. Uses RE, RF.
+DRAWC:  PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DC1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DC1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        SEP R5</pre></div>
+ <p>The source's low byte is 8 × type, three <code>SHL</code>s. Only the low byte varies, so <code>DRAWC</code> can reach the first 32 entries of the library, one 256-byte page of VRAM; SNAKE's library has five groups of 32 and puts the group number in the source's middle byte, as the last exercise asks you to do here.</p>
+ <p>The destination needs more thought. <code>MAP</code> + 320 r + 4 c is a 16-bit sum (the high byte is fixed at 0), and 320 r does not fit in a byte. Splitting it as 256 r + 64 r helps, because 256 r adds r to the middle byte and nothing to the low byte. The 64 r that is left splits the same way, as 256 × (r / 4) + 64 × (r mod 4), so the middle byte is <code>HIGH(MAP)</code> + r + r / 4, and the low byte is 64 × (r mod 4) + 4 c. Six <code>SHL</code>s of the row give 64 × (r mod 4), since the bits shifted out of the top are the ones that make up r / 4, and two <code>SHL</code>s of the column give 4 c. The low byte can need more than eight bits, since row 3, column 39 gives 192 + 156 = 348. So the low byte is computed with an <code>ADD</code> whose carry goes into the middle byte through <code>ADCI 0</code>.</p>
+ <p>That carry decides the order of the code. Every <code>SHR</code> and <code>SHL</code> sets DF, so any shifting between the <code>ADD</code> and the <code>ADCI</code> would destroy the carry. <code>DRAWC</code> therefore works out the middle byte first, without its carry, and parks it in RE.0; then it computes the low byte, whose <code>ADD</code> leaves the carry in DF, stores it, and fetches RE.0 back for <code>ADCI 0</code> (none of the instructions in between touches DF). SNAKE gets the same address from a table, <code>ROWTAB</code>, 60 bytes holding the low and middle byte of the address of each cell row, and spends fewer instructions on it. <code>DRAWC</code> computes the address and keeps the 60 bytes, a trade a game short of time might make the other way.</p>
+ <p>Only then does <code>DRAWC</code> wait for <code>BUSY</code>. The 38 instruction times of arithmetic before the wait run while the blitter may still be working on the cell before, so on the card the 1802 and the blitter overlap. The wait is written out in place, three instructions, instead of calling <code>BWAIT</code>, which would add the 33 instruction times of an SCRT call and return to every cell. Then RF goes back to the start of <code>BLK</code>, X becomes RF for the nine <code>OUT</code>s, and X goes back to R2 before the return, as every subroutine in the book leaves it.</p>
+ <p>The measured cost of <code>DRAWC</code> is 56 instruction times inside the routine and 89 with its call and return. Drawing <code>cells.asm</code>'s 143 cells, with <code>INIT</code> and the loops round them, takes 14,309 instruction times from <code>MAIN</code> to <code>DONE</code>, 7.7 frames. All 1,200 cells of the field at 89 apiece would be 106,800 instruction times, 57.2 frames, nearly a second, which is why nothing in this chapter or the next redraws the whole field, and why the floor is a fill and not 1,064 copies of a floor cell, one for each cell inside the wall.</p>
+</div></div></section>
+
+<section id="paint"><div class="wrap"><div class="col">
+ <h2>The field kept twice</h2>
+ <p>A program that changes cells at the keypad has to know what each cell holds, to put back the cell the cursor leaves and to show the player what is under it. VRAM has the answer, but getting it out costs a <code>SETADDR</code> call and reads through <code>VDATA0</code>, and a read while a blit is running is undefined, so the program keeps the answer in RAM. The grid at <code>0x7000</code> has a byte a cell, the cell's type, with rows of 64 bytes as in chapter 7, so cell (r, c) is at <code>GRID</code> + 64 r + c. Rows are 64 bytes long although the field is 40 cells wide because the address then needs no multiplication. The high byte is <code>HIGH(GRID)</code> + r / 4, and the low byte is 64 × (r mod 4) with the column in its low six bits, which <code>GCELL</code> builds with the same six shifts <code>DRAWC</code> uses.</p>
+ <p>Keeping two copies of the field means they can disagree, and the program is arranged so that they cannot. Every change to a cell goes through <code>SETC</code>, which writes the type into the grid and then draws it with <code>DRAWC</code>. Only two things draw a cell without changing it, the cursor and the code that puts back the cell the cursor was on, which reads the type from the grid. So the map always shows what the grid holds, except at the cursor.</p>
+ <p>The cursor is a cell type of its own, the yellow bracket, drawn over whatever is there. To let you see what it hides, it blinks. RB.0 counts frames since the cursor was drawn, at 16 the cell under it is drawn from the grid, and at 32 the cursor again, so each shows for about a quarter of a second. Painting draws the new cell at once and sets the count to 16, so that the cell stays on show until the count reaches 32 and the cursor comes back.</p>
+ <p>The keys need care, because of the keypad's habit from chapter 6. Pressing the same key three times running changes the byte only twice, so <code>KEYED</code> sees only two of the presses. A cursor that moved a cell per key event would stall after two steps in one direction. Key 5 therefore repeats the last move, and alternating 6 and 5 moves right as far as you like, because each press changes the byte. The types are on the top row of the keypad, C D E F for floor, wall, gem and the cursor's own shape, and not on 0 to 3 as might seem natural, because 1 is down.</p>
+ <div class="listing" data-file="paint.asm" data-cap="Listing 16.4, paint.asm. A painter for the field: the map on the card and the grid in RAM, changed together by SETC."><pre>; paint.asm (chapter 16): paint a 40 x 30 field of cells. 9 4 6 1
+; move the cursor a cell (5 moves the same way again); C D E F choose
+; floor, wall, gem or the cursor's own shape; IN paints the cell. The
+; cursor blinks with the cell under it. The field is kept twice: as
+; the map the card shows, and as a grid in RAM, a byte a cell, 64 to
+; a row. The display shows the chosen type and the type under the
+; cursor, both read from the grid.
+
+MAP     = 0x04000               ; layer 1's map: 80 x 60 entries, 160 bytes a row
+LIBRARY = 0x09000               ; the metacells: 8 bytes each
+TILES   = 0x10000               ; the tile patterns: 32 bytes each
+FLOOR   = 0                     ; the metacell types
+WALL    = 1
+GEM     = 2
+CURSOR  = 3
+GRID    = 0x7000                ; cell (r, c) at GRID + 64 r + c
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+; R8: the cursor (row in R8.1, column in R8.0). R9.0: the type to
+; paint. R9.1: the last key that moved the cursor. RB.0: frames
+; since the cursor was drawn. RB.1: 1 while IN is held.
+MAIN:   SEP R4
+        .db HIGH(INIT), LOW(INIT)
+        SEP R4
+        .db HIGH(FIELD), LOW(FIELD)
+        LDI 15
+        PHI R8
+        LDI 20
+        PLO R8
+        LDI WALL
+        PLO R9
+        LDI 0                   ; no move yet: key 0 does not move
+        PHI R9
+        PHI RB
+        SEP R4
+        .db HIGH(CURON), LOW(CURON)
+PA1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ PA5
+        SMI 1                   ; the key, 0-15
+        PLO RA
+        SMI 12                  ; C-F choose the type
+        BNF PA2
+        PLO R9
+        BR PA5
+PA2:    GLO RA
+        XRI 5
+        BNZ PA3
+        GHI R9                  ; 5: the last move again
+        PLO RA
+PA3:    GLO RA                  ; RC = MOVES + 2 x key
+        SHL
+        ADI LOW(MOVES)
+        PLO RC
+        LDI HIGH(MOVES)
+        ADCI 0
+        PHI RC
+        LDA RC                  ; the row's step, 0x80 for no move
+        XRI 0x80
+        BZ PA5
+        XRI 0x80
+        STR R2
+        GHI R8
+        ADD
+        PHI R7                  ; R7 = the new place
+        SMI 30                  ; rows 0-29 (0xFF is past 29 too)
+        BDF PA5
+        LDN RC
+        STR R2
+        GLO R8
+        ADD
+        PLO R7
+        SMI 40                  ; columns 0-39
+        BDF PA5
+        GLO RA                  ; a move: remember its key for 5
+        PHI R9
+        GHI R7                  ; RA = the new place
+        PHI RA
+        GLO R7
+        PLO RA
+        GHI R8                  ; the old cell back, as the grid has it
+        PHI R7
+        GLO R8
+        PLO R7
+        SEP R4
+        .db HIGH(GCELL), LOW(GCELL)
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        GHI RA                  ; and the cursor at the new place
+        PHI R8
+        GLO RA
+        PLO R8
+        SEP R4
+        .db HIGH(CURON), LOW(CURON)
+PA5:    B4 PA6                  ; IN: paint, once a press
+        LDI 0
+        PHI RB
+        BR PA7
+PA6:    GHI RB
+        BNZ PA7
+        LDI 1
+        PHI RB
+        GHI R8
+        PHI R7
+        GLO R8
+        PLO R7
+        GLO R9
+        SEP R4
+        .db HIGH(SETC), LOW(SETC)
+        LDI 16                  ; the cell shows for 16 frames
+        PLO RB
+PA7:    INC RB                  ; the blink: 16 frames the cursor,
+        GHI R8                  ; 16 the cell under it
+        PHI R7
+        GLO R8
+        PLO R7
+        GLO RB
+        XRI 16
+        BNZ PA8
+        SEP R4
+        .db HIGH(GCELL), LOW(GCELL)
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        BR PA9
+PA8:    GLO RB
+        XRI 32
+        BNZ PA9
+        SEP R4
+        .db HIGH(CURON), LOW(CURON)
+PA9:    SEP R4                  ; the display: the type to paint,
+        .db HIGH(GCELL), LOW(GCELL)
+        STR R2                  ; then the type under the cursor
+        GLO R9
+        SHL
+        SHL
+        SHL
+        SHL
+        OR
+        STR R2
+        OUT 4
+        DEC R2
+        BR PA1
+
+; CURON: the cursor at R8, and the blink's count back to 0. Uses R7.
+CURON:  GHI R8
+        PHI R7
+        GLO R8
+        PLO R7
+        LDI CURSOR
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 0
+        PLO RB
+        SEP R5
+
+; SETC: make cell R7 type D, in the grid and on the screen. Every
+; change to the field goes through here, so the two cannot disagree.
+; Uses RC.
+SETC:   STXD                    ; keep the type
+        SEP R4
+        .db HIGH(GCELL), LOW(GCELL)
+        IRX
+        LDX
+        STR RC                  ; into the grid
+        SEP R4                  ; and onto the map
+        .db HIGH(DRAWC), LOW(DRAWC)
+        SEP R5
+
+; GCELL: RC = GRID + 64 x row + column for the cell R7 (row R7.1,
+; column R7.0), and D = the byte there.
+GCELL:  GHI R7                  ; high byte: HIGH(GRID) + row / 4
+        SHR
+        SHR
+        ADI HIGH(GRID)
+        PHI RC
+        GHI R7                  ; low byte: 64 x (row mod 4) + column
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7
+        OR
+        PLO RC
+        LDN RC
+        SEP R5
+
+; FIELD: every cell of the grid floor, as the map is after INIT, then
+; a wall round the edge through SETC. Uses R7, RC.
+FIELD:  LDI HIGH(GRID)          ; 32 rows of 64 bytes: 0x7000-0x77FF
+        PHI RC
+        LDI LOW(GRID)
+        PLO RC
+FI1:    LDI FLOOR
+        STR RC
+        INC RC
+        GHI RC
+        XRI HIGH(GRID + 32 * 64)
+        BNZ FI1
+        LDI 0                   ; rows 0 and 29, every column
+        PLO R7
+FI2:    LDI 0
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(SETC), LOW(SETC)
+        LDI 29
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(SETC), LOW(SETC)
+        INC R7
+        GLO R7
+        XRI 40
+        BNZ FI2
+        LDI 1                   ; columns 0 and 39, rows 1-28
+        PHI R7
+FI3:    LDI 0
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(SETC), LOW(SETC)
+        LDI 39
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(SETC), LOW(SETC)
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 29
+        BNZ FI3
+        SEP R5
+
+        .page                   ; so no short branch crosses one
+; DRAWC: draw the metacell of type D (0-31) at cell row R7.1 (0-29),
+; column R7.0 (0-39). One blit, LIBRARY + 8 x type to MAP + 320 x row
+; + 4 x column, sent as the nine bytes at BLK. Uses RE, RF.
+DRAWC:  PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DC1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DC1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        SEP R5
+
+; INIT: the tiles at TILES, the metacell library at LIBRARY, layer 1 a
+; 4 bpp tile map at MAP, the map filled with floor by the blitter,
+; which is left set up for metacells. Uses RA, RB, RC.
+INIT:   LDI LOW(TILES)
+        PLO RC
+        LDI HIGH(TILES)
+        PHI RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(TILED)
+        PHI RA
+        LDI LOW(TILED)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 4 * 32 / 8          ; four tiles
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI LOW(LIBRARY)
+        PLO RC
+        LDI HIGH(LIBRARY)
+        PHI RC
+        LDI LIBRARY &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(METAD)
+        PHI RA
+        LDI LOW(METAD)
+        PLO RA
+        LDI 4 * 8 / 8           ; four metacells (RB.1 is
+        PLO RB                  ; 0 after STREAM)
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(INITREGS)
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; the fill must end before BLT_W
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and BLT_H change: METAREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+        .page                   ; the shared routines, in one page
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0
+
+; The row and column steps for each key: 9 up, 4 left, 6 right, 1
+; down; 0x80 for the keys that do not move the cursor.
+MOVES:  .db 0x80, 0, 1, 0, 0x80, 0, 0x80, 0 ; 0 1 2 3
+        .db 0, 0xFF, 0x80, 0, 0, 1, 0x80, 0 ; 4 5 6 7
+        .db 0x80, 0, 0xFF, 0, 0x80, 0, 0x80, 0 ; 8 9 A B
+        .db 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0 ; C D E F
+
+; The four tiles, 4 bpp: each hex digit is a pixel, a palette index
+; in bank 0 (the 16 basic colors). Tile 0 is the floor, so a map of
+; zeros is a floor.
+TILED:  .db 0x00, 0x00, 0x00, 0x00 ; 0 floor: black, a grey dot
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x08, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x88, 0x88, 0x88, 0x88 ; 1 brick: red, grey mortar
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x88, 0x88, 0x88, 0x88
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x00, 0x00, 0x00, 0x06 ; 2 a quarter of a gem
+        .db 0x00, 0x00, 0x00, 0x6F
+        .db 0x00, 0x00, 0x06, 0xFE
+        .db 0x00, 0x00, 0x6F, 0xEE
+        .db 0x00, 0x06, 0xFE, 0xEE
+        .db 0x00, 0x6F, 0xEE, 0xEE
+        .db 0x06, 0xFE, 0xEE, 0xEE
+        .db 0x6F, 0xEE, 0xEE, 0xEE
+        .db 0xBB, 0xBB, 0xB0, 0x00 ; 3 a corner of the cursor
+        .db 0xBB, 0xBB, 0xB0, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+
+; The metacell library: four map entries a cell (top left, top right,
+; bottom left, bottom right), little-endian. 0x0400 flips a tile
+; left to right, 0x0800 top to bottom.
+METAD:  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; floor
+        .db 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00 ; wall
+        .db 0x02, 0x00, 0x02, 0x04, 0x02, 0x08, 0x02, 0x0C ; gem
+        .db 0x03, 0x00, 0x03, 0x04, 0x03, 0x08, 0x03, 0x0C ; cursor
+
+; DRAWC's blit: select BLT_SRC, the source, the destination, select
+; BLT_OP, 1 (copy). DRAWC fills in the bytes that change.
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+
+        .db BACKDROP, 1, 0      ; black
+        .db L1, 16, 0x0B, 0     ; layer 1: tiles, 4 bpp, x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; BASE
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN
+        .db 160, 0, 0, 0, 0, 0, 0, 60, 0 ; STRIDE, scroll, offset, ROWS
+        .db BLT_DST, 13, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; fill the map:
+        .db 160, 0, 60, 0, 4, 0, 160, 0 ; W, H, the two strides
+        .db FLOOR, 0            ; BLT_VALUE; BLT_OP 0, go
+        .db 0xFF
+METAREGS:
+
+        .db BLT_W, 4, 4, 0, 2, 0 ; a metacell: 4 bytes, 2 rows
+        .db 0xFF</pre></div>
+ <p>Run it. The field appears with its wall, and the cursor blinks at row 15, column 20; the display shows <code>10</code>, wall chosen and floor under the cursor. Press E and the display shows <code>20</code>. Press IN, and a gem appears under the cursor and the display shows <code>22</code>. Press 6, 5, 6, 5 and the cursor moves four cells right. Press D to choose wall, then IN, and walk on with the cross and IN to build walls; the emulator's arrow keys are 9 4 6 1 and Space is IN. A cell painted with F, the cursor's shape, differs from the cursor only in not blinking.</p>
+ <p>The main loop waits for the vertical blank at its top, so it runs once a frame. A frame with nothing to do costs 154 instruction times of work, measured on the model as everything but the time spent in <code>WAITVB</code>. They go to the wait's call, <code>KEYED</code>, the IN test, the blink count and the display, whose <code>GCELL</code> call alone is 50. Every sixteenth frame the blink adds a cell, and the frame costs 283 or 291. A frame in which the cursor moves costs 470, since it calls <code>GCELL</code> and <code>DRAWC</code> to restore the old cell and <code>CURON</code> to draw the cursor at the new one, and a frame that paints costs 338. None comes near a third of the 1,866, and the rest of the frame is the room chapter 17 builds a game in.</p>
+ <p>Two <code>.page</code> lines in the listing deal with chapter 2's page rule. One starts <code>DRAWC</code> on a page, so that its short branches and those of the routines after it stay inside one page whatever the length of the program in front of them; the other does the same for the shared routines. Every program of the chapter that has <code>DRAWC</code> has both. Each costs at most 255 bytes of a 32 KB machine, and saves rearranging the program whenever a routine grows.</p>
+</div></div></section>
+
+<section id="window"><div class="wrap"><div class="col">
+ <h2>The window and the backdrop</h2>
+ <p>The card does not have to show its layers on the whole screen. <code>WINDOW</code>, the eight bytes at <code>0x28</code> to <code>0x2F</code>, holds the X, Y, width and height of a rectangle in screen pixels, each 16 bits, low byte first. Inside the rectangle the layers show; outside it, and wherever both layers are off or transparent, the screen shows the <dfn>backdrop</dfn>, the palette entry named by <code>BACKDROP</code> at <code>0x0E</code>. At power-on the window is 0, 0, 640, 480, the whole screen, and the backdrop is 4, the blue behind the power-on text. A window that reaches past the screen's edge is clipped to it, and a window with a width or height of 0 shows only the backdrop.</p>
+ <p><code>WINDOW</code> and <code>BACKDROP</code> are shadowed (chapter 13), so the only way to tear the window is to be writing its eight bytes when a blank begins, which applies some of them at that blank and the rest a frame later. The iris program in the next section sends its bytes as soon as <code>WAITVB</code> returns, at the start of a blank, which leaves a whole frame of 1,866 instruction times before the next one.</p>
+ <p>A layer is anchored to the window, not to the screen. Layer pixel (0, 0), before scrolling, is drawn at the window's top left corner, so moving the window's corner moves the picture with it. That suits SPEC 2.1's CHIP-8 screen, a 64 × 32 bitmap at ×8 in a 512 × 256 window at (64, 112), but not an iris, where the picture should stay put while the window grows. The scroll registers can undo the slide. The layer pixel shown at a point of the window is that point's distance from the window's corner, counted in layer pixels, plus <code>SCROLL_X</code> and <code>SCROLL_Y</code>, so at scale ×1 setting <code>SCROLL_X</code> to X and <code>SCROLL_Y</code> to Y puts layer pixel (X, Y) at the window's corner, which is screen pixel (X, Y), and the picture stays where it would be with the window open. At ×2 the scroll would be X / 2 and Y / 2. Scroll and window are both shadowed and both change at the same blank, so the correction is never a frame late.</p>
+ <figure>
+  <svg viewBox="0 0 640 220" role="img" aria-label="Two copies of the screen, each with a smaller window rectangle inside it at the same place. On the left, with the scroll at zero, the layer's origin, drawn as a dot, sits at the window's top left corner, and the picture's own top left corner is drawn there. On the right, with the scroll set to X and Y, the layer's origin is back at the screen's top left corner, outside the window, and the window shows the middle of the picture.">
+   <g font-family="JetBrains Mono, monospace" font-size="12" fill="currentColor">
+    <g stroke="currentColor" fill="none" stroke-width="1.5">
+     <rect x="20" y="20" width="256" height="180" opacity="0.5"/>
+     <rect x="364" y="20" width="256" height="180" opacity="0.5"/>
+     <rect x="100" y="70" width="110" height="80" stroke="#3aa655" stroke-width="2.5"/>
+     <rect x="444" y="70" width="110" height="80" stroke="#3aa655" stroke-width="2.5"/>
+     <rect x="100" y="70" width="256" height="180" stroke-dasharray="4 4" opacity="0.5"/>
+     <rect x="364" y="20" width="256" height="180" stroke-dasharray="4 4" opacity="0.5"/>
+    </g>
+    <circle cx="100" cy="70" r="5" fill="#3aa655"/>
+    <circle cx="364" cy="20" r="5" fill="#3aa655"/>
+    <text x="106" y="64">(X, Y)</text>
+    <text x="450" y="64">(X, Y)</text>
+    <text x="370" y="38">layer (0, 0)</text>
+    <text x="106" y="88">layer (0, 0)</text>
+    <text x="148" y="216" text-anchor="middle" font-family="Literata, serif">SCROLL 0, 0</text>
+    <text x="492" y="216" text-anchor="middle" font-family="Literata, serif">SCROLL_X = X, SCROLL_Y = Y</text>
+   </g>
+  </svg>
+  <figcaption>The layer, dashed, starts at the window's corner. With its scroll set to the window's X and Y it starts at the screen's corner again, and the window shows the part of the picture that is really behind it.</figcaption>
+ </figure>
+ <p>One more register blanks the picture without touching the window. Bit 2 of <code>CTRL</code>, <code>DISPLAY</code>, is 1 at power-on; with it 0 the card shows only the backdrop. <code>CTRL</code> is not shadowed, so the change shows at once, and a program that clears it writes <code>0x02</code> to keep <code>AUTO</code> on and <code>0x06</code> to bring the picture back. It is a way to hide a screen while it is being drawn. The iris does the same job by starting with the window shut.</p>
+</div></div></section>
+
+<section id="iris"><div class="wrap"><div class="col">
+ <h2>An iris from 96 bytes</h2>
+ <p>An iris is a window that grows from a point in the middle of the screen to the whole screen, over a fixed number of frames, and shrinks back. Its X and Y follow from its size, X = 320 − W / 2 and Y = 240 − H / 2, so the table needs only the 24 sizes, W and H at two bytes each, 96 bytes. SNAKE's iris stores X and Y too, 192 bytes, and saves the arithmetic. The sizes come from a few lines of Python on a PC, and their output is pasted into the source below <code>IRISTAB</code>:</p>
+ <div class="listing" data-kind="other" data-cap="The Python that made IRISTAB. Run it with python3 and paste what it prints."><pre>for k in range(24):
+    s = 1 - (1 - k / 23) ** 2
+    w, h = 2 * round(320 * s), 2 * round(240 * s)
+    print(f'        .db {w &amp; 255}, {w &gt;&gt; 8}, {h &amp; 255}, {h &gt;&gt; 8}')</pre></div>
+ <p>Size k is the fraction s of the full screen, and s = 1 − (1 − k / 23)² starts fast and slows down as it nears 1, so the iris opens quickly and settles. Entry 0 is 0 × 0, shut, and entry 23 is 640 × 480. Rounding half of the width and doubling keeps W and H even, so that X and Y are whole pixels and the window stays exactly centered. This is the curve <code>tools/snake.py</code> computes for SNAKE's iris, so the two open alike.</p>
+ <p><code>WINREC</code> turns one size into the twelve bytes <code>IRIS</code> sends each frame, a <code>WREGS</code> table in RAM called <code>WREC</code> with eight bytes for <code>WINDOW</code> and four for layer 1's <code>SCROLL_X</code> and <code>SCROLL_Y</code>. Halving a 16-bit number is a shift of both bytes with the bit between them carried across. <code>SHR</code> on the high byte puts its bit 0 in DF, and <code>SHRC</code> on the low byte shifts DF in at the top. Subtracting from 320 uses chapter 5's subtract-from instructions, <code>SDI</code> on the low byte and <code>SDBI</code> on the high, which borrows if DF says the low byte needed it. The scroll is a copy of X and Y, since layer 1 is at ×1.</p>
+ <div class="listing" data-from="iris.asm" data-cap="Excerpt from iris.asm. WINREC: a centered window from its size, and the scroll that keeps the picture in place."><pre>; WINREC: from the size at RB (W, then H, 16 bits each; RB moves past
+; it) fill in WREC: a window W x H centered on the screen, X = 320 -
+; W / 2 and Y = 240 - H / 2, and layer 1 scrolled by X and Y, so that
+; the picture does not move with the window's corner. Uses RC, RE.
+WINREC: LDI HIGH(WREC + 2)
+        PHI RC
+        LDI LOW(WREC + 2)
+        PLO RC                  ; RC at X
+        INC RB
+        LDN RB                  ; W / 2, the high byte first
+        SHR
+        PHI RE
+        DEC RB
+        LDN RB
+        SHRC                    ; bit 0 of the high byte comes in
+        SDI LOW(320)            ; X = 320 - W / 2
+        STR RC
+        INC RC
+        GHI RE
+        SDBI HIGH(320)
+        STR RC
+        INC RC                  ; RC at Y
+        INC RB
+        INC RB
+        INC RB
+        LDN RB                  ; H / 2
+        SHR
+        PHI RE
+        DEC RB
+        LDN RB
+        SHRC
+        SDI LOW(240)            ; Y = 240 - H / 2
+        STR RC
+        INC RC
+        GHI RE
+        SDBI HIGH(240)
+        STR RC
+        INC RC                  ; RC at W
+        DEC RB
+        DEC RB                  ; RB at W again: W and H as they are
+        LDA RB
+        STR RC
+        INC RC
+        LDA RB
+        STR RC
+        INC RC
+        LDA RB
+        STR RC
+        INC RC
+        LDA RB
+        STR RC
+        INC RC                  ; past the register and the count,
+        INC RC                  ; to SCROLL_X
+        INC RC
+        LDI HIGH(WREC + 2)      ; SCROLL_X and SCROLL_Y = X and Y
+        PHI RE
+        LDI LOW(WREC + 2)
+        PLO RE
+        LDA RE
+        STR RC
+        INC RC
+        LDA RE
+        STR RC
+        INC RC
+        LDA RE
+        STR RC
+        INC RC
+        LDA RE
+        STR RC
+        SEP R5</pre></div>
+ <p><code>IRIS</code> walks the table forwards to open and backwards to close. <code>WINREC</code> leaves RB past the size it read, so closing steps RB back by 8 after each frame, 4 for the size it has read and 4 more to reach the one before.</p>
+ <div class="listing" data-file="iris.asm" data-cap="Listing 16.5, iris.asm. cells.asm's field behind a window that opens and closes over 24 frames."><pre>; iris.asm (chapter 16): the field of cells.asm behind an iris. The
+; window opens from a point at the center over 24 frames; press IN
+; and it closes over 24 more, IN again and it opens. Each frame sends
+; WINDOW's eight bytes and layer 1's scroll, so the picture stays
+; still on the screen while the window grows round it.
+
+MAP     = 0x04000               ; layer 1's map: 80 x 60 entries, 160 bytes a row
+LIBRARY = 0x09000               ; the metacells: 8 bytes each
+TILES   = 0x10000               ; the tile patterns: 32 bytes each
+FLOOR   = 0                     ; the metacell types
+WALL    = 1
+GEM     = 2
+CURSOR  = 3
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SHUT)          ; the window shut before the
+        PHI RA                  ; layer is on
+        LDI LOW(SHUT)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(INIT), LOW(INIT)
+        LDI HIGH(NAVY)          ; a navy backdrop in place of
+        PHI RA                  ; INIT's black, so that the
+        LDI LOW(NAVY)           ; window's edge shows
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BORDER), LOW(BORDER)
+        LDI HIGH(GEMS)          ; gems where the table says
+        PHI R8
+        LDI LOW(GEMS)
+        PLO R8
+CE1:    LDA R8                  ; a row, or 0xFF at the end
+        PHI R7
+        XRI 0xFF
+        BZ CE2
+        LDA R8                  ; the column
+        PLO R7
+        LDI GEM
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        BR CE1
+CE2:    LDI 0                   ; open
+        SEP R4
+        .db HIGH(IRIS), LOW(IRIS)
+        SEP R4
+        .db HIGH(WAITIN), LOW(WAITIN)
+        LDI 1                   ; close
+        SEP R4
+        .db HIGH(IRIS), LOW(IRIS)
+        SEP R4
+        .db HIGH(WAITIN), LOW(WAITIN)
+        BR CE2
+
+; IRIS: open the window (D = 0) or close it (D = 1), one of the 24
+; sizes at IRISTAB a frame, forwards or backwards. Uses R8, RA, RB.
+IRIS:   PLO R8                  ; which way
+        LDI HIGH(IRISTAB)
+        PHI RB
+        LDI LOW(IRISTAB)
+        PLO RB
+        GLO R8
+        BZ IS1
+        LDI HIGH(IRISTAB + 4 * 23) ; closing: from the last size
+        PHI RB
+        LDI LOW(IRISTAB + 4 * 23)
+        PLO RB
+IS1:    LDI 24
+        PHI R8
+IS2:    SEP R4                  ; WREC from the size at RB
+        .db HIGH(WINREC), LOW(WINREC)
+        SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        LDI HIGH(WREC)          ; a whole frame before the next
+        PHI RA                  ; blank: all twelve bytes go
+        LDI LOW(WREC)           ; on screen together
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        GLO R8
+        BZ IS3
+        GLO RB                  ; closing: back two sizes, as WINREC
+        SMI 8                   ; moved on one
+        PLO RB
+        GHI RB
+        SMBI 0
+        PHI RB
+IS3:    GHI R8
+        SMI 1
+        PHI R8
+        BNZ IS2
+        SEP R5
+
+; WINREC: from the size at RB (W, then H, 16 bits each; RB moves past
+; it) fill in WREC: a window W x H centered on the screen, X = 320 -
+; W / 2 and Y = 240 - H / 2, and layer 1 scrolled by X and Y, so that
+; the picture does not move with the window's corner. Uses RC, RE.
+WINREC: LDI HIGH(WREC + 2)
+        PHI RC
+        LDI LOW(WREC + 2)
+        PLO RC                  ; RC at X
+        INC RB
+        LDN RB                  ; W / 2, the high byte first
+        SHR
+        PHI RE
+        DEC RB
+        LDN RB
+        SHRC                    ; bit 0 of the high byte comes in
+        SDI LOW(320)            ; X = 320 - W / 2
+        STR RC
+        INC RC
+        GHI RE
+        SDBI HIGH(320)
+        STR RC
+        INC RC                  ; RC at Y
+        INC RB
+        INC RB
+        INC RB
+        LDN RB                  ; H / 2
+        SHR
+        PHI RE
+        DEC RB
+        LDN RB
+        SHRC
+        SDI LOW(240)            ; Y = 240 - H / 2
+        STR RC
+        INC RC
+        GHI RE
+        SDBI HIGH(240)
+        STR RC
+        INC RC                  ; RC at W
+        DEC RB
+        DEC RB                  ; RB at W again: W and H as they are
+        LDA RB
+        STR RC
+        INC RC
+        LDA RB
+        STR RC
+        INC RC
+        LDA RB
+        STR RC
+        INC RC
+        LDA RB
+        STR RC
+        INC RC                  ; past the register and the count,
+        INC RC                  ; to SCROLL_X
+        INC RC
+        LDI HIGH(WREC + 2)      ; SCROLL_X and SCROLL_Y = X and Y
+        PHI RE
+        LDI LOW(WREC + 2)
+        PLO RE
+        LDA RE
+        STR RC
+        INC RC
+        LDA RE
+        STR RC
+        INC RC
+        LDA RE
+        STR RC
+        INC RC
+        LDA RE
+        STR RC
+        SEP R5
+
+; WAITIN: wait for IN to be pressed and let go.
+WAITIN: BN4 WAITIN
+WI1:    B4 WI1
+        SEP R5
+
+        .page                   ; so no short branch crosses one
+; DRAWC: draw the metacell of type D (0-31) at cell row R7.1 (0-29),
+; column R7.0 (0-39). One blit, LIBRARY + 8 x type to MAP + 320 x row
+; + 4 x column, sent as the nine bytes at BLK. Uses RE, RF.
+DRAWC:  PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DC1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DC1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        SEP R5
+
+; INIT: the tiles at TILES, the metacell library at LIBRARY, layer 1 a
+; 4 bpp tile map at MAP, the map filled with floor by the blitter,
+; which is left set up for metacells. Uses RA, RB, RC.
+INIT:   LDI LOW(TILES)
+        PLO RC
+        LDI HIGH(TILES)
+        PHI RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(TILED)
+        PHI RA
+        LDI LOW(TILED)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 4 * 32 / 8          ; four tiles
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI LOW(LIBRARY)
+        PLO RC
+        LDI HIGH(LIBRARY)
+        PHI RC
+        LDI LIBRARY &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(METAD)
+        PHI RA
+        LDI LOW(METAD)
+        PLO RA
+        LDI 4 * 8 / 8           ; four metacells (RB.1 is
+        PLO RB                  ; 0 after STREAM)
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(INITREGS)
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; the fill must end before BLT_W
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and BLT_H change: METAREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; BORDER: wall cells round the edge of the 40 x 30 field. Uses R7.
+BORDER: LDI 0                   ; rows 0 and 29, every column
+        PLO R7
+BO1:    LDI 0
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 29
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        INC R7
+        GLO R7
+        XRI 40
+        BNZ BO1
+        LDI 1                   ; columns 0 and 39, rows 1-28
+        PHI R7
+BO2:    LDI 0
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 39
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 29
+        BNZ BO2
+        SEP R5
+
+        .page                   ; the shared routines, in one page
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+GEMS:   .db 5, 8, 5, 31, 12, 19, 20, 6, 22, 30, 24, 15, 0xFF
+
+SHUT:   .db WINDOW, 8, LOW(320), HIGH(320), LOW(240), HIGH(240), 0, 0, 0, 0
+        .db 0xFF
+NAVY:   .db BACKDROP, 1, 17
+        .db 0xFF
+
+; What IRIS sends each frame; WINREC fills in the zeros.
+WREC:   .db WINDOW, 8, 0, 0, 0, 0, 0, 0, 0, 0 ; X, Y, W, H
+        .db L1 + SCROLL_X, 4, 0, 0, 0, 0 ; SCROLL_X, SCROLL_Y
+        .db 0xFF
+
+; The window's W and H for each of the 24 frames, from shut to the
+; whole screen, by the Python lines in chapter 16.
+IRISTAB:
+
+        .db 0, 0, 0, 0
+        .db 54, 0, 40, 0
+        .db 106, 0, 80, 0
+        .db 156, 0, 118, 0
+        .db 204, 0, 152, 0
+        .db 248, 0, 186, 0
+        .db 34, 1, 218, 0
+        .db 74, 1, 248, 0
+        .db 112, 1, 20, 1
+        .db 146, 1, 46, 1
+        .db 180, 1, 70, 1
+        .db 210, 1, 94, 1
+        .db 238, 1, 114, 1
+        .db 8, 2, 134, 1
+        .db 30, 2, 150, 1
+        .db 50, 2, 166, 1
+        .db 68, 2, 180, 1
+        .db 84, 2, 192, 1
+        .db 98, 2, 202, 1
+        .db 108, 2, 210, 1
+        .db 118, 2, 216, 1
+        .db 124, 2, 220, 1
+        .db 126, 2, 224, 1
+        .db 128, 2, 224, 1
+
+; The four tiles, 4 bpp: each hex digit is a pixel, a palette index
+; in bank 0 (the 16 basic colors). Tile 0 is the floor, so a map of
+; zeros is a floor.
+TILED:  .db 0x00, 0x00, 0x00, 0x00 ; 0 floor: black, a grey dot
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x08, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x88, 0x88, 0x88, 0x88 ; 1 brick: red, grey mortar
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x88, 0x88, 0x88, 0x88
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x00, 0x00, 0x00, 0x06 ; 2 a quarter of a gem
+        .db 0x00, 0x00, 0x00, 0x6F
+        .db 0x00, 0x00, 0x06, 0xFE
+        .db 0x00, 0x00, 0x6F, 0xEE
+        .db 0x00, 0x06, 0xFE, 0xEE
+        .db 0x00, 0x6F, 0xEE, 0xEE
+        .db 0x06, 0xFE, 0xEE, 0xEE
+        .db 0x6F, 0xEE, 0xEE, 0xEE
+        .db 0xBB, 0xBB, 0xB0, 0x00 ; 3 a corner of the cursor
+        .db 0xBB, 0xBB, 0xB0, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+
+; The metacell library: four map entries a cell (top left, top right,
+; bottom left, bottom right), little-endian. 0x0400 flips a tile
+; left to right, 0x0800 top to bottom.
+METAD:  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; floor
+        .db 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00 ; wall
+        .db 0x02, 0x00, 0x02, 0x04, 0x02, 0x08, 0x02, 0x0C ; gem
+        .db 0x03, 0x00, 0x03, 0x04, 0x03, 0x08, 0x03, 0x0C ; cursor
+
+; DRAWC's blit: select BLT_SRC, the source, the destination, select
+; BLT_OP, 1 (copy). DRAWC fills in the bytes that change.
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+
+        .db BACKDROP, 1, 0      ; black
+        .db L1, 16, 0x0B, 0     ; layer 1: tiles, 4 bpp, x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; BASE
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN
+        .db 160, 0, 0, 0, 0, 0, 0, 60, 0 ; STRIDE, scroll, offset, ROWS
+        .db BLT_DST, 13, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; fill the map:
+        .db 160, 0, 60, 0, 4, 0, 160, 0 ; W, H, the two strides
+        .db FLOOR, 0            ; BLT_VALUE; BLT_OP 0, go
+        .db 0xFF
+METAREGS:
+
+        .db BLT_W, 4, 4, 0, 2, 0 ; a metacell: 4 bytes, 2 rows
+        .db 0xFF</pre></div>
+ <p>Run it. The screen is navy, and a small rectangle of the field opens in its middle and grows to fill the screen in under half a second, the walls arriving at the screen's edges last. Press IN and it closes to a point; press IN again and it opens. The gems stay where they are on the screen throughout, and the window uncovers them as it reaches them.</p>
+ <figure>
+  <img src="img/ch16-blitter/iris.png" width="640" height="480" alt="A navy screen with a centered rectangle about half its width showing black floor with grey dots and one cyan gem slightly above the middle.">
+  <figcaption>The iris at entry 6 of <code>IRISTAB</code>, 290 × 218. The gem at row 12, column 19 is where it is on the open screen.</figcaption>
+ </figure>
+ <p>The program starts by sending <code>SHUT</code>, a window of 0 × 0 at the center, before <code>INIT</code> turns layer 1 on, so that the field is never seen before the iris opens; <code>INIT</code>'s black backdrop is then replaced by navy, palette entry 17, so that the edge of the window is visible against the black floor. A frame of the iris costs 240 instruction times, most of it the twelve-byte <code>WREGS</code> table and the arithmetic of <code>WINREC</code>.</p>
+</div></div></section>
+
+<section id="stamp"><div class="wrap"><div class="col">
+ <h2>A shape over a bitmap</h2>
+ <p>At 8 bpp a bitmap is a byte a pixel, so on chapter 14's 160 × 120 layer a rectangle of pixels is a rectangle of bytes with a stride of 160, and the blitter can copy shapes onto the picture. A 16 × 16 ball is 256 bytes at <code>SHAPE</code>, <code>0x20000</code>, copied onto the screen at <code>SCREEN</code>, <code>0x10000</code>, with a width and height of 16, a source stride of 16 and a destination stride of 160. A plain copy would bring the ball's square corners with it. <code>BLT_OP</code> 2 copies every byte except those equal to <code>BLT_VALUE</code>, so with the value 0 the bytes round the ball are left alone and the picture shows through. (At 4 bpp and below a byte holds two or more pixels, and a blit can then only start and end on byte boundaries, two pixels apart at 4 bpp, and skips only whole bytes.)</p>
+ <p>Moving the ball means putting back what it covered. The method is the one <code>web/examples/lander.asm</code> uses for LANDER. The picture is drawn once into a second bitmap at <code>CLEAN</code>, <code>0x18000</code>, which is never shown and never has the ball on it, and copied whole onto the screen. Each frame one copy puts the 16 × 16 square at the ball's old place back from <code>CLEAN</code>, and a second, transparent copy stamps the ball at its new place. The two copies share their width and height and the destination stride, which the setup sends once; between them they differ in the source, the destination, the source stride, 160 for the restore and 16 for the ball, and the operation. 256 KB of VRAM holds the screen, the clean copy and the ball in 38,656 bytes with room to spare. The 1802 could keep a clean copy in its own RAM, since 19,200 bytes would fit in 32 KB, but putting a square back would take it at least 1,120 instruction times, 256 for the <code>OUT</code>s and 54 for each of the sixteen <code>SETADDR</code> calls, one for each row.</p>
+ <p>The clean picture is twelve fills, each a <code>WREGS</code> table in <code>SCENE</code>, which draw eight bands of sky in blues from the color cube, green ground, two grey pillars and a yellow block. Then one copy the size of the whole bitmap, 160 × 120, puts it on the screen. The ball's place on the screen is an offset of 160 y + x, which <code>OFFSET</code> computes as 128 y + 32 y + x, two shifted copies of y, since 160 is 128 + 32.</p>
+ <div class="listing" data-file="stamp.asm" data-cap="Listing 16.6, stamp.asm. A ball moved over a bitmap by two copies a frame: the clean square back, then the ball, skipping its 0s."><pre>; stamp.asm (chapter 16): a ball bounces over a picture on a 160 x 120
+; x 8 bpp bitmap, a pixel a frame each way. The picture is drawn once
+; by fills into a clean copy in VRAM and copied to the screen; each
+; frame one copy puts the clean square back where the ball was, and a
+; copy that skips 0 (BLT_OP 2) stamps the ball at its new place.
+
+SCREEN  = 0x10000               ; the bitmap the card shows
+CLEAN   = 0x18000               ; the same picture, never a ball on it
+SHAPE   = 0x20000               ; the ball, 16 x 16, 0 where it is not
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI LOW(SHAPE)          ; the ball into VRAM
+        PLO RC
+        LDI HIGH(SHAPE)
+        PHI RC
+        LDI SHAPE &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(BALL)
+        PHI RA
+        LDI LOW(BALL)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 256 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(SETUP)         ; the layer, and the strides
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(SCENE)         ; the picture, one fill at a time
+        PHI RA
+        LDI LOW(SCENE)
+        PLO RA
+SM1:    LDN RA                  ; 0xFF: no more fills
+        XRI 0xFF
+        BZ SM2
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        INC RA
+        BR SM1
+SM2:    SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        LDI HIGH(SHOW)          ; the clean copy onto the screen
+        PHI RA
+        LDI LOW(SHOW)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; then 16 x 16 for the ball
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI 10                  ; R8: the ball's x and y
+        PLO R8
+        LDI 20
+        PHI R8
+        LDI 1                   ; R9: its steps, x and y
+        PLO R9
+        PHI R9
+        SEP R4
+        .db HIGH(STAMP), LOW(STAMP)
+SM3:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        SEP R4
+        .db HIGH(RESTORE), LOW(RESTORE)
+        GLO R9                  ; x moves; at 0 or 144 it turns
+        STR R2
+        GLO R8
+        ADD
+        PLO R8
+        BZ SM4
+        XRI 144
+        BNZ SM5
+SM4:    GLO R9
+        SDI 0
+        PLO R9
+SM5:    GHI R9                  ; y moves; at 0 or 104 it turns
+        STR R2
+        GHI R8
+        ADD
+        PHI R8
+        BZ SM6
+        XRI 104
+        BNZ SM7
+SM6:    GHI R9
+        SDI 0
+        PHI R9
+SM7:    SEP R4
+        .db HIGH(STAMP), LOW(STAMP)
+        BR SM3
+
+; RESTORE: copy the 16 x 16 square at R8 from the clean picture back
+; onto the screen. Uses RA, RC.
+RESTORE:
+
+        SEP R4
+        .db HIGH(OFFSET), LOW(OFFSET)
+        LDI HIGH(REST + 2)
+        PHI RA
+        LDI LOW(REST + 2)
+        PLO RA
+        GLO RC                  ; the source, CLEAN + the offset
+        STR RA
+        INC RA
+        GHI RC
+        ADI HIGH(CLEAN)
+        STR RA
+        INC RA
+        INC RA
+        GLO RC                  ; the destination, SCREEN + the offset
+        STR RA
+        INC RA
+        GHI RC
+        ADI HIGH(SCREEN)
+        STR RA
+        LDI HIGH(REST)
+        PHI RA
+        LDI LOW(REST)
+        PLO RA
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; STAMP: copy the ball onto the screen at R8, skipping its 0 pixels.
+; Uses RA, RC.
+STAMP:  SEP R4
+        .db HIGH(OFFSET), LOW(OFFSET)
+        LDI HIGH(STAMPR + 5)
+        PHI RA
+        LDI LOW(STAMPR + 5)
+        PLO RA
+        GLO RC                  ; the destination, SCREEN + the offset
+        STR RA
+        INC RA
+        GHI RC
+        ADI HIGH(SCREEN)
+        STR RA
+        LDI HIGH(STAMPR)
+        PHI RA
+        LDI LOW(STAMPR)
+        PLO RA
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; OFFSET: RC = 160 y + x for the place R8 (x in R8.0, y in R8.1),
+; as 128 y + 32 y + x. Uses RE.
+OFFSET: GHI R8                  ; 32 y: high byte y / 8
+        SHR
+        SHR
+        SHR
+        PLO RE
+        GHI R8                  ; and low byte 32 y mod 256
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GHI R8                  ; 128 y: high byte y / 2,
+        SHR
+        PHI RC
+        LDI 0                   ; low byte 128 x (y mod 2)
+        SHRC
+        ADD                     ; + 32 y
+        PLO RC
+        GLO RE
+        STR R2
+        GHI RC
+        ADC
+        PHI RC
+        GLO R8                  ; + x
+        STR R2
+        GLO RC
+        ADD
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        SEP R5
+
+        .page                   ; the shared routines, in one page
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+SETUP:  .db BACKDROP, 1, 0
+        .db L1, 16, 0x0D, 0x22  ; bitmap, 8 bpp, x4 by x4
+        .db LOW(SCREEN), HIGH(SCREEN), SCREEN &gt;&gt; 16
+        .db 0, 0, 160, 0, 0, 0, 0, 0, 0, 120, 0 ; STRIDE 160, ROWS 120
+        .db BLT_DSTRIDE, 2, 160, 0 ; every blit's destination
+        .db 0xFF
+
+; The fills that draw the clean picture, each a WREGS table.
+SCENE:
+        .db BLT_DST, 7, LOW(CLEAN + 0), HIGH(CLEAN + 0), CLEAN &gt;&gt; 16, 160, 0, 12, 0
+        .db BLT_VALUE, 2, 17, 0, 0xFF ; sky: 160 x 12 at (0, 0)
+        .db BLT_DST, 7, LOW(CLEAN + 1920), HIGH(CLEAN + 1920), CLEAN &gt;&gt; 16, 160, 0, 12, 0
+        .db BLT_VALUE, 2, 18, 0, 0xFF ; sky: 160 x 12 at (0, 12)
+        .db BLT_DST, 7, LOW(CLEAN + 3840), HIGH(CLEAN + 3840), CLEAN &gt;&gt; 16, 160, 0, 12, 0
+        .db BLT_VALUE, 2, 19, 0, 0xFF ; sky: 160 x 12 at (0, 24)
+        .db BLT_DST, 7, LOW(CLEAN + 5760), HIGH(CLEAN + 5760), CLEAN &gt;&gt; 16, 160, 0, 12, 0
+        .db BLT_VALUE, 2, 20, 0, 0xFF ; sky: 160 x 12 at (0, 36)
+        .db BLT_DST, 7, LOW(CLEAN + 7680), HIGH(CLEAN + 7680), CLEAN &gt;&gt; 16, 160, 0, 12, 0
+        .db BLT_VALUE, 2, 21, 0, 0xFF ; sky: 160 x 12 at (0, 48)
+        .db BLT_DST, 7, LOW(CLEAN + 9600), HIGH(CLEAN + 9600), CLEAN &gt;&gt; 16, 160, 0, 12, 0
+        .db BLT_VALUE, 2, 27, 0, 0xFF ; sky: 160 x 12 at (0, 60)
+        .db BLT_DST, 7, LOW(CLEAN + 11520), HIGH(CLEAN + 11520), CLEAN &gt;&gt; 16, 160, 0, 12, 0
+        .db BLT_VALUE, 2, 33, 0, 0xFF ; sky: 160 x 12 at (0, 72)
+        .db BLT_DST, 7, LOW(CLEAN + 13440), HIGH(CLEAN + 13440), CLEAN &gt;&gt; 16, 160, 0, 12, 0
+        .db BLT_VALUE, 2, 39, 0, 0xFF ; sky: 160 x 12 at (0, 84)
+        .db BLT_DST, 7, LOW(CLEAN + 15360), HIGH(CLEAN + 15360), CLEAN &gt;&gt; 16, 160, 0, 24, 0
+        .db BLT_VALUE, 2, 28, 0, 0xFF ; ground: 160 x 24 at (0, 96)
+        .db BLT_DST, 7, LOW(CLEAN + 8030), HIGH(CLEAN + 8030), CLEAN &gt;&gt; 16, 12, 0, 46, 0
+        .db BLT_VALUE, 2, 244, 0, 0xFF ; a grey pillar: 12 x 46 at (30, 50)
+        .db BLT_DST, 7, LOW(CLEAN + 4900), HIGH(CLEAN + 4900), CLEAN &gt;&gt; 16, 12, 0, 66, 0
+        .db BLT_VALUE, 2, 244, 0, 0xFF ; another: 12 x 66 at (100, 30)
+        .db BLT_DST, 7, LOW(CLEAN + 12860), HIGH(CLEAN + 12860), CLEAN &gt;&gt; 16, 20, 0, 16, 0
+        .db BLT_VALUE, 2, 226, 0, 0xFF ; a yellow block: 20 x 16 at (60, 80)
+        .db 0xFF
+
+SHOW:   .db BLT_SRC, 12, LOW(CLEAN), HIGH(CLEAN), CLEAN &gt;&gt; 16
+        .db LOW(SCREEN), HIGH(SCREEN), SCREEN &gt;&gt; 16
+        .db 160, 0, 120, 0, 160, 0 ; W, H, BLT_SSTRIDE
+        .db BLT_OP, 1, 1        ; copy
+        .db 0xFF
+        .db BLT_W, 4, 16, 0, 16, 0 ; the ball's size
+        .db BLT_VALUE, 1, 0     ; and its clear color
+        .db 0xFF
+
+; The two blits of a frame. RESTORE and STAMP fill in the zeros.
+REST:   .db BLT_SRC, 6, 0, 0, CLEAN &gt;&gt; 16, 0, 0, SCREEN &gt;&gt; 16
+        .db BLT_SSTRIDE, 2, 160, 0, BLT_OP, 1, 1
+        .db 0xFF
+STAMPR: .db BLT_SRC, 6, LOW(SHAPE), HIGH(SHAPE), SHAPE &gt;&gt; 16, 0, 0, SCREEN &gt;&gt; 16
+        .db BLT_SSTRIDE, 2, 16, 0, BLT_OP, 1, 2
+        .db 0xFF
+
+; The ball: 16 rows of 16 palette indices, red shades of the color
+; cube lit from the top left.
+BALL:
+        .db 0, 0, 0, 0, 0, 0, 0, 203, 203, 0, 0, 0, 0, 0, 0, 0
+        .db 0, 0, 0, 0, 210, 224, 210, 210, 210, 203, 203, 196, 0, 0, 0, 0
+        .db 0, 0, 0, 224, 224, 224, 224, 210, 210, 203, 203, 196, 160, 0, 0, 0
+        .db 0, 0, 224, 224, 224, 224, 224, 210, 210, 203, 203, 196, 160, 124, 0, 0
+        .db 0, 210, 224, 224, 224, 224, 210, 210, 210, 203, 203, 196, 160, 124, 88, 0
+        .db 0, 210, 224, 224, 224, 210, 210, 210, 203, 203, 196, 196, 160, 124, 88, 0
+        .db 0, 210, 210, 210, 210, 210, 210, 210, 203, 203, 196, 196, 160, 124, 88, 0
+        .db 203, 210, 210, 210, 210, 210, 203, 203, 203, 196, 196, 160, 124, 124, 88, 52
+        .db 196, 203, 203, 210, 203, 203, 203, 203, 196, 196, 160, 160, 124, 88, 52, 52
+        .db 0, 203, 203, 203, 203, 203, 196, 196, 196, 160, 160, 124, 88, 88, 52, 0
+        .db 0, 196, 196, 196, 196, 196, 196, 196, 160, 160, 124, 124, 88, 52, 52, 0
+        .db 0, 160, 160, 196, 196, 160, 160, 160, 124, 124, 88, 88, 52, 52, 52, 0
+        .db 0, 0, 124, 160, 160, 160, 124, 124, 124, 88, 88, 52, 52, 52, 0, 0
+        .db 0, 0, 0, 88, 124, 124, 88, 88, 88, 52, 52, 52, 52, 0, 0, 0
+        .db 0, 0, 0, 0, 52, 52, 52, 52, 52, 52, 52, 52, 0, 0, 0, 0
+        .db 0, 0, 0, 0, 0, 0, 0, 52, 52, 0, 0, 0, 0, 0, 0, 0</pre></div>
+ <p>When it runs, a red ball, lit from the top left, travels diagonally a pixel of the bitmap (four of the screen) each frame, bouncing off the edges of the screen, and passes in front of the bands of sky, the pillars and the yellow block without leaving a mark.</p>
+ <figure>
+  <img src="img/ch16-blitter/stamp.png" width="640" height="480" alt="Eight horizontal bands of blue, dark at the top and lighter toward the bottom, above a green ground; two grey pillars rise from the ground and a yellow block sits between them, and a shaded red ball sits on the green ground below the right-hand pillar.">
+  <figcaption>stamp.asm after 90 frames. Twelve fills drew the picture; each frame takes two copies.</figcaption>
+ </figure>
+ <p>A frame costs 543 instruction times, and up to 6 more in a frame where the ball turns. Almost all of it is the 1802 describing the two blits, with <code>OFFSET</code> twice, the two records filled in, and two <code>WREGS</code> calls, each sending three selects and nine data bytes, and it is long next to the vertical blank, which lasts 45 lines, 160 instruction times. The restore starts 231 instruction times after the blank begins and the stamp 490, so both happen while the card is drawing the top of the next picture, between about line 20 and line 93 at 3.55 instruction times a line. If the raster passes the ball's square between the two, that frame shows the square without its ball, so a ball near the top of the screen can flicker. Working out both records before the first blit is sent, and sending them back to back, narrows the gap to the time the second table takes to send.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>On the power-on text screen you want the cells of rows 3 to 6, columns 10 to 15, to keep their characters and take the attribute <code>0x1E</code>. Can one fill do it? If not, what is the smallest number of fills, and what are the thirteen bytes from <code>BLT_DST</code> to <code>BLT_OP</code> for the first?</p>
+   <details><summary>Answer</summary><p>No. Along a text row the attributes are every second byte, and a fill that takes them as 1-byte rows 2 apart cannot then move on 160 bytes to the next text row, because a rectangle has one stride. A fill can take the attributes of one text row as a rectangle 1 byte wide and 6 rows high with a destination stride of 2, or the attributes of one column as 1 byte wide and 4 high with a stride of 160; rows need four fills and columns six, so four. The first starts at the attribute of row 3, column 10, 3 × 160 + 2 × 10 + 1 = 501, <code>0x01F5</code>, so the bytes are <code>F5 01 00</code>, then <code>01 00</code>, <code>06 00</code>, <code>00 00</code> for the unused source stride, <code>02 00</code>, the value <code>1E</code> and <code>00</code> to fill. The others start 160, 320 and 480 bytes later. firstblit.asm's green block got away with one fill because <code>0x20</code> is both a space and an attribute.</p></details></li>
+  <li><p>Why is the library's source stride 4? Suppose the library kept each cell's entries in the order top left, bottom left, top right, bottom right. Could one blit still draw a cell, and if not, what would it take?</p>
+   <details><summary>Answer</summary><p>A cell's top row on the map is its top left and top right entries, 4 bytes together, and its bottom row the other two, 160 bytes further on. The library keeps the top pair in bytes 0 to 3 and the bottom pair in 4 to 7, so read as rows of 4 with a stride of 4, its two source rows are exactly the two destination rows. In the other order the top pair would be bytes 0, 1, 4 and 5, which are not one run, and a blit's row is a run of <code>BLT_W</code> consecutive bytes. One blit could not do it. Two could, each copying one column of the cell, 2 bytes wide, 2 rows high, a source stride of 2 and a destination stride of 160, the second from 4 bytes further into the library to 2 bytes further along the map.</p></details></li>
+  <li><p><code>DRAWC</code> computes its record and only then waits for <code>BUSY</code>. What is gained by that order on the card, and what is lost if the wait is moved after the first <code>OUT 2</code> of the record? Why would neither show in the emulator?</p>
+   <details><summary>Answer</summary><p>The 38 instruction times of arithmetic before the wait run while the blitter may still be busy with the previous cell, so the two work at the same time, and the wait at the end is shorter or gone. With the wait after the first <code>OUT 2</code>, the source's low byte could be written while the previous blit was still running, and be ignored. The copy would then start from the previous cell's source, and the cell would be drawn as whatever type was drawn before it. In the emulator every blit finishes during the <code>OUT</code> to <code>BLT_OP</code>, so <code>BUSY</code> is never set, no write is ever ignored, and both versions draw correctly.</p></details></li>
+  <li><p>In <code>iris.asm</code>, change <code>L1 + SCROLL_X</code> in <code>WREC</code> to <code>0x80</code>, a reserved register whose writes the card ignores, and run it. What does the iris look like now, and why? And why would sending the twelve bytes immediately before <code>WAITVB</code>, instead of after it, be a mistake?</p>
+   <details><summary>Answer</summary>
+    <p>Layer 1's scroll stays at 0, so the field's top left corner is always at the window's top left corner. The iris opens on the wall's corner, and the picture slides up and to the left as the window grows, until at full size it is where it belongs; closing, it slides the other way. This is how SNAKE's iris behaves, since SNAKE does not scroll its layers to match.</p>
+    <figure>
+     <img src="img/ch16-blitter/irisnoscroll.png" width="640" height="480" alt="A navy screen with a centered rectangle showing a corner of red brick wall along its top and left edges, with the black floor and one cyan gem inside.">
+     <figcaption>The same frame as the iris figure, with the scroll left at 0. The window shows the top left of the field.</figcaption>
+    </figure>
+    <p>Before <code>WAITVB</code> the program does not know where in the frame it is. If the vertical blank began while the twelve bytes were being sent, the bytes already written would be applied at that blank and the rest a frame later, and for one frame the window and its scroll would come from two different sizes. Sending them as soon as <code>WAITVB</code> returns leaves the whole of a frame before the next blank.</p>
+   </details></li>
+  <li><p>Write a program that draws <code>cells.asm</code>'s field and, at each press of IN, moves everything inside the wall one cell to the right, using one copy for the move. Column 38 disappears under the wall, and column 1 becomes floor. The copy's source and destination overlap. Does that matter?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-shift.asm" data-cap="Exercise 16.5, a solution."><pre>; ex5-shift.asm (chapter 16, exercise 5): the field of cells.asm, and
+; each press of IN moves everything inside the wall one cell to the
+; right. Column 38 falls off under the wall; column 1 comes in as
+; floor. One overlapping copy, one fill.
+
+MAP     = 0x04000               ; layer 1's map: 80 x 60 entries, 160 bytes a row
+LIBRARY = 0x09000               ; the metacells: 8 bytes each
+TILES   = 0x10000               ; the tile patterns: 32 bytes each
+FLOOR   = 0                     ; the metacell types
+WALL    = 1
+GEM     = 2
+CURSOR  = 3
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(INIT), LOW(INIT)
+        SEP R4
+        .db HIGH(BORDER), LOW(BORDER)
+        LDI HIGH(GEMS)          ; gems where the table says
+        PHI R8
+        LDI LOW(GEMS)
+        PLO R8
+CE1:    LDA R8                  ; a row, or 0xFF at the end
+        PHI R7
+        XRI 0xFF
+        BZ CE2
+        LDA R8                  ; the column
+        PLO R7
+        LDI GEM
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        BR CE1
+CE2:    BN4 CE2                 ; wait for IN
+SH1:    B4 SH1                  ; and for it to be let go
+        LDI HIGH(SHIFT)
+        PHI RA
+        LDI LOW(SHIFT)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; NEWCOL: floor in column 1
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; METAREGS: ready for DRAWC again
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        BR CE2
+
+        .page                   ; so no short branch crosses one
+; DRAWC: draw the metacell of type D (0-31) at cell row R7.1 (0-29),
+; column R7.0 (0-39). One blit, LIBRARY + 8 x type to MAP + 320 x row
+; + 4 x column, sent as the nine bytes at BLK. Uses RE, RF.
+DRAWC:  PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DC1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DC1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        SEP R5
+
+; INIT: the tiles at TILES, the metacell library at LIBRARY, layer 1 a
+; 4 bpp tile map at MAP, the map filled with floor by the blitter,
+; which is left set up for metacells. Uses RA, RB, RC.
+INIT:   LDI LOW(TILES)
+        PLO RC
+        LDI HIGH(TILES)
+        PHI RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(TILED)
+        PHI RA
+        LDI LOW(TILED)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 4 * 32 / 8          ; four tiles
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI LOW(LIBRARY)
+        PLO RC
+        LDI HIGH(LIBRARY)
+        PHI RC
+        LDI LIBRARY &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(METAD)
+        PHI RA
+        LDI LOW(METAD)
+        PLO RA
+        LDI 4 * 8 / 8           ; four metacells (RB.1 is
+        PLO RB                  ; 0 after STREAM)
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(INITREGS)
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; the fill must end before BLT_W
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and BLT_H change: METAREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; BORDER: wall cells round the edge of the 40 x 30 field. Uses R7.
+BORDER: LDI 0                   ; rows 0 and 29, every column
+        PLO R7
+BO1:    LDI 0
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 29
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        INC R7
+        GLO R7
+        XRI 40
+        BNZ BO1
+        LDI 1                   ; columns 0 and 39, rows 1-28
+        PHI R7
+BO2:    LDI 0
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 39
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 29
+        BNZ BO2
+        SEP R5
+
+        .page                   ; the shared routines, in one page
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+GEMS:   .db 5, 8, 5, 31, 12, 19, 20, 6, 22, 30, 24, 15, 0xFF
+
+; Rows 1-28 of cells are map rows 2-57; column c starts at byte 4 c.
+; Columns 1-37 (148 bytes) move to columns 2-38: the destination is
+; 4 bytes on from the source, inside it, and the card copies as if it
+; read the whole source first.
+SHIFT:  .db BLT_SRC, 16
+        .db LOW(MAP + 320 + 4), HIGH(MAP + 320 + 4), MAP &gt;&gt; 16
+        .db LOW(MAP + 320 + 8), HIGH(MAP + 320 + 8), MAP &gt;&gt; 16
+        .db 148, 0, 56, 0       ; W, H
+        .db 160, 0, 160, 0      ; both strides: the map's
+        .db 0, 1                ; BLT_VALUE (unused), BLT_OP 1: copy
+        .db 0xFF
+NEWCOL: .db BLT_DST, 13
+        .db LOW(MAP + 320 + 4), HIGH(MAP + 320 + 4), MAP &gt;&gt; 16
+        .db 4, 0, 56, 0         ; one column of cells
+        .db 4, 0, 160, 0        ; the library's stride back for DRAWC
+        .db FLOOR, 0            ; fill
+        .db 0xFF
+        .db BLT_W, 4, 4, 0, 2, 0
+        .db 0xFF
+
+; The four tiles, 4 bpp: each hex digit is a pixel, a palette index
+; in bank 0 (the 16 basic colors). Tile 0 is the floor, so a map of
+; zeros is a floor.
+TILED:  .db 0x00, 0x00, 0x00, 0x00 ; 0 floor: black, a grey dot
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x08, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x88, 0x88, 0x88, 0x88 ; 1 brick: red, grey mortar
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x88, 0x88, 0x88, 0x88
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x00, 0x00, 0x00, 0x06 ; 2 a quarter of a gem
+        .db 0x00, 0x00, 0x00, 0x6F
+        .db 0x00, 0x00, 0x06, 0xFE
+        .db 0x00, 0x00, 0x6F, 0xEE
+        .db 0x00, 0x06, 0xFE, 0xEE
+        .db 0x00, 0x6F, 0xEE, 0xEE
+        .db 0x06, 0xFE, 0xEE, 0xEE
+        .db 0x6F, 0xEE, 0xEE, 0xEE
+        .db 0xBB, 0xBB, 0xB0, 0x00 ; 3 a corner of the cursor
+        .db 0xBB, 0xBB, 0xB0, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+
+; The metacell library: four map entries a cell (top left, top right,
+; bottom left, bottom right), little-endian. 0x0400 flips a tile
+; left to right, 0x0800 top to bottom.
+METAD:  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; floor
+        .db 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00 ; wall
+        .db 0x02, 0x00, 0x02, 0x04, 0x02, 0x08, 0x02, 0x0C ; gem
+        .db 0x03, 0x00, 0x03, 0x04, 0x03, 0x08, 0x03, 0x0C ; cursor
+
+; DRAWC's blit: select BLT_SRC, the source, the destination, select
+; BLT_OP, 1 (copy). DRAWC fills in the bytes that change.
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+
+        .db BACKDROP, 1, 0      ; black
+        .db L1, 16, 0x0B, 0     ; layer 1: tiles, 4 bpp, x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; BASE
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN
+        .db 160, 0, 0, 0, 0, 0, 0, 60, 0 ; STRIDE, scroll, offset, ROWS
+        .db BLT_DST, 13, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; fill the map:
+        .db 160, 0, 60, 0, 4, 0, 160, 0 ; W, H, the two strides
+        .db FLOOR, 0            ; BLT_VALUE; BLT_OP 0, go
+        .db 0xFF
+METAREGS:
+
+        .db BLT_W, 4, 4, 0, 2, 0 ; a metacell: 4 bytes, 2 rows
+        .db 0xFF</pre></div>
+    <p>Rows 1 to 28 of cells are map rows 2 to 57, 56 rows. Columns 1 to 37 are 148 bytes starting 4 bytes into each row, and they move 4 bytes on, so the copy runs from <code>MAP</code> + 320 + 4 to <code>MAP</code> + 320 + 8 with the map's stride of 160 on both sides. In each row the destination overlaps 144 of the source's 148 bytes. A copy that wrote each byte as soon as it read it, left to right, would write column 1 over column 2 and then read that back as the source for column 3, smearing column 1 across the row. SPEC 4.6 promises the result of reading the whole source before writing anything, so one copy is right. The fill after it puts floor in column 1 and sets the source stride back to 4, and the last table puts back the width and height <code>DRAWC</code> needs.</p>
+   </details></li>
+  <li><p>(Harder.) Write a curtain for the field. At a press of IN a curtain comes down from the top over 30 frames, by fills of growing height, one cell row more each frame; at the next press it goes back up over 30 frames and leaves the field exactly as it was. The difficulty is the curtain itself. A fill writes one byte value into every byte, so what map entries can it make, and how do you give the curtain a picture?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex6-wipe.asm" data-cap="Exercise 16.6, a solution."><pre>; ex6-wipe.asm (chapter 16, exercise 6): a curtain for the field of
+; cells.asm. Press IN and it comes down over 30 frames, a fill one
+; cell row taller each frame; press IN again and it goes up over 30,
+; the field copied back a cell row a frame from a copy kept in VRAM.
+
+MAP     = 0x04000               ; layer 1's map: 80 x 60 entries, 160 bytes a row
+LIBRARY = 0x09000               ; the metacells: 8 bytes each
+TILES   = 0x10000               ; the tile patterns: 32 bytes each
+FLOOR   = 0                     ; the metacell types
+WALL    = 1
+GEM     = 2
+CURSOR  = 3
+MAPCOPY = 0x06800               ; the field, saved: 9,600 bytes
+CURTV   = 0x01                  ; the fill value: map entry 0x0101,
+CURTT   = TILES + 32 * 0x101    ; tile 257, bank 0, no flips
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(INIT), LOW(INIT)
+        SEP R4
+        .db HIGH(BORDER), LOW(BORDER)
+        LDI HIGH(GEMS)          ; gems where the table says
+        PHI R8
+        LDI LOW(GEMS)
+        PLO R8
+CE1:    LDA R8                  ; a row, or 0xFF at the end
+        PHI R7
+        XRI 0xFF
+        BZ CE2
+        LDA R8                  ; the column
+        PLO R7
+        LDI GEM
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        BR CE1
+CE2:    LDI LOW(CURTT)          ; the curtain's tile
+        PLO RC
+        LDI HIGH(CURTT)
+        PHI RC
+        LDI CURTT &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(CURTAIN)
+        PHI RA
+        LDI LOW(CURTAIN)
+        PLO RA
+        LDI 32 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(SAVE)          ; the field into MAPCOPY
+        PHI RA
+        LDI LOW(SAVE)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+WP1:    BN4 WP1                 ; IN: down
+WP2:    B4 WP2
+        LDI 2                   ; R8.0 = the curtain's height in map
+        PLO R8                  ; rows, 2 more each frame
+WP3:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        LDI HIGH(CURT + 7)
+        PHI RA
+        LDI LOW(CURT + 7)
+        PLO RA
+        GLO R8                  ; BLT_H
+        STR RA
+        LDI LOW(CURT)
+        PLO RA
+        LDI HIGH(CURT)
+        PHI RA
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        GLO R8
+        ADI 2
+        PLO R8
+        XRI 62
+        BNZ WP3
+WP4:    BN4 WP4                 ; IN: up
+WP5:    B4 WP5
+        LDI 29                  ; R8.0 = the cell row to uncover
+        PLO R8
+WP6:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        LDI HIGH(UNC + 2)       ; 320 x row: 256 x (row + row / 4)
+        PHI RA                  ; + 64 x (row mod 4)
+        LDI LOW(UNC + 2)
+        PLO RA
+        GLO R8
+        SHR
+        SHR
+        STR R2
+        GLO R8
+        ADD
+        PLO RE                  ; the middle byte, less the base
+        GLO R8
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        PLO RF                  ; the low byte
+        STR RA                  ; the source in MAPCOPY
+        INC RA
+        GLO RE
+        ADI HIGH(MAPCOPY)
+        STR RA
+        INC RA
+        INC RA
+        GLO RF                  ; the destination in MAP
+        STR RA
+        INC RA
+        GLO RE
+        ADI HIGH(MAP)
+        STR RA
+        LDI HIGH(UNC)
+        PHI RA
+        LDI LOW(UNC)
+        PLO RA
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        GLO R8
+        SMI 1
+        PLO R8
+        BDF WP6                 ; down to row 0
+        BR WP1
+
+        .page                   ; so no short branch crosses one
+; DRAWC: draw the metacell of type D (0-31) at cell row R7.1 (0-29),
+; column R7.0 (0-39). One blit, LIBRARY + 8 x type to MAP + 320 x row
+; + 4 x column, sent as the nine bytes at BLK. Uses RE, RF.
+DRAWC:  PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DC1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DC1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        SEP R5
+
+; INIT: the tiles at TILES, the metacell library at LIBRARY, layer 1 a
+; 4 bpp tile map at MAP, the map filled with floor by the blitter,
+; which is left set up for metacells. Uses RA, RB, RC.
+INIT:   LDI LOW(TILES)
+        PLO RC
+        LDI HIGH(TILES)
+        PHI RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(TILED)
+        PHI RA
+        LDI LOW(TILED)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 4 * 32 / 8          ; four tiles
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI LOW(LIBRARY)
+        PLO RC
+        LDI HIGH(LIBRARY)
+        PHI RC
+        LDI LIBRARY &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(METAD)
+        PHI RA
+        LDI LOW(METAD)
+        PLO RA
+        LDI 4 * 8 / 8           ; four metacells (RB.1 is
+        PLO RB                  ; 0 after STREAM)
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(INITREGS)
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; the fill must end before BLT_W
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and BLT_H change: METAREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; BORDER: wall cells round the edge of the 40 x 30 field. Uses R7.
+BORDER: LDI 0                   ; rows 0 and 29, every column
+        PLO R7
+BO1:    LDI 0
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 29
+        PHI R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        INC R7
+        GLO R7
+        XRI 40
+        BNZ BO1
+        LDI 1                   ; columns 0 and 39, rows 1-28
+        PHI R7
+BO2:    LDI 0
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        LDI 39
+        PLO R7
+        LDI WALL
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 29
+        BNZ BO2
+        SEP R5
+
+        .page                   ; the shared routines, in one page
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+GEMS:   .db 5, 8, 5, 31, 12, 19, 20, 6, 22, 30, 24, 15, 0xFF
+
+SAVE:   .db BLT_SRC, 16, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16
+        .db LOW(MAPCOPY), HIGH(MAPCOPY), MAPCOPY &gt;&gt; 16
+        .db 160, 0, 60, 0, 160, 0, 160, 0, 0, 1 ; the whole map; copy
+        .db 0xFF
+CURT:   .db BLT_DST, 13, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16
+        .db 160, 0, 0, 0        ; H: filled in each frame
+        .db 160, 0, 160, 0, CURTV, 0 ; fill
+        .db 0xFF
+UNC:    .db BLT_SRC, 10, 0, 0, MAPCOPY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16
+        .db 160, 0, 2, 0        ; one cell row: two map rows
+        .db BLT_OP, 1, 1        ; copy
+        .db 0xFF
+
+CURTAIN:
+
+        .db 0x11, 0x99, 0x99, 0x11 ; folds: red, bright red
+        .db 0x11, 0x99, 0x99, 0x11
+        .db 0x11, 0x99, 0x99, 0x11
+        .db 0x11, 0x99, 0x99, 0x11
+        .db 0x11, 0x99, 0x99, 0x11
+        .db 0x11, 0x99, 0x99, 0x11
+        .db 0x11, 0x99, 0x99, 0x11
+        .db 0x11, 0x99, 0x99, 0x11
+
+; The four tiles, 4 bpp: each hex digit is a pixel, a palette index
+; in bank 0 (the 16 basic colors). Tile 0 is the floor, so a map of
+; zeros is a floor.
+TILED:  .db 0x00, 0x00, 0x00, 0x00 ; 0 floor: black, a grey dot
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x08, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x88, 0x88, 0x88, 0x88 ; 1 brick: red, grey mortar
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x11, 0x18, 0x11, 0x11
+        .db 0x88, 0x88, 0x88, 0x88
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x11, 0x11, 0x11, 0x18
+        .db 0x00, 0x00, 0x00, 0x06 ; 2 a quarter of a gem
+        .db 0x00, 0x00, 0x00, 0x6F
+        .db 0x00, 0x00, 0x06, 0xFE
+        .db 0x00, 0x00, 0x6F, 0xEE
+        .db 0x00, 0x06, 0xFE, 0xEE
+        .db 0x00, 0x6F, 0xEE, 0xEE
+        .db 0x06, 0xFE, 0xEE, 0xEE
+        .db 0x6F, 0xEE, 0xEE, 0xEE
+        .db 0xBB, 0xBB, 0xB0, 0x00 ; 3 a corner of the cursor
+        .db 0xBB, 0xBB, 0xB0, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0xBB, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00
+
+; The metacell library: four map entries a cell (top left, top right,
+; bottom left, bottom right), little-endian. 0x0400 flips a tile
+; left to right, 0x0800 top to bottom.
+METAD:  .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; floor
+        .db 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00 ; wall
+        .db 0x02, 0x00, 0x02, 0x04, 0x02, 0x08, 0x02, 0x0C ; gem
+        .db 0x03, 0x00, 0x03, 0x04, 0x03, 0x08, 0x03, 0x0C ; cursor
+
+; DRAWC's blit: select BLT_SRC, the source, the destination, select
+; BLT_OP, 1 (copy). DRAWC fills in the bytes that change.
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+
+        .db BACKDROP, 1, 0      ; black
+        .db L1, 16, 0x0B, 0     ; layer 1: tiles, 4 bpp, x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; BASE
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN
+        .db 160, 0, 0, 0, 0, 0, 0, 60, 0 ; STRIDE, scroll, offset, ROWS
+        .db BLT_DST, 13, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16 ; fill the map:
+        .db 160, 0, 60, 0, 4, 0, 160, 0 ; W, H, the two strides
+        .db FLOOR, 0            ; BLT_VALUE; BLT_OP 0, go
+        .db 0xFF
+METAREGS:
+
+        .db BLT_W, 4, 4, 0, 2, 0 ; a metacell: 4 bytes, 2 rows
+        .db 0xFF</pre></div>
+    <p>A fill with the value v makes every entry v + 256 v. Its bits 0 to 9 are the tile, v + 256 × (v mod 4), bits 10 and 11 the flips, from bits 2 and 3 of v, and bits 12 to 15 the bank, v / 16. The value <code>0x01</code> gives the entry <code>0x0101</code>, tile 257 in bank 0 with no flips, so the solution puts a curtain tile at tile 257, 32 × 257 bytes past <code>TILES</code>, at <code>0x12020</code>; the card finds it there although tiles 4 to 256 were never written. Each frame the fill is 2 map rows taller and rewrites the rows already covered, which costs the 1802 nothing extra. A fill cannot lift the curtain, so before it comes down the program copies the map to <code>MAPCOPY</code>, <code>0x06800</code>, a little past the map's 9,600 bytes, and lifts it by copying the field back two map rows at a time from the bottom up.</p>
+    <figure>
+     <img src="img/ch16-blitter/wipe.png" width="640" height="480" alt="The field of cells with its upper half covered by a red curtain of narrow vertical folds; the brick wall, floor and three gems show below its lower edge.">
+     <figcaption>ex6-wipe.asm halfway down.</figcaption>
+    </figure>
+   </details></li>
+  <li><p><code>DRAWC</code> can draw only library entries 0 to 31. Why? Change it to take types 0 to 63, with the library growing to 512 bytes, and say which bytes of <code>BLK</code> it must now fill in.</p>
+   <details><summary>Answer</summary><p>The source address is <code>LIBRARY</code> + 8 × type, and <code>DRAWC</code> writes only its low byte, 8 × type, which runs past 255 at type 32. For 64 types the middle byte becomes <code>HIGH(LIBRARY)</code> + type / 32, and the third <code>SHL</code> has already left bit 5 of the type, type / 32, in DF. After the <code>STR RF</code> of the low byte, <code>INC RF</code>, <code>LDI HIGH(LIBRARY)</code>, <code>ADCI 0</code> and <code>STR RF</code> fill in <code>BLK</code>'s second byte (neither <code>INC</code> nor <code>LDI</code> touches DF), and one <code>INC RF</code> fewer then reaches the destination. The library's upload in <code>INIT</code> grows to 64 groups of 8 bytes.</p></details></li>
+ </ol>
+ <p>Chapter 17 copies <code>DRAWC</code> as it stands and keeps its game's field the way <code>paint.asm</code> keeps the painter's, as a grid in RAM with every change made through one routine that writes both copies, so that the game asks the grid and never the screen. Its frame budget is measured as this chapter measured <code>paint.asm</code>'s.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch15-tiles.html" rel="prev">← Chapter 15: Tiles, maps and layers</a> · <a href="index.html">Contents</a> · <a href="ch17-budget.html" rel="next">Chapter 17: A game on a budget →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch16-blitter/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

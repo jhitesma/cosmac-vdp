@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside SNAKE · Programming the 1802</title>
+<meta name="claude:search" content="Inside SNAKE · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 18 of a book on programming the RCA CDP1802 on an AVI ELF II: SNAKE, a complete game on the COSMAC VDP, read routine by routine, with every cost measured against the 1,866 instruction times of a frame: metacells drawn by one blit, a snake stored as a linked list in its grid, light run along the body by the palette, an iris made of the window register and a demo that plays itself.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 18 · Part III: Video</div>
+    <h1>Inside SNAKE</h1>
+    <p class="stand">SNAKE is 3,174 lines of 1802 assembly, a complete game for a stock AVI ELF II at 1.79 MHz, built the way chapter 17 built TRAIL, with the game kept in RAM and the picture in VRAM, so that <b>a move redraws four cells and nothing else</b>.</p>
+   </div>
+   <figure class="shot">
+    <img src="{{IMG:hero}}" width="640" height="480" alt="SNAKE in play: a green shaded snake on a dark checked floor inside a blue brick wall, with two inner walls, a red apple, and a status bar reading score, level 03, length 030.">
+    <figcaption>Level 3 of the demo, from the reference model. Every pixel comes from two tile layers, and the program writes into them only where something changes.</figcaption>
+   </figure>
+  </div>
+  <div class="figs">
+   <div><b>1,866</b><span>instruction times in a frame at 1.79 MHz</span></div>
+   <div><b>69</b><span>to draw a 16 × 16 cell with one blit, its call included</span></div>
+   <div><b><em>11 %</em></b><span>of a frame used by a quiet frame of play</span></div>
+   <div><b>0</b><span>tiles redrawn for the light that runs along the body</span></div>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#budget">The budget</a><a href="#shape">Shape</a><a href="#layers">Layers</a><a href="#metacells">Metacells</a><a href="#grid">The grid</a><a href="#palette">Palette banks</a><a href="#iris">The window</a><a href="#time">Time and keys</a><a href="#status">Status bar</a><a href="#demo">The demo</a><a href="#tools">Python and tests</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="budget"><div class="wrap"><div class="col">
+ <h2>Start from the budget</h2>
+ <p>Chapter 13 measured the frame at 1,866 instruction times, and chapter 17 spent them on TRAIL, whose worst frame in ten rounds was 1,109.5. SNAKE does more in a frame than TRAIL. It has five status fields where TRAIL had three, apples to place, a light running along the body and a demo player that has to think. The bars below are its routines, measured on the model over 8,000 frames from power-on (the title, then the demo), against the frame's 1,866.</p>
+ <p>Layer 1's map is 9,600 bytes, and rewriting it by <code>OUT</code> would take more than five frames (<a href="ch16-blitter.html#cost">chapter 16</a>), so nothing in SNAKE's play loop touches more than the cells that changed.</p>
+</div>
+ <div class="bars" id="costbars"></div>
+ <div class="col">
+ <p class="note">Each bar is a routine with its call and return, from the <code>SEP R4</code> (for <code>DRAWP</code>, the <code>SEP R1</code>) to the instruction after the return, as chapters 16 and 17 measured theirs. For an SCRT subroutine 33 of the figure is the call and return. <code>STATUS1</code> and <code>SPAWN</code> are their dearest calls in the run, the move is the median of the demo's moves less the time spent in <code>THINK</code>, and the 80-character line is <code>TEXT</code> drawing the status bar's blank line. The clear by <code>OUT</code> is not measured but computed, from 9,600 bytes at one instruction time each, before any loop. A quiet frame of play costs 204.5, 11 % of the frame. Half the demo's move frames cost 1,399 (75 %) or less, and the dearest of them 1,735, 93 %.</p>
+ <p>Two bars run off the end. The blitter clears the map for 262 instruction times where the 1802 would need five frames. The status bar's full line, 2,430, would overrun a frame by itself, so in play SNAKE never draws the bar at once; it marks the fields that changed and draws one of them a frame, as TRAIL does.</p>
+ </div>
+</div></section>
+
+<section id="shape"><div class="wrap">
+ <div class="col">
+ <h2>The shape of the program</h2>
+ <p>SNAKE is a handful of loops, and each begins by waiting for the vertical blank. Control passes between them by long branches, as between TRAIL's three loops, and the program counter is the only record of which loop is running (<a href="ch17-budget.html#ride">chapter 17</a>).</p>
+ </div>
+ <figure>
+  <svg viewBox="0 0 900 270" role="img" aria-label="Program flow: MAIN sets up and calls CARDINIT, then the title loop runs until IN or ten idle seconds start a game; GAME leads to LEVEL, then the PLAY loop runs every frame and calls MOVE every SPEED frames; a hit goes to DEATH and back to the title, ten apples go to NEXTLV and the next level.">
+   <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+   <g font-family="JetBrains Mono, monospace" font-size="13" text-anchor="middle">
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="10" y="30" width="110" height="44" rx="6"/>
+     <rect x="160" y="30" width="120" height="44" rx="6"/>
+     <rect x="320" y="30" width="120" height="44" rx="6"/>
+     <rect x="480" y="30" width="110" height="44" rx="6"/>
+     <rect x="630" y="30" width="110" height="44" rx="6"/>
+     <rect x="780" y="30" width="110" height="44" rx="6" stroke="#3aa655" stroke-width="2.5"/>
+     <rect x="780" y="160" width="110" height="44" rx="6" stroke="#3aa655" stroke-width="2.5"/>
+     <rect x="630" y="160" width="110" height="44" rx="6"/>
+     <rect x="320" y="200" width="120" height="44" rx="6"/>
+    </g>
+    <g fill="currentColor">
+     <text x="65" y="57">MAIN</text><text x="220" y="57">CARDINIT</text><text x="380" y="57">TITLE</text>
+     <text x="535" y="57">GAME</text><text x="685" y="57">LEVEL</text><text x="835" y="57">PLAY</text>
+     <text x="835" y="187">MOVE</text><text x="685" y="187">NEXTLV</text><text x="380" y="227">DEATH</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+     <line x1="120" y1="52" x2="158" y2="52"/><line x1="280" y1="52" x2="318" y2="52"/>
+     <line x1="440" y1="52" x2="478" y2="52"/><line x1="590" y1="52" x2="628" y2="52"/>
+     <line x1="740" y1="52" x2="778" y2="52"/>
+     <line x1="825" y1="74" x2="825" y2="158"/>
+     <line x1="845" y1="160" x2="845" y2="76"/>
+     <line x1="780" y1="182" x2="742" y2="182"/>
+     <line x1="685" y1="160" x2="685" y2="76"/>
+     <path d="M835 204 V258 H460 V222 H442"/>
+     <line x1="380" y1="200" x2="380" y2="76"/>
+     <path d="M815 30 C815 0 855 0 855 28"/>
+    </g>
+    <g fill="currentColor" font-size="11.5" font-family="Literata, serif">
+     <text x="460" y="22">IN, or 10 s idle</text>
+     <text x="808" y="16" text-anchor="end">each frame</text>
+     <text x="790" y="122" text-anchor="end">every SPEED</text><text x="790" y="136" text-anchor="end">frames</text>
+     <text x="852" y="122" text-anchor="start">D=0</text>
+     <text x="761" y="174">D=2</text><text x="761" y="216" font-size="11">10 apples</text>
+     <text x="600" y="252">D=1: it hit something</text>
+     <text x="410" y="140" text-anchor="start">IN, or 10 s</text>
+    </g>
+   </g>
+  </svg>
+  <figcaption>The title loop and the play loop (green) each run once a frame. <code>MOVE</code> returns a number in D (0 carry on, 1 dead, 2 level done), and <code>PLAY</code> branches on it.</figcaption>
+ </figure>
+ <div class="grid2">
+  <div>
+   <h3>Memory</h3>
+   <p>SNAKE keeps TRAIL's split. The grid at <code>0x7000</code> and the variables at <code>0x7800</code> hold the game, and VRAM holds the two maps, the tiles and the metacell library. Its 42 variables live on page <code>0x78</code>, TRAIL's arrangement (<a href="ch17-budget.html#vars">chapter 17</a>), and RD.1 holds <code>0x78</code> for the whole program. The stack starts at <code>0x7FF0</code>, below the book's usual <code>0x7FFF</code>, which is SNAKE's choice and nothing more.</p>
+  </div>
+  <figure>
+   <svg viewBox="0 0 520 330" role="img" aria-label="Memory map. CPU RAM: program and data from 0000 to 3B60, the grid at 7000, variables at 7800, the stack at 7FF0. VRAM: layer 1 map at 04000, layer 0 map at 08000, metacells at 09000, tiles at 10000.">
+    <g font-family="JetBrains Mono, monospace" font-size="12">
+     <text x="10" y="18" fill="currentColor" font-family="Literata, serif" font-size="14" font-weight="600">1802 RAM (32 KB)</text>
+     <text x="280" y="18" fill="currentColor" font-family="Literata, serif" font-size="14" font-weight="600">Card VRAM</text>
+     <g fill="none" stroke="currentColor" stroke-width="1.3">
+      <rect x="60" y="30" width="170" height="120"/><rect x="60" y="150" width="170" height="80" stroke-dasharray="4 4"/>
+      <rect x="60" y="230" width="170" height="40" stroke="#3aa655" stroke-width="2.5"/><rect x="60" y="270" width="170" height="30"/><rect x="60" y="300" width="170" height="20"/>
+      <rect x="330" y="30" width="180" height="40" stroke-dasharray="4 4"/><rect x="330" y="70" width="180" height="70"/>
+      <rect x="330" y="140" width="180" height="30"/><rect x="330" y="170" width="180" height="50" stroke="#3aa655" stroke-width="2.5"/><rect x="330" y="220" width="180" height="80"/>
+     </g>
+     <g fill="currentColor">
+      <text x="54" y="42" text-anchor="end">0000</text><text x="145" y="80" text-anchor="middle">program</text><text x="145" y="98" text-anchor="middle" font-size="11">code 3.5 KB,</text><text x="145" y="113" text-anchor="middle" font-size="11">tables, tiles 11 KB</text>
+      <text x="54" y="162" text-anchor="end">3B60</text><text x="145" y="195" text-anchor="middle" font-size="11">free</text>
+      <text x="54" y="242" text-anchor="end">7000</text><text x="145" y="254" text-anchor="middle">grid 30 × 64</text>
+      <text x="54" y="282" text-anchor="end">7800</text><text x="145" y="290" text-anchor="middle">variables</text>
+      <text x="54" y="312" text-anchor="end">7FF0</text><text x="145" y="314" text-anchor="middle" font-size="11">stack ↓</text>
+      <text x="324" y="42" text-anchor="end">00000</text><text x="420" y="55" text-anchor="middle" font-size="11">unused</text>
+      <text x="324" y="82" text-anchor="end">04000</text><text x="420" y="100" text-anchor="middle">layer 1 map</text><text x="420" y="117" text-anchor="middle" font-size="11">80 × 60 × 2 = 9,600 B</text>
+      <text x="324" y="152" text-anchor="end">08000</text><text x="420" y="159" text-anchor="middle" font-size="11">layer 0 map, 128 B</text>
+      <text x="324" y="182" text-anchor="end">09000</text><text x="420" y="191" text-anchor="middle">metacells</text><text x="420" y="207" text-anchor="middle" font-size="11">5 × 32 × 8 B</text>
+      <text x="324" y="232" text-anchor="end">10000</text><text x="420" y="256" text-anchor="middle">tiles</text><text x="420" y="273" text-anchor="middle" font-size="11">211 × 32 B, 4 bpp</text>
+     </g>
+    </g>
+   </svg>
+   <figcaption>The grid (left, green) is the game's state, and the metacell library (right, green) is how that state turns into pixels.</figcaption>
+  </figure>
+ </div>
+ <div class="col">
+  <h3>Registers</h3>
+  <p>SNAKE's registers follow the book's table (<a href="ch08-subroutines.html#scrt">chapter 8</a>), with chapter 17's additions.</p>
+ </div>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>Register</th><th>Job</th><th>Why</th></tr></thead>
+  <tbody>
+   <tr><td><code>R2</code></td><td>The stack pointer, and X almost all the time</td><td><code>STR R2</code> / <code>OUT</code> / <code>DEC R2</code> sends any byte in D to the card</td></tr>
+   <tr><td><code>R3</code></td><td>The main program counter</td><td>SCRT's <code>CALL</code> loads it with every subroutine's address</td></tr>
+   <tr><td><code>R4</code>, <code>R5</code></td><td>SCRT's <code>CALL</code> and <code>RET</code></td><td><code>SEP R4</code> followed by two address bytes calls any subroutine</td></tr>
+   <tr><td><code>R6</code></td><td>The link register</td><td>Saved on the stack by <code>CALL</code>, so calls nest</td></tr>
+   <tr><td><code>R1</code>, <code>R0</code></td><td>Two fast subroutines: draw a cell, step on the grid</td><td>3 instruction times of overhead instead of 33</td></tr>
+   <tr><td><code>RD</code></td><td>The variables' page, RD.1 = <code>0x78</code> for good</td><td>Any variable is <code>LDI V_x</code> / <code>PLO RD</code> / <code>LDN RD</code></td></tr>
+   <tr><td><code>R7</code>, <code>R8</code>, <code>R9</code></td><td>Arguments: row and column, type and group, a grid pointer</td><td>The same meaning in every routine</td></tr>
+  </tbody>
+ </table></div>
+ <div class="col">
+  <h3>Two fast calls</h3>
+  <p>SNAKE's subroutines are SCRT calls, except the two that run most often. <code>DRAWP</code> draws a cell and runs on R1, <code>NEXTP</code> steps a grid pointer and runs on R0, and both are entered by a bare <code>SEP</code> and leave by the <code>SEP R3</code> that sits in front of their first instruction, as <a href="ch17-budget.html#fast">chapter 17's "Fast calls on R0 and R1"</a> explains; TRAIL took both routines from here. <code>NEXTP</code> is short enough to show whole:</p>
+ </div>
+ <div class="listing" data-from="snake.asm" data-cap="Excerpt from snake.asm. NEXTP, a fast subroutine on R0: the SEP R3 before the entry returns, and BR NEXTP-1 leaves R0 pointing at NEXTP for the next SEP R0."><pre>; R9 = the cell next to R9 in direction D.  SEP R0, back by SEP R3; uses RB.
+        SEP R3
+NEXTP:  ANI 3
+        ADI LOW(DTAB)
+        PLO RB
+        LDI HIGH(DTAB)
+        PHI RB
+        SEX RB
+        GLO R9
+        ADD
+        PLO R9
+        INC RB
+        INC RB
+        INC RB
+        INC RB
+        GHI R9
+        ADC
+        PHI R9
+        SEX R2
+        BR NEXTP-1</pre></div>
+ <div class="col">
+  <p>It costs 20 instruction times with its call and return, where chapter 17's SCRT <code>STEP</code> cost 50. Neither fast routine can call another, and both take their arguments in fixed registers, R9 and D for <code>NEXTP</code>, R9 and R8 for <code>DRAWP</code>. Chapter 17 also explains why R0 and R1 are free for this, in SNAKE as in TRAIL: nothing uses DMA once the program runs, and SNAKE takes no interrupts.</p>
+  <h3>Setup as data</h3>
+  <p><code>book/lib</code>'s <code>WREGS</code>, <code>STREAM</code> and <code>SETADDR</code> are SNAKE's <code>WREGS</code>, <code>STREAM</code> and <code>ADDR0</code> (<a href="ch12-card.html#setup">chapter 12</a>), and its whole register setup is one <code>WREGS</code> table, <code>INITREGS</code>, the first thing it sends:</p>
+ </div>
+ <div class="listing" data-from="snake.asm" data-cap="Excerpt from snake.asm. INITREGS: reset, the window shut to a point, a black backdrop, both layers, and the blitter&#x27;s fixed sizes and strides."><pre>INITREGS:
+        .db 0x08, 1, 0x80               ; CTRL: reset
+        .db 0x28, 8, 0x40, 0x01, 0xF0, 0x00, 0, 0, 0, 0 ; WINDOW: shut
+        .db 0x0E, 1, 0                  ; BACKDROP: black
+        .db 0x30, 16, 0x0B, 0x00, 0x00, 0x80, 0x00, 0x00, 0x01, 16, 0, 0, 0, 0, 0, 0, 8, 0
+        .db 0x40, 16, 0x2B, 0x00, 0x00, 0x40, 0x00, 0x00, 0x01, 160, 0, 0, 0, 0, 0, 0, 60, 0
+        .db 0x66, 8, 4, 0, 2, 0, 4, 0, 160, 0   ; blits: 4 x 2 bytes, strides 4 and 160
+        .db 0xFF</pre></div>
+ <div class="col">
+  <p>The window starts as a point at the center of the screen, X = <code>0x0140</code>, Y = <code>0x00F0</code>, with width and height 0, so the screen shows only the black backdrop while the tiles load; the iris opens it later. <code>CARDINIT</code> sends this table, 576 bytes of palette, 6,752 bytes of tiles, 1,280 of metacells and the floor's 128-byte map, in 13,694 instruction times with its call, about an eighth of a second, all of it behind the closed window.</p>
+ </div>
+</div></section>
+
+<section id="layers"><div class="wrap"><div class="col">
+ <h2>Two layers, chosen for the budget</h2>
+ <p>SNAKE makes both of the card's layers 4 bpp tile maps at full resolution and gives them very different jobs.</p>
+</div>
+ <figure>
+  <img src="{{IMG:layers}}" width="960" height="240" alt="Three panels: layer 0 alone, a dark checked floor filling the screen; layer 1 alone, walls, snake, apple and status bar on black; and the two together.">
+  <figcaption>Left: layer 0 alone, a floor built from a 128-byte map. Middle: layer 1 alone, where color 0 is transparent (black here). Right: what the card shows. The 1802 writes no byte of the floor during play.</figcaption>
+ </figure>
+ <div class="grid2">
+  <div>
+   <h3>Layer 0, the floor</h3>
+   <p>Layer 0 is <a href="ch15-tiles.html#floor">chapter 15's <code>floor.asm</code></a>, which was SNAKE's floor first: an 8 × 8 map of 128 bytes (<code>STRIDE</code> 16, <code>ROWS</code> 8) that the card repeats over the screen. On the title page <code>FLOORSC</code> drifts it the way <code>drift.asm</code> does, writing the frame count into <code>SCROLL_X</code> and half of it into <code>SCROLL_Y</code>. That costs 58 instruction times with its call and return, 3.1 % of a frame. Chapter 15 measured the same four writes at 23 inside <code>drift.asm</code>'s loop; <code>FLOORSC</code> spends 25 because it reads the count from <code>V_FRAME</code>, and 33 more on its own call.</p>
+  </div>
+  <div>
+   <h3>Layer 1, everything else</h3>
+   <p>Layer 1 has an 80 × 60 map, one entry for each 8 × 8 tile of the screen, and holds the walls, the snake, the apples and the text. Its <code>TYPE</code> is <code>0x2B</code>, chapter 15's transparent 4 bpp tile layer, so the floor shows through the snake's color 0 and is never redrawn around it.</p>
+   <p>A map entry's top four bits choose one of 16 palette banks, and SNAKE animates nearly everything through that bank (see <a href="#palette">Palette banks</a>).</p>
+  </div>
+ </div>
+ <div class="scroll"><table>
+  <thead><tr><th class="name">Layer register</th><th>L0 (<code>0x30</code>)</th><th>L1 (<code>0x40</code>)</th><th>Meaning</th></tr></thead>
+  <tbody>
+   <tr><td class="name"><code>TYPE</code></td><td><code>0x0B</code></td><td><code>0x2B</code></td><td>Tile map, 4 bpp; L1 also has color 0 transparent</td></tr>
+   <tr><td class="name"><code>SCALE</code></td><td><code>0x00</code></td><td><code>0x00</code></td><td>×1 both ways: 8 × 8 tiles are 8 × 8 pixels</td></tr>
+   <tr><td class="name"><code>BASE</code></td><td><code>0x08000</code></td><td><code>0x04000</code></td><td>Where each map is in VRAM</td></tr>
+   <tr><td class="name"><code>PATTERN</code></td><td><code>0x0100</code></td><td><code>0x0100</code></td><td>Tile shapes at <code>0x10000</code>, shared by both layers</td></tr>
+   <tr><td class="name"><code>STRIDE</code></td><td>16</td><td>160</td><td>Bytes a map row: 8 or 80 tiles</td></tr>
+   <tr><td class="name"><code>ROWS</code></td><td>8</td><td>60</td><td>Map rows before it repeats</td></tr>
+  </tbody>
+ </table></div>
+</div></section>
+
+<section id="metacells"><div class="wrap">
+ <div class="grid2">
+  <div>
+   <h2>Metacells: one blit per cell</h2>
+   <p>The game works in 16 × 16 cells, a 40 × 30 grid, each drawn by one blit of four ready-made map entries from a library in VRAM, the design <a href="ch16-blitter.html#metacells">chapter 16</a> built and credited to SNAKE. SNAKE's library at <code>0x09000</code> has five groups of 32 entries. Groups 0 to 3 are the snake's pieces with palette banks 1 to 4 already in their map entries, and group 4 is everything else, so <code>DRAWP</code> puts the group in the source's middle byte, as chapter 16's last exercise does with <code>DRAWC</code>.</p>
+  </div>
+  <figure>
+   <img src="{{IMG:zoom}}" width="640" height="384" alt="A close-up of the snake turning a corner, magnified four times, with bright lines every 16 pixels and faint lines every 8 pixels.">
+   <figcaption>Four times magnified. Bright lines mark 16 × 16 cells (one blit each), and faint lines mark the 8 × 8 tiles inside them. The corner, the straight pieces and the head with its eyes are each a different metacell.</figcaption>
+  </figure>
+ </div>
+ <figure>
+  <svg viewBox="0 0 900 190" role="img" aria-label="A metacell blit: eight bytes in a row in the library, four map entries, are copied by the blitter as two rows of four bytes into the layer 1 map, the second row 160 bytes after the first.">
+   <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+   <g font-family="JetBrains Mono, monospace" font-size="12.5" fill="currentColor">
+    <text x="20" y="24" font-family="Literata, serif" font-size="14" font-weight="600">Library: METAV + group × 256 + type × 8</text>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+     <rect x="20" y="40" width="70" height="36"/><rect x="90" y="40" width="70" height="36"/><rect x="160" y="40" width="70" height="36" stroke="#3aa655" stroke-width="2.5"/><rect x="230" y="40" width="70" height="36" stroke="#3aa655" stroke-width="2.5"/>
+    </g>
+    <text x="55" y="63" text-anchor="middle">TL</text><text x="125" y="63" text-anchor="middle">TR</text><text x="195" y="63" text-anchor="middle">BL</text><text x="265" y="63" text-anchor="middle">BR</text>
+    <text x="160" y="98" text-anchor="middle" font-family="Literata, serif" font-size="12">4 map entries, 8 bytes in a row</text>
+    <text x="540" y="24" font-family="Literata, serif" font-size="14" font-weight="600">Layer 1 map: ROWTAB[row] + column × 4</text>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+     <rect x="540" y="40" width="340" height="36" stroke-dasharray="3 4"/><rect x="540" y="120" width="340" height="36" stroke-dasharray="3 4"/>
+     <rect x="660" y="40" width="70" height="36"/><rect x="730" y="40" width="70" height="36"/>
+     <rect x="660" y="120" width="70" height="36" stroke="#3aa655" stroke-width="2.5"/><rect x="730" y="120" width="70" height="36" stroke="#3aa655" stroke-width="2.5"/>
+    </g>
+    <text x="695" y="63" text-anchor="middle">TL</text><text x="765" y="63" text-anchor="middle">TR</text><text x="695" y="143" text-anchor="middle">BL</text><text x="765" y="143" text-anchor="middle">BR</text>
+    <text x="812" y="63" font-size="11">row 2r</text><text x="812" y="143" font-size="11">row 2r+1</text>
+    <text x="890" y="104" text-anchor="end" font-size="11">+160 bytes (BLT_DSTRIDE)</text>
+    <g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ar2)"><path d="M300 52 C 450 40, 520 40, 656 52"/><path d="M300 66 C 450 120, 520 150, 656 138"/></g>
+    <text x="470" y="168" text-anchor="middle" font-family="Literata, serif" font-size="12">BLT_W 4 · BLT_H 2</text><text x="470" y="184" text-anchor="middle" font-family="Literata, serif" font-size="12">source stride 4</text>
+    <text x="20" y="150" font-family="Literata, serif" font-size="12.5">Set once at boot: width, height, both strides.</text>
+    <text x="20" y="170" font-family="Literata, serif" font-size="12.5">Sent per cell: source (3 bytes), destination (3), go (1).</text>
+   </g>
+  </svg>
+  <figcaption>The blitter copies rectangles of bytes. A source stride of 4 reads the library's eight bytes as two rows, and a destination stride of 160 writes them one map row apart.</figcaption>
+ </figure>
+ <div class="col">
+ <p>The width, height and strides never change, so <code>INITREGS</code> writes them once, and a draw sends only a source, a destination and the start. <code>DRAWP</code> works the two addresses out into a nine-byte record, <code>BLK</code>, laid out as <code>WREGS</code> would read it, with the select of <code>BLT_SRC</code> first and the select of <code>BLT_OP</code> and its 1 at the end:</p>
+ </div>
+ <div class="listing" data-from="snake.asm" data-cap="Excerpt from snake.asm. BLK, the record DRAWP fills in: select 0x60 (BLT_SRC), three source and three destination bytes, select 0x6F (BLT_OP), and 1 for a copy."><pre>BLK:    .db 0x60, 0, 0, 0, 0, 0, 0, 0x6F, 0x01  ; a metacell blit</pre></div>
+ <div class="col">
+ <p>The destination comes from <code>ROWTAB</code>, which holds the low and middle byte of the map address of each cell row, plus four bytes for each column. Then the end of <code>DRAWP</code> sends the record with X on it:</p>
+ </div>
+ <div class="listing" data-from="snake.asm" data-cap="Excerpt from snake.asm. The end of DRAWP: wait until the blitter is idle, then nine OUTs with X on BLK. Writing BLT_OP starts the copy."><pre>DM1:    INP 3                   ; the blitter ignores writes while busy
+        ANI 0x40
+        BNZ DM1
+        LDI LOW(BLK)
+        PLO RA
+        SEX RA
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; copy: go
+        SEX R2
+        BR DRAWP-1</pre></div>
+ <div class="col">
+ <p><code>DM1</code> is chapter 16's wait for <code>BUSY</code>, written inline because a fast routine cannot call <code>BWAIT</code>. The 1802 never learns which tiles make up a corner of the snake, or which bank they use. It knows a group and a type (the head facing right, a corner, an apple, a wall), and the tile numbers sit in VRAM, put there by the tool that drew the tiles. The whole draw, address arithmetic included, costs 69 instruction times with its fast call, 3.7 % of a frame, against 77 for TRAIL's <code>DRAWP</code>; exercise 1 asks where the 8 go.</p>
+ <h3>Clearing the map</h3>
+ <p>Starting a level clears layer 1 with chapter 16's fill and then sets the blitter back for metacells, from two more tables:</p>
+ </div>
+ <div class="listing" data-from="snake.asm" data-cap="Excerpt from snake.asm. CLRREGS, a fill of layer 1&#x27;s map with 0, and METAREGS, the metacell size put back."><pre>CLRREGS:                                ; fill layer 1's map with 0
+        .db 0x63, 7, 0x00, 0x40, 0x00, 160, 0, 60, 0
+        .db 0x6E, 2, 0, 0
+        .db 0xFF
+METAREGS:
+        .db 0x66, 4, 4, 0, 2, 0
+        .db 0xFF</pre></div>
+ <div class="col">
+ <p><code>CLEARL1</code> calls <code>BWAIT</code>, sends <code>CLRREGS</code>, a 160 × 60 fill of zeros, calls <code>BWAIT</code> again and sends <code>METAREGS</code>, which puts the width and height back to 4 × 2. It costs 262 instruction times with its call, where chapter 16's fill alone cost 92. The two calls of <code>BWAIT</code> are 36 each, <code>WREGS</code> costs 88 for <code>CLRREGS</code> and 61 for <code>METAREGS</code>, and the rest is loading RA twice and <code>CLEARL1</code>'s own call.</p>
+ </div>
+</div></section>
+
+<section id="grid"><div class="wrap">
+ <div class="col">
+ <h2>The grid: the game lives in RAM</h2>
+ <p>The game's state is a byte per cell at <code>0x7000</code>, thirty rows of 64 bytes of which 40 are used. The rows are <a href="ch07-memory.html#grid">chapter 7's</a> 64 bytes, so the row of a cell is <code>(high − 0x70) × 4 + low ÷ 64</code>, the column <code>low &amp; 0x3F</code>, and <code>DTAB</code> holds chapter 17's four steps of −64, +1, +64 and −1. A cell's byte says what is in it:</p>
+ </div>
+ <div class="col">
+  <div class="bits"><div class="h">7</div><div class="h">6</div><div class="h">5</div><div class="h">4</div><div class="h">3</div><div class="h">2</div><div class="h">1</div><div class="h">0</div>
+  <div>snake</div><div>wall</div><div>apple</div><div>–</div><div style="grid-column:span 2">bank 0–3</div><div style="grid-column:span 2">direction</div></div>
+  <p class="note"><code>0x00</code> empty, <code>0x40</code> wall, <code>0x20</code> apple, <code>0x21</code> golden apple. A segment is <code>0x80</code> + 4 × bank + direction, where the direction (0 up, 1 right, 2 down, 3 left) points to the next segment <em>toward the head</em>.</p>
+ </div>
+ <div class="grid2">
+  <div>
+   <h3>A snake with no list</h3>
+   <p>The direction field makes the body a <strong>linked list stored in the grid</strong>: each segment records which way the next one, toward the head, lies. The program keeps two pointers, the head and the tail. When the tail moves on, <code>TAILMV</code> reads the tail cell's direction, clears the cell and draws it as floor, steps that way with <code>NEXTP</code> to the new tail and draws that as a tail piece, 259 instruction times with its call. No array of segments is kept or shifted, and the snake's length is limited only by the field.</p>
+   <p>Each segment also keeps its palette bank, so the piece redrawn as the new tail keeps its color.</p>
+  </div>
+  <figure>
+   <svg viewBox="0 0 440 160" role="img" aria-label="Five snake cells in a row from tail to head, holding the bytes 81, 85, 89, 8D and 81; each points right, toward the next segment and the head.">
+    <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+    <g font-family="JetBrains Mono, monospace" font-size="14" text-anchor="middle" fill="currentColor">
+     <g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="10" y="40" width="70" height="56"/><rect x="95" y="40" width="70" height="56"/><rect x="180" y="40" width="70" height="56"/><rect x="265" y="40" width="70" height="56"/><rect x="350" y="40" width="70" height="56" stroke="#3aa655" stroke-width="2.5"/></g>
+     <text x="45" y="74">81</text><text x="130" y="74">85</text><text x="215" y="74">89</text><text x="300" y="74">8D</text><text x="385" y="74">81</text>
+     <g stroke="currentColor" stroke-width="1.4" marker-end="url(#ar3)"><line x1="62" y1="86" x2="92" y2="86"/><line x1="147" y1="86" x2="177" y2="86"/><line x1="232" y1="86" x2="262" y2="86"/><line x1="317" y1="86" x2="347" y2="86"/></g>
+     <g font-family="Literata, serif" font-size="12.5"><text x="45" y="28">tail</text><text x="385" y="28">head</text>
+     <text x="45" y="118">bank 0</text><text x="130" y="118">bank 1</text><text x="215" y="118">bank 2</text><text x="300" y="118">bank 3</text><text x="385" y="118">bank 0</text>
+     <text x="220" y="150">direction 1 (right) in each: "the next one is that way"</text></g>
+    </g>
+   </svg>
+   <figcaption>Five segments heading right. Banks cycle 0–3 as segments are born, so the head always holds the newest. A level starts with three of them: tail at (27, 3), head at (27, 5).</figcaption>
+  </figure>
+ </div>
+ <div class="col">
+  <h3>One move, four cells</h3>
+  <p>A move redraws four cells.</p>
+  <ol>
+   <li><strong>Look ahead.</strong> Step from the head in the current direction. An apple adds three to the count of segments still to grow. Anything else that is not zero is death, except the tail cell when the tail is about to move out of the way.</li>
+   <li><strong>The old head becomes body.</strong> Which piece it becomes depends on the way the snake came in and the way it leaves, and a 16-entry table, <code>CTAB[in × 4 + out]</code>, gives a straight piece or one of four corners, so the 1802 never reasons about shapes.</li>
+   <li><strong>Draw the new head,</strong> facing the new direction, with its mouth open if the cell beyond it holds an apple. <code>DRAWHEAD</code> looks one more cell ahead to decide.</li>
+   <li><strong>The tail moves on,</strong> unless the snake is growing, and <code>TAILMV</code> draws the old tail cell as floor and the new tail as a tail piece.</li>
+  </ol>
+  <p>The four blits and the logic around them cost 643 instruction times at the median, a third of a frame, close to the 650 of TRAIL's <code>MOVE</code>, which moves two cycles (chapter 17).</p>
+ </div>
+</div></section>
+
+<section id="palette"><div class="wrap">
+ <div class="col">
+ <h2>Animation by palette bank</h2>
+ <p><a href="ch15-tiles.html#banks">Chapter 15's <code>banks.asm</code></a> recolored every ball in a bank by rewriting nine palette bytes. SNAKE's snake uses four banks, 1 to 4, and each new segment takes the next of them in turn, so that counting back from the head the body is banked 4, 3, 2, 1, 4, 3, 2, 1 (the grid stores them as 0 to 3). Once a move, <code>SHIMSTEP</code> rewrites the four banks from a table of four shadings, normal, brighter, brightest and brighter again, and moves the starting point on by one. Each bank takes the shading its neighbor had a move earlier, and a band of light travels down the body:</p>
+ </div>
+ <figure>
+  <svg viewBox="0 0 900 200" role="img" aria-label="Twelve segments banked 4 3 2 1 repeating from the head, shown at three successive phases; the brightest segments move one place along at each phase while the banks stay fixed.">
+   <g font-family="JetBrains Mono, monospace" font-size="12" fill="currentColor" id="shimsvg"></g>
+  </svg>
+  <figcaption>Each segment keeps the bank it was born with, and only the four banks' colors change, 192 bytes once a move, so the light runs along the body while the map stays the same.</figcaption>
+ </figure>
+ <div class="grid2">
+  <div>
+   <p>That costs 450 instruction times with its call, once a move, however long the snake is. The same mechanism with a bank to each effect gives SNAKE the rest of its animation:</p>
+   <ul>
+    <li><strong>The golden apple</strong> has bank 6 to itself and blinks in its last two seconds by switching that bank between a bright and a dim set of colors. It is never redrawn.</li>
+    <li><strong>"PRESS IN"</strong> on the title and game-over screens is text in bank 10, which <code>BLINK</code> switches on and off every 32 frames.</li>
+    <li><strong>Death</strong> paints all four snake banks dark red and white by turns, eight frames each, for 56 frames, and leaves them dark red. No cell is drawn during it.</li>
+    <li><strong>The title's letters</strong> are balls in the snake's banks, and in the title loop the same routine runs a rainbow table, <code>TSHIM</code>, through them every eighth frame.</li>
+   </ul>
+  </div>
+  <figure>
+   <img src="{{IMG:over}}" width="640" height="480" alt="The game-over screen: the snake dark red against the floor, with a GAME OVER panel and PRESS IN beneath it.">
+   <figcaption>After death the snake's four banks hold dark reds. The tiles are the same tiles that were green a moment ago.</figcaption>
+  </figure>
+ </div>
+ <div class="col">
+ <p>The palette is not shadowed (<a href="ch14-bitmaps.html#cycle">chapter 14</a>), so a write shows on the next line the card draws. SNAKE writes its palette soon after the blank begins, and the 192 bytes of the shimmer can run on past the blank into the field's first rows. The rows the card has already drawn then show the new colors a frame after the rest of the body, too small a lag to see in a band that moves one segment a move.</p>
+ </div>
+</div></section>
+
+<section id="iris"><div class="wrap">
+ <div class="col">
+ <h2>The window: an iris in eight bytes</h2>
+ <p>The <code>WINDOW</code> register (<code>0x28</code>-<code>0x2F</code>) sets the rectangle where the layers show, and outside it the card shows the backdrop, black here. SNAKE opens and closes every scene with <a href="ch16-blitter.html#iris">chapter 16's iris</a>. Eight bytes a frame for 24 frames come from a 192-byte table, <code>IRISTAB</code>, which <code>tools/snake.py</code> computes; chapter 16's <code>iris.asm</code> uses the same curve and stores only the sizes.</p>
+ <p><code>WINDOW</code> is shadowed (<a href="ch13-frames.html#shadow">chapter 13</a>), so all eight bytes take effect together at the next vertical blank. SNAKE also uses the closed window as a curtain, clearing and drawing each level behind it, where nobody sees the work.</p>
+ </div>
+ <figure>
+  <img src="{{IMG:iris}}" width="960" height="240" alt="Three frames: the title page inside a shrinking rectangle, the rectangle nearly closed to a point, and the first level opening in a growing rectangle.">
+  <figcaption>The title closing, nearly shut, and level 1 opening. Layers are anchored to the window's top-left corner, so the picture moves with that corner as the window changes size, as chapter 16's exercise 4 found.</figcaption>
+ </figure>
+</div></section>
+
+<section id="time"><div class="wrap">
+ <div class="col">
+ <h2>Time and the keypad</h2>
+ <p>Every loop begins with SNAKE's <code>WAITVB</code>, the one chapter 17 copied, which counts frames in <code>V_FRAME</code>. The snake moves every <code>SPEED</code> frames, nine on level 1 and four from level 8 on (<code>SPEEDTAB</code>). <code>PLAY</code> counts <code>V_TIMER</code> down from <code>SPEED</code>, and a move costs a third of a frame while placing an apple can cost up to 829 instruction times, because <code>SPAWN</code> tries random cells until it finds an empty one, so <code>PLAY</code> never does both in one frame. The frame in which the timer reaches 0 makes the move, the next replaces an apple eaten, the one after steps the shimmer, and the rest are quiet:</p>
+ </div>
+ <div class="timeline" id="timeline"></div>
+ <div class="col">
+ <p>A quiet frame's 204.5 is <code>WAITVB</code>'s call, <code>KEYED</code>, <code>INEDGE</code>, the golden apple's clock and the timer, and every job that costs more has a frame to itself.</p>
+ <h3>The keypad</h3>
+ <p>SNAKE needs no answer to <a href="ch06-keypad.html#change">chapter 6's</a> third press, since pressing the direction the snake already has means nothing in SNAKE. Its <code>TURN</code> is TRAIL's with the pause key put back (<a href="ch17-budget.html#queue">chapter 17</a>). Two turns can wait between moves, and a turn that would reverse the snake onto itself, or repeat the last one queued, is dropped. Key 5 pauses and resumes through <code>KEYTAB</code>, which maps it to a fifth direction. IN pauses as well, which matters after a pause and a resume by 5, because a third 5 in a row leaves the keypad byte at <code>0x55</code> and changes nothing.</p>
+ </div>
+</div></section>
+
+<section id="status"><div class="wrap"><div class="grid2">
+ <div>
+  <h2>The status bar, one field a frame</h2>
+  <p>When the score, the length or the level changes, the code only sets a bit in <code>V_DIRTY</code>. Each frame <code>STATUS1</code> draws one dirty field of the five and clears its bit, the dirty bits of <a href="ch13-frames.html#clock">chapter 13's <code>clock.asm</code></a> and chapter 17's <code>STATUS1</code>. A field costs at most 523 instruction times with its call. The bar's full 80-character line costs 2,430, more than a frame, so it is drawn whole only behind the closed window when a level starts.</p>
+  <p>Both layers are tile maps, so SNAKE's text is tiles, as in <a href="ch15-tiles.html#text">chapter 15's <code>tiletext.asm</code></a>, but shaded on a PC and numbered differently. <code>tools/snake.py</code> cuts each character of the card's 8 × 16 font into a top and a bottom tile, and character <em>c</em> is tile 2(<em>c</em> − 32) + 1 over tile 2(<em>c</em> − 32) + 2, where <code>tiletext.asm</code> has 2<em>c</em> over 2<em>c</em> + 1. <code>TEXT</code> writes one map row of top halves, moves 160 bytes down and writes the bottom halves.</p>
+ </div>
+ <div>
+  <h3>Colors and numbers</h3>
+  <p>The color of text is its palette bank, the high nibble of each map entry: white labels use bank 8, the amber digits bank 9, "PRESS IN" bank 10, the one that blinks, and GAME OVER bank 11.</p>
+  <p>The score is five ASCII digits counted by <code>INCD</code> (<a href="ch10-numbers.html#ascii">chapter 10</a>), and a level's points are a loop of <code>INCD</code> calls. The hundreds and tens digits of the score also go to the ELF II's hex display, packed into one byte and sent with one <code>OUT 4</code>.</p>
+ </div>
+</div></div></section>
+
+<section id="demo"><div class="wrap"><div class="grid2">
+ <div>
+  <h2>The demo plays itself</h2>
+  <p>Leave the title alone for ten seconds and SNAKE plays a demo. The demo's player, <code>THINK</code>, runs in place of the keypad, once a move. It scores three choices, straight on, left and right. A free cell scores its distance to the apple, |Δrow| + |Δcolumn|, with 64 added when there is no free cell beyond it, and the lowest score wins. <code>THINK</code> looks no further than the cell beyond each choice, and in a long demo the snake boxes itself in sooner or later.</p>
+  <p><code>THINK</code> costs about 560 instruction times with its call, and with the move's 643 it accounts for most of the 1,399 of a typical demo move frame. A player's moves leave it out, so the demo is the harder test of the budget.</p>
+ </div>
+ <div>
+  <h3>Random numbers</h3>
+  <p>Apples land in random empty cells. <code>RAND</code> is <a href="ch05-arithmetic.html#random">chapter 5's</a> xorshift16 as chapter 8 packaged it, with its seed on the variables page at <code>V_RNGH</code> and <code>V_RNGL</code>, and it costs 72 instruction times with its call, the same as chapter 8's. When a game starts, <code>GAME</code> mixes the frame counter and the idle counter into the seed, so the moment IN is pressed decides where the apples fall.</p>
+ </div>
+</div></div></section>
+
+<section id="tools"><div class="wrap"><div class="col">
+ <h2>What Python does, and how SNAKE is tested</h2>
+ <p>The last 700 lines of <code>snake.asm</code>, and most of its 14,057 bytes, are not written by hand. Below a marker line, <code>tools/snake.py</code> generates the palette and the shading tables, the 211 tiles (the snake drawn as a tube lit from the top left, the apples, walls, floor and the shaded font), the metacell library, and the tables the 1802 would be slow to compute: <code>ROWTAB</code> and <code>TROWTAB</code> (a map address per row), <code>CTAB</code> (body pieces), the iris curve, the ball positions of the title logo and the four wall layouts.</p>
+ <p><code>tools/snake.py</code> does on a PC everything that can be computed before the game runs, so the 1802 computes only what depends on play. <code>make test</code> runs <code>snake.py --check</code>, which fails if the tables are stale, so the generated half cannot drift from the tool that makes it.</p>
+ <p>The game is also tested whole. <code>model/test/snake.test.js</code> runs SNAKE on the model of the ELF II and the card, presses keys the way the ELF II's keypad delivers them, and after every move compares the picture's map with the game's grid. It also checks that no frame of play runs late. <code>book/test/snake.test.mjs</code> measures every number on this page on the same model, and the model produced every picture here.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <p>The program is <code>book/examples/snake/snake.asm</code>, the same file as <code>web/examples/snake.asm</code>. Paste it into the emulator to try a change; it is too long to key in.</p>
+ <ol class="ex">
+  <li><p>SNAKE's <code>DRAWP</code> costs 69 instruction times and TRAIL's 77, both with their fast calls, and neither waits for the blitter in the runs measured. Compare the two listings and account for the 8.</p>
+   <details><summary>Answer</summary><p>SNAKE's <code>DRAWP</code> is 67 instructions and TRAIL's 75, each with a <code>SEP R1</code> and a <code>SEP R3</code> around it. SNAKE's caller puts the type in R8.0, which saves TRAIL's <code>LDN R9</code> / <code>PLO RE</code> (2). The destination from <code>ROWTAB</code> takes 18 instructions against TRAIL's 25, which shifts the row into place and adds the carry by hand (7). Sending the record saves 2 more, because RA.1 already holds <code>BLK</code>'s page and only RA.0 is reloaded. Against those 11, SNAKE's group number costs 3: TRAIL's library is one page, so it steps over the source's middle byte with an <code>INC</code>, where SNAKE computes the byte and stores it.</p></details></li>
+  <li><p>A segment's direction points toward the head, not toward the tail. Why that way round?</p>
+   <details><summary>Answer</summary><p>Both ends of the snake need to be found from a pointer. The head grows at the cell the move reaches, and at that moment the program knows the direction it moved, so it writes that direction into the old head. The list has to be followed from the other end, because <code>TAILMV</code> starts at the tail and must find the segment after it. With pointers toward the tail, growing the head would still work, but the tail could not find the segment after it without searching its four neighbors.</p></details></li>
+  <li><p>Let the floor drift during play as it does on the title, by calling <code>FLOORSC</code> from <code>PLAY</code> every frame. From the measured numbers, does the worst frame of the demo still fit?</p>
+   <details><summary>Answer</summary><p><code>FLOORSC</code> costs 58 with its call. The dearest move frame of the demo cost 1,735, and 1,735 + 58 = 1,793, which leaves 73 instruction times of the 1,866. It fits, and a player's moves, without <code>THINK</code>, leave far more room.</p></details></li>
+  <li><p>The walls are drawn in bank 7, which nothing else uses. Make them pulse, 16 frames in their usual colors and 16 brighter, by rewriting bank 7 as the golden apple's blink rewrites bank 6, and keep every frame of play inside 1,866. A 48-byte bank costs 122 instruction times through <code>PALW</code> with its call.</p>
+   <details><summary>A solution</summary>
+    <p>Writing in a fixed frame, as <code>GOLDCLK</code> does, could land on a move frame, where the demo's worst, 1,735, leaves 131 for a routine whose palette write alone costs 122. The solution writes only in quiet frames. <code>PLAY</code>'s last test, the one that sends a quiet frame back to <code>PLAY</code>, becomes <code>LBNZ WALLCLK</code>, and <code>WALLCLK</code> compares bit 4 of the frame count with the phase it last wrote, in a new variable <code>V_WALL = 42</code>:</p>
+ <div class="listing" data-from="ex4-walls.asm" data-cap="Excerpt from ex4-walls.asm. WALLCLK, where a quiet frame of play now ends."><pre>WALLCLK:
+        LDI V_FRAME
+        PLO RD
+        LDN RD
+        ANI 0x10
+        STR R2
+        LDI V_WALL
+        PLO RD
+        LDN RD
+        XOR
+        LBZ PLAY                ; the bank shows this phase already
+        LDN R2
+        STR RD
+        LBNZ WC1
+        LDI HIGH(PAL0 + 7 * 48)
+        PHI RA
+        LDI LOW(PAL0 + 7 * 48)
+        PLO RA
+        LBR WC2
+WC1:    LDI HIGH(WALLB)
+        PHI RA
+        LDI LOW(WALLB)
+        PLO RA
+WC2:    LDI 0
+        PHI RB
+        LDI 6
+        PLO RB
+        LDI 7 * 16              ; bank 7: entries 112-127
+        SEP R4
+        .db HIGH(PALW), LOW(PALW)
+        LBR PLAY</pre></div>
+    <p>The brighter colors are a 48-byte table, <code>WALLB</code>, placed above the generated part so that <code>snake.py</code> does not overwrite it. A phase change waits at most until the next quiet frame, which at four frames a move is three frames late, and on the model the walls alternate through the demo with no frame of play over 1,866. The whole program is <code>book/examples/snake/ex4-walls.asm</code>.</p>
+   </details></li>
+  <li><p>A fifth snake bank would make the band of light longer. It needs a fifth metacell group, a fifth shading in the shimmer table, <code>V_BANKC</code> counting to five and a third bit for the bank in the grid byte (bit 4 is free), and the shimmer grows from 192 palette bytes to 240. <code>SHIMSTEP</code> costs 450 now. What will it cost, and does it fit?</p>
+   <details><summary>Answer</summary><p><code>SNAKEPAL</code> sends the bytes with <code>STREAM</code>, 13 instruction times for each group of 8. Six more groups add 78, so <code>SHIMSTEP</code> costs 528, which the model confirms when <code>SNAKEPAL</code>'s count is changed from <code>192 / 8</code> to <code>240 / 8</code>. It runs in a frame of its own, two after the move, where nothing else costs more than a quiet frame's 204.5, so it fits. In a move frame it would not fit, since 1,735 + 528 is far past 1,866. The longer write also runs further past the blank into the picture, so more of the field's top rows see the new colors a frame late.</p></details></li>
+  <li><p><strong>Harder.</strong> Replace the polling with the card's vertical-blank interrupt (<a href="ch13-frames.html#interrupts">chapter 13</a>): an interrupt routine counts frames, and <code>WAITVB</code> waits for the count to change. List what in SNAKE has to change first, and write it.</p>
+   <details><summary>A hint</summary><p>Four things stand in the way. R1 is <code>DRAWP</code>'s program counter, and the interrupt response sets P to 1, so <code>DRAWP</code> must move to another register before interrupts are enabled (chapter 17's "Fast calls on R0 and R1" says why R1 was free). The startup's <code>DIS</code> leaves IE at 0, so the program has to enable interrupts with chapter 13's <code>RET</code> instruction and its inline byte once R1 holds the routine. SNAKE keeps a byte at M(R2) between every <code>STR R2</code> and <code>OUT</code>, so the routine must step R2 down before its first store, as chapter 13's does, and it must not use RD, which holds the variables' page. And acknowledging the interrupt means an <code>OUT 3</code> to <code>IRQ_STATUS</code>, which moves the register selection under a main program that may be in the middle of streaming to <code>VDATA0</code> or <code>PAL_DATA</code>, so either the main program turns interrupts off from each select to the end of the bytes that follow it, or the routine has to know which register was selected and select it again.</p></details></li>
+  <li><p><strong>Open.</strong> Build a different game on the same skeleton: a grid in RAM, metacells in VRAM and a play loop that gives each job a frame. A Sokoban or a Boulder Dash fits it. <code>web/examples/vaults.asm</code>, a sliding-block puzzle in 14 rooms, is one such game in the repository, with a tile map of 16 × 16 cells under an 8 bpp bitmap for the pieces that slide.</p></li>
+ </ol>
+ <p>The repository's other games, <code>gems.asm</code>, <code>lander.asm</code>, <code>artillery.asm</code> and <code>vaults.asm</code> in <code>web/examples/</code>, are built on the same skeleton, and they are the programs to read next.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch17-budget.html" rel="prev">← Chapter 17: A game on a budget</a> · <a href="index.html">Contents</a></p>
+ <p>The program in this chapter is <code>web/examples/snake.asm</code> in the COSMAC VDP repository, copied to <code>book/examples/snake/</code> with the exercise solution, and its tables come from <code>tools/snake.py</code>. It runs in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II with the card on ports 2 and 3; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+const costs = [
+ ['Read the keypad (KEYED)', 43],
+ ['Scroll the floor (FLOORSC)', 58],
+ ['Draw a 16 × 16 cell (DRAWP)', 69],
+ ['Move the tail (TAILMV)', 259],
+ ['Clear layer 1 by blitter (CLEARL1)', 262],
+ ['Light along the body (SHIMSTEP)', 450],
+ ['One status field (STATUS1), worst', 523],
+ ['A move (MOVE) less THINK, median', 643],
+ ['Place an apple (SPAWN), worst', 829],
+ ['An 80-character line (TEXT)', 2430],
+ ['Clear layer 1 by OUT', 9600],
+];
+const F = 1866;
+document.getElementById('costbars').innerHTML = costs.map(([n, v]) => {
+ const p = v / F * 100, over = p > 100;
+ return `<div class="bar${over ? ' over' : ''}"><span>${n}</span><span class="t"><i style="width:${Math.min(p, 100).toFixed(1)}%"></i></span><span class="v"><b>${v.toLocaleString('en')}</b> ${p >= 100 ? Math.round(p) : p.toFixed(1)}%</span></div>`;
+}).join('');
+
+const tl = [
+ ['0', [['WAITVB'], ['keys, IN'], ['MOVE: 4 blits', 1], ['one status field']], 'The move: head, body, tail'],
+ ['1', [['WAITVB'], ['keys, IN'], ['SPAWN apple', 1], ['one status field']], 'An apple eaten last frame is replaced'],
+ ['2', [['WAITVB'], ['keys, IN'], ['SHIMSTEP', 1], ['one status field']], 'The light moves one segment'],
+ ['3 …', [['WAITVB'], ['keys, IN'], ['golden-apple clock'], ['one status field']], 'Quiet: about 11% of the frame'],
+];
+document.getElementById('timeline').innerHTML = tl.map(([f, cs, w]) =>
+ `<div class="tl"><div class="f">${f}</div><div class="w">${cs.map(([c, g]) => `<span class="chip${g ? ' g' : ''}">${c}</span>`).join('')}<span class="note">${w}</span></div></div>`).join('');
+
+// the shimmer: 12 segments, banks 1-4 repeating from the head, three phases
+const svg = document.getElementById('shimsvg');
+const shades = ['#2f8f3a', '#4fb84a', '#9ff07a', '#4fb84a'];   // normal, brighter, brightest, brighter
+let s = '';
+for (let ph = 0; ph < 3; ph++) {
+ const y = 30 + ph * 58;
+ s += `<text x="10" y="${y + 5}" font-family="Literata, serif" font-size="13">move ${ph}</text>`;
+ for (let i = 0; i < 12; i++) {
+  const bank = 4 - i % 4, x = 130 + i * 62;
+  const shade = shades[(bank - 1 + ph) % 4];
+  s += `<circle cx="${x}" cy="${y}" r="22" fill="${shade}" stroke="currentColor" stroke-opacity=".35"/>`;
+  s += `<text x="${x}" y="${y + 4}" text-anchor="middle" fill="#0c1a10">${bank}</text>`;
+ }
+}
+s += `<text x="130" y="194" text-anchor="middle" font-family="Literata, serif" font-size="12">head</text><text x="812" y="194" text-anchor="middle" font-family="Literata, serif" font-size="12">tail</text>`;
+svg.innerHTML = s;
+
+// listings: highlight comments, labels and copy buttons
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

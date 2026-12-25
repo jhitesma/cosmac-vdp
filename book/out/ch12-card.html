@@ -1,0 +1,2738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talking to the card · Programming the 1802</title>
+<meta name="claude:search" content="Talking to the card · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 12 of a book on programming the RCA CDP1802 on an AVI ELF II: the COSMAC VDP's two ports, selecting and reading its registers, writing VRAM through ADDR0 and VDATA0, colored text on the power-on screen, streaming with OUT, and setting the card up from tables.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+.sw{display:inline-block;width:1.1em;height:1.1em;border:1px solid var(--rule);border-radius:3px;vertical-align:-0.2em;margin-right:8px}
+table.pal td{padding:5px 10px}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 12 · Part III: Video</div>
+    <h1>Talking to the card</h1>
+    <p class="stand">Two I/O ports reach all of the card's registers and its 256 KB of VRAM. The programs read the card's identity, write colored text anywhere on its power-on screen, measure what that costs in instruction times, and end by setting the card up from <b>a table of register writes</b>.</p>
+   </div>
+   <figure class="shot">
+    <img src="img/ch12-card/colors.png" width="640" height="480" alt="The card's text screen with a chart of sixteen rows of sixteen colored cells, each labelled with a two-digit hex attribute from 00 to FF.">
+    <figcaption>colors.asm: all 256 text attributes, each cell labelled with its own value.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#ports">Two ports</a><a href="#id">Reading registers</a><a href="#vram">VRAM</a><a href="#text">The text screen</a><a href="#colors">Attributes</a><a href="#step">STEP0 and WREGS</a><a href="#stream">Streaming</a><a href="#typer">A typewriter</a><a href="#setup">Setup tables</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="ports"><div class="wrap"><div class="col">
+ <h2>Two ports and a selection</h2>
+ <p>Part II sent text to the card through one wire, a bit every 831 µs. From here on the 1802 talks to the card over its data bus instead, where a byte goes across in one instruction time. The card occupies two of the 1802's I/O ports. Port 2 is the <em>data port</em> and port 3 the <em>control port</em>. Switches on the card can move the pair to other numbers (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">SPEC</a> section 3.2), but the emulator and this book use 2 and 3 throughout.</p>
+ <p>Port 4 is already the keypad and the hex display, and seven output ports could never reach 256 registers, so the card takes two and uses one to say which register the other reaches.</p>
+ <p>Writing a register therefore takes two steps. An <code>OUT 3</code> <em>selects</em> it. The byte it sends is a register number from <code>0x00</code> to <code>0xFF</code>, and the card keeps it. Each <code>OUT 2</code> after that writes a byte into the selected register, and each <code>INP 2</code> reads one from it. After every access through the data port, the selection moves on by one register, so a single select followed by four data writes fills four registers in a row. The three <em>stream registers</em>, <code>VDATA0</code>, <code>VDATA1</code> and <code>PAL_DATA</code>, are the exception. On those the selection stays where it is, and a run of <code>OUT 2</code>s pours bytes through the one register into VRAM or the palette. Reading the control port with <code>INP 3</code> returns the card's <code>STATUS</code> byte whatever is selected, and leaves the selection alone.</p>
+ <p>None of these instructions is new. Chapter 2 introduced <code>OUT</code> and chapter 6 <code>INP</code>; the table says what the card makes of them.</p>
+ <table>
+  <tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr>
+  <tr><td><code>OUT 3</code></td><td><code>0x63</code></td><td>M(R(X)) → control port; R(X) + 1 → R(X). The card selects register M(R(X))</td><td>2</td></tr>
+  <tr><td><code>OUT 2</code></td><td><code>0x62</code></td><td>M(R(X)) → data port; R(X) + 1 → R(X). The byte goes to the selected register, and the selection moves on by one unless it is a stream register</td><td>2</td></tr>
+  <tr><td><code>INP 3</code></td><td><code>0x6B</code></td><td>control port → M(R(X)) and D. The card answers with <code>STATUS</code></td><td>2</td></tr>
+  <tr><td><code>INP 2</code></td><td><code>0x6A</code></td><td>data port → M(R(X)) and D. The card answers with the selected register, and the selection moves on as for <code>OUT 2</code></td><td>2</td></tr>
+ </table>
+ <p>As chapter 6 showed, <code>INP</code> stores at M(R(X)) and leaves R(X) where it was, so a run of <code>INP</code>s writes every byte to one place unless something moves R(X) in between. A run of <code>OUT</code>s, which add one to R(X), walks through memory instead.</p>
+ <figure>
+  <svg viewBox="0 0 640 260" role="img" aria-label="Seven card registers, 0x10 to 0x16, in a row. OUT 3 with 0x10 selects the first. Five data writes move the selection one register at a time through ADDR0 and STEP0 to VDATA0, where it stays; the bytes written there go to VRAM.">
+   <g font-family="JetBrains Mono, monospace" font-size="13" fill="currentColor" text-anchor="middle">
+    <text x="60" y="22">OUT 3 ← 0x10</text>
+    <path d="M60 30 V62" stroke="#3aa655" stroke-width="2" fill="none"/>
+    <path d="M54 54 L60 64 L66 54" stroke="#3aa655" stroke-width="2" fill="none"/>
+    <g stroke="currentColor" fill="none" stroke-width="1.2">
+     <rect x="20" y="68" width="80" height="52" rx="4"/><rect x="106" y="68" width="80" height="52" rx="4"/><rect x="192" y="68" width="80" height="52" rx="4"/>
+     <rect x="278" y="68" width="80" height="52" rx="4"/><rect x="364" y="68" width="80" height="52" rx="4"/>
+     <rect x="450" y="68" width="80" height="52" rx="4" stroke="#3aa655" stroke-width="2.4"/>
+     <rect x="536" y="68" width="80" height="52" rx="4" stroke-dasharray="4 3"/>
+    </g>
+    <text x="60" y="90">0x10</text><text x="146" y="90">0x11</text><text x="232" y="90">0x12</text><text x="318" y="90">0x13</text><text x="404" y="90">0x14</text><text x="490" y="90">0x15</text><text x="576" y="90">0x16</text>
+    <g font-size="11.5"><text x="60" y="108">ADDR0 lo</text><text x="146" y="108">ADDR0 mid</text><text x="232" y="108">ADDR0 hi</text><text x="318" y="108">STEP0 lo</text><text x="404" y="108">STEP0 hi</text><text x="490" y="108">VDATA0</text><text x="576" y="108">reserved</text></g>
+    <g stroke="#3aa655" stroke-width="1.6" fill="none">
+     <path d="M70 122 Q103 150 136 124"/><path d="M156 122 Q189 150 222 124"/><path d="M242 122 Q275 150 308 124"/><path d="M328 122 Q361 150 394 124"/><path d="M414 122 Q447 150 480 124"/>
+     <path d="M476 122 C460 166 520 166 504 124"/>
+    </g>
+    <g font-size="12"><text x="103" y="158">1</text><text x="189" y="158">2</text><text x="275" y="158">3</text><text x="361" y="158">4</text><text x="447" y="158">5</text><text x="490" y="178">6, 7, 8 ...</text></g>
+    <path d="M490 186 V214" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M485 207 L490 216 L495 207" stroke="currentColor" stroke-width="1.2" fill="none"/>
+    <g stroke="currentColor" fill="none" stroke-width="1"><rect x="380" y="220" width="40" height="26"/><rect x="420" y="220" width="40" height="26"/><rect x="460" y="220" width="40" height="26"/><rect x="500" y="220" width="40" height="26"/><rect x="540" y="220" width="40" height="26"/></g>
+    <text x="300" y="238" font-family="Literata, serif" font-size="13">VRAM from ADDR0</text>
+   </g>
+   <g font-family="Literata, serif" font-size="13" fill="currentColor"><text x="20" y="200">Each OUT 2 lands in the selected register,</text><text x="20" y="218">then the selection moves one on.</text><text x="20" y="236">On VDATA0 it stops moving.</text></g>
+  </svg>
+  <figcaption>Figure 12.1. One select of <code>0x10</code> and five data bytes set the VRAM address and the step; the sixth byte and every one after it go through <code>VDATA0</code> into VRAM.</figcaption>
+ </figure>
+ <p>The card's register numbers are laid out to use that moving selection. <code>ADDR0</code>, the 24-bit VRAM address, is registers <code>0x10</code>, <code>0x11</code> and <code>0x12</code>, low byte first; <code>STEP0</code> is <code>0x13</code> and <code>0x14</code>; <code>VDATA0</code> is <code>0x15</code>. A program that selects <code>0x10</code> and sends six bytes has set the address, set the step and arrived at <code>VDATA0</code>, with no second select needed. The window's four 16-bit numbers are eight registers in a row from <code>0x28</code>, and each layer's settings are sixteen in a row, so a whole layer is one select and sixteen bytes.</p>
+ <p>A program sends a register number the way chapter 2 sent a computed byte to the display, with <code>LDI</code> for the number, <code>STR R2</code> to put it in the free byte at the top of the stack, <code>OUT 3</code>, and <code>DEC R2</code> because the <code>OUT</code> moved R2 on. That is 4 instruction times and 5 bytes for a select, and the same again for each data byte that has to be computed first. A byte that already sits in memory is far cheaper. With X pointing at it, one <code>OUT 2</code> sends it, in 1 instruction time and 1 byte of code. Much of what follows is about arranging data so that the cheap case applies.</p>
+ <p>There is one selection, and everything that talks to the card shares it. So far that is one program at a time, so nothing can move the selection behind a program's back. Chapter 13 adds an interrupt routine that also uses the card, and then it matters.</p>
+</div></div></section>
+
+<section id="id"><div class="wrap"><div class="col">
+ <h2>Asking the card what it is</h2>
+ <p>The first eight registers are read-only, and they describe the card. Registers <code>0x00</code> to <code>0x03</code> are the ASCII letters <code>C</code>, <code>V</code>, <code>D</code> and <code>P</code>, so a program can check that a card is present on ports 2 and 3 before it relies on one. <code>VERSION</code> (<code>0x04</code>) is the major version times 16 plus the minor, <code>0x02</code> for version 0.2. <code>VRAM_SIZE</code> (<code>0x05</code>) counts 64 KB units, 4 for 256 KB. <code>CAPS</code> (<code>0x06</code>) has a bit for each optional feature: bit 0 the blitter, bit 1 DVI output, bit 2 VGA, bit 3 sprites. <code>PORT</code> (<code>0x07</code>) is the data port the switches chose.</p>
+ <div class="listing" data-file="id.asm" data-cap="Listing 12.1, id.asm. Eight INP 2s read registers 0x00 to 0x07 into IDBUF, then the hex display shows VERSION."><pre>; id.asm (chapter 12): read the card's first eight registers.
+; ID ("CVDP"), VERSION, VRAM_SIZE, CAPS and PORT land in IDBUF, and
+; the hex display shows VERSION: 02 for version 0.2.
+
+ID      = 0x00                  ; four bytes: "CVDP"
+VERSION = 0x04                  ; major x 16 + minor
+VRAM_SIZE = 0x05                ; in 64 KB units
+CAPS    = 0x06                  ; what this card can do
+PORT    = 0x07                  ; its data port
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI ID
+        STR R2
+        OUT 3                   ; select register 0x00
+        DEC R2
+        LDI HIGH(IDBUF)
+        PHI RA
+        LDI LOW(IDBUF)
+        PLO RA
+        LDI 8
+        PLO RB
+        SEX RA                  ; INP stores at M(R(X)): here IDBUF
+ID1:    INP 2                   ; the selected register; the card moves on
+        INC RA
+        DEC RB
+        GLO RB
+        BNZ ID1
+        SEX R2
+        LDI HIGH(IDBUF + VERSION)
+        PHI RA
+        LDI LOW(IDBUF + VERSION)
+        PLO RA
+        SEX RA
+        OUT 4                   ; VERSION to the hex display
+        SEX R2
+        IDL
+
+IDBUF:  .db 0, 0, 0, 0, 0, 0, 0, 0</pre></div>
+ <p>Run it. The hex display shows <code>02</code>. The other bytes can be seen the same way. With <code>VERSION</code> in the two <code>LDI</code> lines after the loop changed to <code>VRAM_SIZE</code>, <code>CAPS</code>, <code>PORT</code> or <code>ID + 1</code>, the display shows <code>04</code>, <code>03</code>, <code>02</code> or <code>56</code> (the <code>V</code>). The emulator's card and the v1 hardware both report <code>CAPS</code> as <code>0x03</code>, a blitter and DVI.</p>
+ <p>The program is built around <code>INP</code>'s store. Pointing X at the buffer with <code>SEX RA</code> makes every <code>INP 2</code> put its byte in <code>IDBUF</code>, so the loop needs no <code>STR</code>, only the <code>INC RA</code> that <code>INP</code> does not do. One select of register <code>0x00</code> serves all eight reads, since the selection moves on after each. When the loop ends, the card has <code>0x08</code> selected, which is <code>CTRL</code>; another <code>INP 2</code> would read it. The program puts X back to R2 before it finishes, as every routine in this book does after a stretch on another register.</p>
+ <p>The rest of the registers read back as follows (SPEC 4). A register you can write reads back the last value written to it. Some registers are <em>shadowed</em>, which means a write is held and reaches the screen only at the next vertical blank (chapter 13 is about that); reading one returns the value waiting to be applied, which may differ from the one on screen. <code>ADDR0</code>, <code>ADDR1</code> and <code>PAL_INDEX</code> read their current value, which moves as data streams through them. <code>CTRL</code> reads back its <code>AUTO</code> and <code>DISPLAY</code> bits and a pending <code>COMMIT</code>, so at power-on it reads <code>0x06</code>. Register numbers the card does not use read as 0 and ignore writes.</p>
+ <p><code>STATUS</code>, read with <code>INP 3</code>, is the card's running state. Bit 7, <code>VBLANK</code>, is 1 while the picture is in its vertical blank; bit 6, <code>BUSY</code>, while the blitter works; bit 5 while an enabled interrupt is pending; bit 4 after the raster has passed a chosen line; bit 3 while a commit waits. Bits 2 to 0 always read 0. Chapter 13 builds its timing on bit 7. Here it is enough that <code>INP 3</code> never disturbs the selection. If the loop's <code>INP 2</code> is changed to <code>INP 3</code>, <code>IDBUF</code> fills with eight <code>STATUS</code> bytes while the card's selection stays at <code>0x00</code>.</p>
+</div></div></section>
+
+<section id="vram"><div class="wrap"><div class="col">
+ <h2>VRAM through a pointer</h2>
+ <p>The card's 256 KB of VRAM, addresses <code>0x00000</code> to <code>0x3FFFF</code>, is not in the 1802's address space, and the 1802 could not address it if it were, because its registers are 16 bits wide and 256 KB needs 18 address bits. The card gives the 1802 a pointer instead. <code>ADDR0</code> holds a 24-bit VRAM address; a write to <code>VDATA0</code> stores a byte there, a read of <code>VDATA0</code> fetches one, and after either the address moves by <code>STEP0</code>, a signed 16-bit number that is 1 at power-on. Addresses wrap at the size of VRAM, so a pointer cannot reach outside it. A second pointer, <code>ADDR1</code>, <code>STEP1</code> and <code>VDATA1</code> at <code>0x18</code> to <code>0x1D</code>, works the same way and independently of the first; exercise 6 uses both.</p>
+ <p>Programs from this chapter on refer to the card's registers by the names SPEC gives them. Since the assembler has no include, each program carries a copy of <code>book/lib/card.asm</code>, a list of constants that produces no bytes. The layer offsets at the end are added to <code>L0</code> or <code>L1</code>, so <code>L1 + STRIDE</code> is register <code>0x47</code>. <code>id.asm</code> defines its five names itself because <code>card.asm</code> starts at <code>CTRL</code>.</p>
+ <div class="listing" data-from="hello.asm" data-cap="Excerpt from hello.asm. The constants of book/lib/card.asm, copied into every program that talks to the card."><pre>; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40</pre></div>
+ <p>Pointing <code>ADDR0</code> somewhere is the first thing nearly every program does, so it is a shared routine, <code>SETADDR</code> in <code>book/lib/vram.asm</code>. It takes the address in two parts, since no register holds 24 bits. D carries bits 16 to 23 and RC bits 0 to 15.</p>
+ <div class="listing" data-from="hello.asm" data-cap="Excerpt from hello.asm. SETADDR, from book/lib/vram.asm."><pre>; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5</pre></div>
+ <p>The first instruction parks D in RF.0, because every select and every data byte after it passes through D on its way to <code>STR R2</code>. Then come one select and three data bytes, in the order the registers sit, so that <code>0x10</code> gets RC.0, <code>0x11</code> gets RC.1, <code>0x12</code> gets the saved high byte. After the third byte the selection has moved on to <code>STEP0</code>. <code>SETADDR</code> does not write <code>STEP0</code>, so that a program can set a step once and keep it, and it selects <code>VDATA0</code> explicitly instead. It returns with <code>VDATA0</code> selected, and every <code>OUT 2</code> after it writes the next byte of VRAM. The body is 21 instruction times; with the 33 that an SCRT call and return cost, a call of <code>SETADDR</code> is 54.</p>
+ <p>Reading VRAM brings in a constraint of the 1802's bus. The 1802 has no way to wait for a slow device. An <code>INP</code> lasts its two machine cycles whatever happens, and the card must have the byte on the data lines within 200 ns of seeing its port number (SPEC 3.2). So the card does not look the byte up when it is asked. Writing any byte of <code>ADDR0</code> makes the card fetch the byte at the new address in advance, and each read of <code>VDATA0</code> hands over the byte already fetched, steps the address and fetches the next one (SPEC 4.3). Since <code>SETADDR</code> writes the high byte last, the byte waiting after it returns is the one at the full new address. Exercise 2 looks at what that means for a read.</p>
+</div></div></section>
+
+<section id="text"><div class="wrap"><div class="col">
+ <h2>The text screen at power-on</h2>
+ <p>Before a program has touched it, the card shows a text screen. Layer 1 is set up as 80 columns by 30 rows of 8 × 16 pixel characters, and layer 0 is off (SPEC 5). The screen's contents live in VRAM as a <em>map</em> at <code>0x00000</code>, two bytes for each character cell, row after row. The first byte of a cell is the character code and the second its attribute, so a row of 80 cells is 160 bytes and the whole map is 4,800, from <code>0x00000</code> to <code>0x012BF</code>. The cell at row r, column c starts at byte 160 r + 2 c.</p>
+ <figure>
+  <svg viewBox="0 0 640 200" role="img" aria-label="The first bytes of the text map: at 0x00000 the code 43 for C, then attribute 47, then 4F for O and 47, and so on; row 1 begins 160 bytes later at 0x000A0 with a space, 20, and attribute 47.">
+   <g font-family="JetBrains Mono, monospace" font-size="13" fill="currentColor" text-anchor="middle">
+    <g stroke="currentColor" fill="none" stroke-width="1">
+     <rect x="110" y="40" width="40" height="34"/><rect x="150" y="40" width="40" height="34"/><rect x="190" y="40" width="40" height="34"/><rect x="230" y="40" width="40" height="34"/><rect x="270" y="40" width="40" height="34"/><rect x="310" y="40" width="40" height="34"/><rect x="350" y="40" width="40" height="34"/><rect x="390" y="40" width="40" height="34"/>
+     <rect x="110" y="130" width="40" height="34"/><rect x="150" y="130" width="40" height="34"/><rect x="190" y="130" width="40" height="34"/><rect x="230" y="130" width="40" height="34"/>
+    </g>
+    <g fill="#3aa655" opacity="0.18"><rect x="110" y="40" width="40" height="34"/><rect x="190" y="40" width="40" height="34"/><rect x="270" y="40" width="40" height="34"/><rect x="350" y="40" width="40" height="34"/><rect x="110" y="130" width="40" height="34"/><rect x="190" y="130" width="40" height="34"/></g>
+    <text x="130" y="62">43</text><text x="170" y="62">47</text><text x="210" y="62">4F</text><text x="250" y="62">47</text><text x="290" y="62">53</text><text x="330" y="62">47</text><text x="370" y="62">4D</text><text x="410" y="62">47</text>
+    <text x="130" y="152">20</text><text x="170" y="152">47</text><text x="210" y="152">20</text><text x="250" y="152">47</text>
+    <g font-size="12"><text x="150" y="30">C</text><text x="230" y="30">O</text><text x="310" y="30">S</text><text x="390" y="30">M</text><text x="150" y="120">space</text><text x="230" y="120">space</text></g>
+    <text x="470" y="62">...</text><text x="300" y="152">...</text>
+    <g text-anchor="start" font-size="12"><text x="10" y="62">0x00000</text><text x="10" y="152">0x000A0</text></g>
+    <g text-anchor="start" font-family="Literata, serif" font-size="13"><text x="110" y="96">row 0: code, attribute, code, attribute ... 160 bytes</text><text x="110" y="186">row 1 starts at 160 = 0x000A0; row r, column c at 160 r + 2 c</text></g>
+   </g>
+  </svg>
+  <figcaption>Figure 12.2. The start of the power-on text map. Shaded bytes are character codes, the others attributes; <code>0x47</code> is light grey on blue.</figcaption>
+ </figure>
+ <p>An attribute byte holds two colors, one per nibble, with the foreground (the character's pixels) in the low nibble and the background (the rest of its cell) in the high one. Each nibble picks one of the first 16 entries of the card's palette.</p>
+ <div class="bits"><div class="h">7</div><div class="h">6</div><div class="h">5</div><div class="h">4</div><div class="h">3</div><div class="h">2</div><div class="h">1</div><div class="h">0</div><div style="grid-column:span 4">background</div><div style="grid-column:span 4">foreground</div></div>
+ <p>The palette at power-on is xterm's 256 colors, and its first sixteen are the usual terminal colors.</p>
+ <table class="pal">
+  <tr><th>Nibble</th><th>Color</th><th>Nibble</th><th>Color</th></tr>
+  <tr><td>0</td><td><span class="sw" style="background:#000000"></span>black <code>000000</code></td><td>8</td><td><span class="sw" style="background:#7f7f7f"></span>dark grey <code>7f7f7f</code></td></tr>
+  <tr><td>1</td><td><span class="sw" style="background:#cd0000"></span>red <code>cd0000</code></td><td>9</td><td><span class="sw" style="background:#ff0000"></span>bright red <code>ff0000</code></td></tr>
+  <tr><td>2</td><td><span class="sw" style="background:#00cd00"></span>green <code>00cd00</code></td><td>A</td><td><span class="sw" style="background:#00ff00"></span>bright green <code>00ff00</code></td></tr>
+  <tr><td>3</td><td><span class="sw" style="background:#cdcd00"></span>yellow <code>cdcd00</code></td><td>B</td><td><span class="sw" style="background:#ffff00"></span>bright yellow <code>ffff00</code></td></tr>
+  <tr><td>4</td><td><span class="sw" style="background:#0000ee"></span>blue <code>0000ee</code></td><td>C</td><td><span class="sw" style="background:#5c5cff"></span>light blue <code>5c5cff</code></td></tr>
+  <tr><td>5</td><td><span class="sw" style="background:#cd00cd"></span>magenta <code>cd00cd</code></td><td>D</td><td><span class="sw" style="background:#ff00ff"></span>bright magenta <code>ff00ff</code></td></tr>
+  <tr><td>6</td><td><span class="sw" style="background:#00cdcd"></span>cyan <code>00cdcd</code></td><td>E</td><td><span class="sw" style="background:#00ffff"></span>bright cyan <code>00ffff</code></td></tr>
+  <tr><td>7</td><td><span class="sw" style="background:#e5e5e5"></span>light grey <code>e5e5e5</code></td><td>F</td><td><span class="sw" style="background:#ffffff"></span>white <code>ffffff</code></td></tr>
+ </table>
+ <p>Every cell starts as a space (<code>0x20</code>) with attribute <code>0x47</code>, light grey on blue, except that row 0 begins with the banner <code>COSMAC VDP v0.2  256K</code>. Codes 32 to 126 are ASCII. The others, 0 to 31, 127 and 128 to 255, draw the shapes of the IBM PC's code page 437, among them box-drawing lines, blocks, card suits and accented letters. The glyphs themselves are also in VRAM, the 8 × 16 font's 4 KB at <code>0x3F000</code> (an 8 × 8 font sits just below it), and an <code>ADDR0</code> pointed there by mistake rewrites the font.</p>
+ <p>With <code>SETADDR</code> and the map's layout, putting a word on the screen is a loop that sends a code and an attribute for each character. <code>hello.asm</code> packages that loop as a subroutine, <code>WRITE</code>, which the later programs in this chapter copy.</p>
+ <div class="listing" data-file="hello.asm" data-cap="Listing 12.2, hello.asm. WRITE sends a zero-ended string to the text map, each character followed by the attribute in R9.0."><pre>; hello.asm (chapter 12): HELLO, VIDEO on the card's text screen, at
+; row 2, column 4, bright yellow on blue. WRITE points ADDR0 into the
+; power-on text map with SETADDR and sends character, attribute pairs.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+ROW     = 2
+COL     = 4
+YELLOW  = 0x4B                  ; background 4 blue, foreground 11 yellow
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(ROW * 160 + COL * 2)
+        PHI RC
+        LDI LOW(ROW * 160 + COL * 2)
+        PLO RC
+        LDI HIGH(MSG)
+        PHI R8
+        LDI LOW(MSG)
+        PLO R8
+        LDI YELLOW
+        PLO R9
+        SEP R4
+        .db HIGH(WRITE), LOW(WRITE)
+        IDL
+
+; WRITE: the zero-ended string at R8 into the text map from VRAM
+; address RC (bits 16-23 are 0), each character with the attribute in
+; R9.0. R8 is left past the 0. Uses RF.
+WRITE:  LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+WT1:    LDA R8
+        BZ WT9                  ; the 0 that ends the string
+        STR R2
+        OUT 2                   ; the character code
+        DEC R2
+        GLO R9
+        STR R2
+        OUT 2                   ; its attribute
+        DEC R2
+        BR WT1
+WT9:    SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+MSG:    .db "HELLO, VIDEO", 0</pre></div>
+ <p>Run it, and <code>HELLO, VIDEO</code> appears in bright yellow on the third line of the screen, four cells in, and nothing else changes. The address is worked out by the assembler, 2 × 160 + 4 × 2 = 328, <code>0x00148</code>, so <code>MAIN</code> loads it into RC with <code>HIGH</code> and <code>LOW</code> and sets D to 0 for bits 16 to 23. <code>WRITE</code> keeps the attribute in R9.0 and reloads it with <code>GLO R9</code> for every character, because D is needed in between to carry the code. The string ends with a 0, as <code>PUTS</code>'s strings did in chapter 9, and the byte after the last character is never sent, so the attribute of the cell to its right stays <code>0x47</code>.</p>
+ <figure>
+  <img src="img/ch12-card/hello.png" width="640" height="480" alt="The blue power-on text screen with the banner on the top line and HELLO, VIDEO in yellow on the third line.">
+  <figcaption>hello.asm on the model. The banner on row 0 is the card's own.</figcaption>
+ </figure>
+ <p>The emulator starts every run with a freshly powered card, so you always see this picture. A real ELF II behaves differently. The card writes its VRAM only when it powers up; neither the ELF II's reset nor the card's own register reset touches it (SPEC 5). A program run after another one finds the old program's text still in the map, and <code>hello.asm</code>, which writes twelve cells, leaves the other 2,388 as they were. A program that needs a clean screen has to clear it, and the section on streaming below does that.</p>
+</div></div></section>
+
+<section id="colors"><div class="wrap"><div class="col">
+ <h2>All 256 attributes</h2>
+ <p>Sixteen foregrounds against sixteen backgrounds make 256 attributes, few enough to show them all at once. <code>colors.asm</code> draws a chart of 16 rows of 16 cells, each cell four characters wide and labelled with its own attribute in hex, so that the row number is the background and the column the foreground.</p>
+ <div class="listing" data-file="colors.asm" data-cap="Listing 12.3, colors.asm. R7.0 counts through the attributes; each cell is a space, two hex digits and a space, all in that attribute."><pre>; colors.asm (chapter 12): all 256 text attributes, 16 rows of 16.
+; Each cell shows its own attribute in hex: the high digit is the
+; background, the low digit the foreground. Row 0 of the chart is
+; background 0, black; the diagonal, where they match, looks empty.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+TOP     = 6 * 160 + 8 * 2       ; the chart's first cell: row 6, column 8
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(3 * 160 + 8 * 2)
+        PHI RC
+        LDI LOW(3 * 160 + 8 * 2)
+        PLO RC
+        LDI HIGH(TITLE)
+        PHI R8
+        LDI LOW(TITLE)
+        PLO R8
+        LDI 0x4F                ; white on blue
+        PLO R9
+        SEP R4
+        .db HIGH(WRITE), LOW(WRITE)
+        LDI HIGH(TOP)
+        PHI RC
+        LDI LOW(TOP)
+        PLO RC
+        LDI 0
+        PLO R7                  ; R7.0: the attribute, 0x00 to 0xFF
+CO1:    LDI 0                   ; a row of 16 cells starts at RC
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+CO2:    LDI 0x20                ; ' '
+        SEP R4
+        .db HIGH(PAIR), LOW(PAIR)
+        GLO R7
+        SHR
+        SHR
+        SHR
+        SHR
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        SEP R4
+        .db HIGH(PAIR), LOW(PAIR)
+        GLO R7
+        ANI 0x0F
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        SEP R4
+        .db HIGH(PAIR), LOW(PAIR)
+        LDI 0x20                ; ' '
+        SEP R4
+        .db HIGH(PAIR), LOW(PAIR)
+        INC R7
+        GLO R7
+        ANI 0x0F
+        BNZ CO2                 ; until the foreground wraps to 0
+        GLO RC                  ; the next row: 160 bytes on
+        ADI 160
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        GLO R7
+        BNZ CO1                 ; until the attribute wraps to 0
+DONE:   IDL
+
+; PAIR: send D, then the attribute R7.0, to VDATA0.
+PAIR:   STR R2
+        OUT 2
+        DEC R2
+        GLO R7
+        STR R2
+        OUT 2
+        DEC R2
+        SEP R5
+
+; HEXCH: D = 0-15 becomes its hex digit in ASCII.
+HEXCH:  SMI 10                  ; DF = 1 if D was 10 or more
+        BDF HC1
+        ADI 0x3A                ; D - 10 + 0x3A = '0' + D
+        SEP R5
+HC1:    ADI 0x41                ; 'A' + D - 10
+        SEP R5
+
+; WRITE: the zero-ended string at R8 into the text map from VRAM
+; address RC (bits 16-23 are 0), each character with the attribute in
+; R9.0. R8 is left past the 0. Uses RF.
+WRITE:  LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+WT1:    LDA R8
+        BZ WT9                  ; the 0 that ends the string
+        STR R2
+        OUT 2                   ; the character code
+        DEC R2
+        GLO R9
+        STR R2
+        OUT 2                   ; its attribute
+        DEC R2
+        BR WT1
+WT9:    SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+TITLE:  .db "EACH CELL SHOWS ITS ATTRIBUTE: BACKGROUND, THEN FOREGROUND", 0</pre></div>
+ <p>Run it, and the chart in the picture at the top of the page fills in, a row at a time, in a little over half a second. Along the diagonal, where foreground and background are the same nibble, the labels vanish. The digits are in VRAM, drawn in the color of their own background. Row <code>4x</code> is the screen's own blue, and the cell labelled <code>47</code> matches the rest of the screen.</p>
+ <p>Two small routines do the work. <code>HEXCH</code> is chapter 9's. <code>PAIR</code> sends one cell's two bytes, the code from D and the attribute from R7.0. The main loop is two loops around one counter. R7.0 runs from <code>0x00</code> to <code>0xFF</code>; the inner loop ends when its low nibble returns to 0, at the end of each row of sixteen, and the outer one when R7.0 itself returns to 0. <code>INC R7</code> counts all sixteen bits, so R7.1 goes up by one when R7.0 wraps at the very end, which nothing reads. At the end of each row RC moves 160 bytes on, with <code>ADI</code> and <code>ADCI</code> carrying into the high byte, and <code>SETADDR</code> points <code>ADDR0</code> at the next row.</p>
+ <p>The model measures the drawing, from <code>MAIN</code> to <code>DONE</code>, at 64,414 instruction times, or 34.5 frames. A <em>frame</em> is one picture of the card's 59.94 Hz output, 1,866 instruction times (chapter 13 explains the timing). Almost all of it is the 256 cells at 245 instruction times each, and most of each cell's cost is calling. Four calls of <code>PAIR</code> at 33 + 7 and two of <code>HEXCH</code> at 33 + 3 make 232, of which 198 is SCRT's call and return. <code>PAIR</code> does seven instructions of work and pays 33 to be reached. For a chart drawn once that is a fair price for a short, readable program. In a game it would not be, and chapter 17 reaches the routines a game calls most often by fast calls instead.</p>
+</div></div></section>
+
+<section id="step"><div class="wrap"><div class="col">
+ <h2>STEP0, and setup as data</h2>
+ <p><code>STEP0</code> is what <code>ADDR0</code> moves by after each access. At 1 it walks VRAM byte by byte, which is what <code>WRITE</code> needs because it sends both bytes of every cell. Set to 2, it touches every other byte, so a string of codes alone lands in a row of cells and their attributes stay as they were. Set to 160, it moves down a row after each byte, and a string sent through <code>VDATA0</code> runs down a column of the screen. <code>STEP0</code> is signed, so <code>0xFFFE</code> walks backwards two bytes at a time.</p>
+ <p>Since <code>STEP0</code> sits between <code>ADDR0</code> and <code>VDATA0</code>, a program that wants a step other than 1 can set address and step together with one select of <code>0x10</code> followed by three address bytes and two step bytes, after which the selection has reached <code>VDATA0</code> and stays. The data can follow in the same stream. That means a whole drawing operation can be written down as a run of bytes and handed to a routine that sends them. The routine is <code>WREGS</code>, from <code>book/lib/wregs.asm</code>, and SNAKE sets the card up with it.</p>
+ <div class="listing" data-from="step.asm" data-cap="Excerpt from step.asm. WREGS, from book/lib/wregs.asm."><pre>; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5</pre></div>
+ <p>The table is a list of groups, each a register number, a count and that many bytes, and it ends with <code>0xFF</code>. <code>WREGS</code> points X at the table for the whole run, so the table's own bytes go to the card by <code>OUT</code> with nothing computed. At <code>WR1</code> it reads the next byte with <code>LDN</code>, which does not move RA, and compares it with <code>0xFF</code> by <code>XRI</code>; if it is not the end, <code>OUT 3</code> sends that same byte as a select and moves RA past it. <code>LDA RA</code> fetches the count into RF.0, and the loop at <code>WR2</code> sends that many bytes with <code>OUT 2</code>. A count of 0 sends 256, because RF.0 is decremented before it is tested. <code>WREGS</code> returns with X back on R2 and RA pointing at the <code>0xFF</code>.</p>
+ <div class="listing" data-file="step.asm" data-cap="Listing 12.4, step.asm. Three groups of one table: each sets ADDR0 and STEP0, then sends its text or colors on through VDATA0."><pre>; step.asm (chapter 12): STEP0 at work, all from one WREGS table.
+; Each group sets ADDR0 and STEP0, and the bytes after them fall
+; through to VDATA0: text across with the attributes left alone,
+; text down a column, then new attributes under the first text.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+A1      = 4 * 160 + 10 * 2      ; row 4, column 10: a character code
+A2      = 6 * 160 + 10 * 2      ; row 6, column 10
+A3      = A1 + 1                ; row 4, column 10: its attribute
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(TABLE)
+        PHI RA
+        LDI LOW(TABLE)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        IDL
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+TABLE:  .db ADDR0, 5 + 17, LOW(A1), HIGH(A1), 0, 2, 0
+        .db "ACROSS, STEP0 = 2"
+        .db ADDR0, 5 + 17, LOW(A2), HIGH(A2), 0, 160, 0
+        .db "DOWN, STEP0 = 160"
+        .db ADDR0, 5 + 17, LOW(A3), HIGH(A3), 0, 2, 0
+        .db 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x4F
+        .db 0x4F, 0x4F, 0x4E, 0x4D, 0x4C, 0x4B, 0x4A, 0x49, 0x49
+        .db 0xFF</pre></div>
+ <p>Run it. On row 4, <code>ACROSS, STEP0 = 2</code> appears in a spread of colors from bright red through white and back, and down column 10 from row 6, <code>DOWN, STEP0 = 160</code> reads top to bottom in light grey.</p>
+ <figure>
+  <img src="img/ch12-card/step.png" width="640" height="480" alt="The blue text screen with ACROSS, STEP0 = 2 in multicolored letters on row 4, and DOWN, STEP0 = 160 written vertically, one letter per row, below it.">
+  <figcaption>step.asm on the model: one table of 73 bytes, no code between the groups.</figcaption>
+ </figure>
+ <p>Each group's count is written as <code>5 + 17</code> so that it can be checked by eye, five register bytes for <code>ADDR0</code>'s three and <code>STEP0</code>'s two, then seventeen bytes of text that fall through to <code>VDATA0</code>. The first group sends character codes only, two bytes apart, so the attributes under them keep the power-on <code>0x47</code>. The second sends codes 160 bytes apart, one to a row. The third group points <code>ADDR0</code> at <code>A3</code>, the attribute byte of the first group's first cell, and sends seventeen attributes with a step of 2, recoloring the text that the first group wrote without sending its codes again. Keeping codes and attributes apart in this way lets a program that highlights a menu entry, or marks text as selected, rewrite the attributes and leave the codes alone.</p>
+ <p>A wrong count produces no error message. Make the first count <code>5 + 16</code> and <code>WREGS</code> sends one character too few, then takes the last one, the <code>2</code>, code <code>0x32</code>, as the next group's register number, and the <code>ADDR0</code> that starts the second group, <code>0x10</code>, as a count of sixteen. From there every byte of the table goes somewhere it was not meant to, a good many of them into the layers' registers, and the table's own <code>0xFF</code> is swallowed as data. <code>WREGS</code> then reads on through memory looking for another <code>0xFF</code> where it expects a register number, sending whatever it finds. On the model it runs through the rest of RAM, past <code>0x7FFF</code> and round and round the 64 KB address space, sending 1.3 million bytes to whatever registers they happen to select. Only after 46.8 seconds does a group boundary fall on the table's own <code>0xFF</code>, and <code>WREGS</code> returns to a card in no state anyone chose. Writing each count as the sum of its parts, with each group on its own lines, makes the mistake easier to see before it happens.</p>
+ <p>When <code>step.asm</code> ends, the card still has <code>VDATA0</code> selected and <code>STEP0</code> at 2. A program that called <code>SETADDR</code> next and expected to write whole cells would find its codes and attributes interleaved with the cells it skipped. The programs in this chapter that change <code>STEP0</code> set it again before every use, with a table group or, in the exercises, with a routine that sets address and step together.</p>
+</div></div></section>
+
+<section id="stream"><div class="wrap"><div class="col">
+ <h2>Clearing the screen, and STREAM</h2>
+ <p>Clearing the screen means writing all 4,800 bytes of the map, 2,400 spaces each followed by an attribute. Here it is written the obvious way, with each byte put on the stack and sent by its own <code>OUT 2</code>, and attribute <code>0x07</code>, light grey on black.</p>
+ <div class="listing" data-file="slowclear.asm" data-cap="Listing 12.5, slowclear.asm. 2,400 passes of a loop that sends a space and an attribute with STR R2, OUT 2, DEC R2."><pre>; slowclear.asm (chapter 12): clear the text screen the obvious way.
+; 2,400 times a space and the attribute 0x07 (grey on black), each
+; byte put on the stack and sent with its own OUT 2.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0
+        PHI RC
+        PLO RC
+CLEAR:  SEP R4                  ; from VRAM 0x00000
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(80 * 30)
+        PHI RB
+        LDI LOW(80 * 30)
+        PLO RB
+SC1:    LDI 0x20                ; ' '
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0x07                ; grey on black
+        STR R2
+        OUT 2
+        DEC R2
+        DEC RB
+        GLO RB
+        BNZ SC1
+        GHI RB
+        BNZ SC1
+DONE:   IDL
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5</pre></div>
+ <p>Run it, and the screen turns black, banner and all. The model measures it from <code>CLEAR</code> to <code>DONE</code> at 26,478 instruction times, 14.2 frames, about a quarter of a second. The parts account for every one of them. The call of <code>SETADDR</code> is 54 and loading RB is 4. Each of the 2,400 passes costs 11, two bytes at 4 each and <code>DEC</code>, <code>GLO</code>, <code>BNZ</code> for the count. Ten times, when RB.0 reaches 0, the loop also tests RB.1, 2 more each time. Only two of the eleven instruction times in a pass are the <code>OUT</code>s that do the work.</p>
+ <p>The floor for 4,800 bytes is 4,800 <code>OUT</code>s and nothing else, 4,800 instruction times or 2.57 frames. The 1802 can come close to it because of how <code>OUT</code> works. It sends M(R(X)) and then adds one to R(X), so when X points at bytes already laid out in memory, consecutive <code>OUT</code>s send consecutive bytes with no instruction in between. The data has to exist in RAM first. The loop that counts can then be paid for once per several bytes instead of once per byte, by unrolling it, and that is the whole of <code>STREAM</code>, the second routine in <code>vram.asm</code>.</p>
+ <div class="listing" data-from="clear.asm" data-cap="Excerpt from clear.asm. STREAM, from book/lib/vram.asm."><pre>; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5</pre></div>
+ <p>RB counts groups of eight bytes. A pass of the loop is eight <code>OUT 2</code>s, <code>DEC RB</code>, and the test for zero, which looks at the high byte first. If RB.1 is not 0 the count cannot be 0 either, and <code>BNZ ST1</code> goes straight back. So a pass costs 11 instruction times while RB.1 is nonzero and 13 once the count is below 256, 1.375 and 1.625 instruction times a byte. A loop with a single <code>OUT</code> a pass and the same test costs 6 a byte once the count is below 256, 48 for eight. The price is that <code>STREAM</code> sends only multiples of eight, so a program pads its data to eight or sends the odd bytes some other way.</p>
+ <p><code>clear.asm</code> uses <code>STREAM</code> without keeping 4,800 bytes of screen image in RAM. It builds one row of the map, 160 bytes at <code>LINE</code>, and streams that row thirty times. <code>ADDR0</code> keeps moving through VRAM from one call to the next, so each call continues where the last one stopped.</p>
+ <div class="listing" data-file="clear.asm" data-cap="Listing 12.6, clear.asm. One row of spaces in RAM, streamed thirty times; ADDR0 runs on from row to row."><pre>; clear.asm (chapter 12): clear the text screen with STREAM.
+; One row of 80 spaces in grey on black is built in RAM at LINE, then
+; streamed to VDATA0 thirty times; ADDR0 runs on from row to row.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+LINE    = 0x7000                ; 160 bytes: one row of the text map
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(LINE)
+        PHI RA
+        LDI LOW(LINE)
+        PLO RA
+        LDI 80
+        PLO RB
+CL1:    LDI 0x20                ; ' '
+        STR RA
+        INC RA
+        LDI 0x07                ; grey on black
+        STR RA
+        INC RA
+        DEC RB
+        GLO RB
+        BNZ CL1
+        LDI 0
+        PHI RC
+        PLO RC
+CLEAR:  SEP R4                  ; from VRAM 0x00000
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI 30
+        PLO R7
+CL2:    LDI HIGH(LINE)
+        PHI RA
+        LDI LOW(LINE)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 160 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        DEC R7
+        GLO R7
+        BNZ CL2
+DONE:   IDL
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5</pre></div>
+ <p>Run it and the screen turns black as before. Building the row costs 729 instruction times, which happens once. The clear, from <code>CLEAR</code> to <code>DONE</code>, measures 9,236, 4.95 frames, made of the 54 of <code>SETADDR</code>, 2 to set the row count, and 30 rows at 306 each. A row is 260 instruction times of <code>STREAM</code>'s twenty passes and 46 of overhead (loading RA and RB, the call and return, <code>SEX RA</code> and <code>SEX R2</code>, and counting rows). That is 2.87 times as fast as <code>slowclear.asm</code>, and within a factor of two of the floor. A 4,800-byte image in RAM streamed in one call would save most of the 1,380 instruction times of row overhead and cost 4,800 bytes of the ELF II's 32 KB to do it, which is a poor trade for a clear.</p>
+ <p>Even 9,236 instruction times is about five frames, long enough that a game cannot clear the screen between one picture and the next. Chapter 13 measures what fits in a frame, and chapter 16 hands this job to the card's blitter, which fills VRAM without the 1802 sending a byte of it.</p>
+</div></div></section>
+
+<section id="typer"><div class="wrap"><div class="col">
+ <h2>A typewriter</h2>
+ <p>The programs so far wrote at addresses fixed when they were assembled. A program that responds to the keypad has to compute where to write while it runs. <code>typer.asm</code> keeps a cursor, writes the hex digit of each key pressed at the cursor and moves it on, starts a new line when IN is pressed, and returns from the bottom row to row 1, clearing each line as the cursor arrives on it.</p>
+ <div class="listing" data-file="typer.asm" data-cap="Listing 12.7, typer.asm. KEYED finds each new key; CELL turns the cursor's row and column into a map address; NEWLN moves to the next line and clears it."><pre>; typer.asm (chapter 12): a keypad typewriter on the text screen.
+; Each key writes its hex digit at the cursor, which moves on; IN
+; starts a new line. Row 29 is followed by row 1, and each line is
+; cleared as the cursor reaches it. Row 0 keeps the card's banner.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+INK     = 0x4F                  ; white on blue
+PAPER   = 0x47                  ; the power-on attribute
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 1
+        PHI R7                  ; R7.1: the cursor's row
+        LDI 0
+        PLO R7                  ; R7.0: its column
+        LDI 0x5F                ; '_'
+        SEP R4
+        .db HIGH(PUTAT), LOW(PUTAT)
+TY1:    SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ TY3                  ; no new key
+        SMI 1                   ; the key, 0-15
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        SEP R4
+        .db HIGH(PUTAT), LOW(PUTAT)
+        INC R7                  ; the next column
+        GLO R7
+        XRI 80
+        BNZ TY2
+        SEP R4                  ; past column 79: a new line
+        .db HIGH(NEWLN), LOW(NEWLN)
+TY2:    LDI 0x5F                ; '_'
+        SEP R4
+        .db HIGH(PUTAT), LOW(PUTAT)
+        BR TY1
+TY3:    BN4 TY1
+        LDI 0x20                ; IN: rub out the cursor
+        SEP R4
+        .db HIGH(PUTAT), LOW(PUTAT)
+        SEP R4
+        .db HIGH(NEWLN), LOW(NEWLN)
+        LDI 0x5F                ; '_'
+        SEP R4
+        .db HIGH(PUTAT), LOW(PUTAT)
+TY4:    B4 TY4                  ; wait for IN to be let go
+        BR TY1
+
+; PUTAT: character D at the cursor (row R7.1, column R7.0), in INK.
+; Uses R8, RC, RF, M(R2).
+PUTAT:  PLO R8
+        SEP R4
+        .db HIGH(CELL), LOW(CELL)
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        GLO R8
+        STR R2
+        OUT 2
+        DEC R2
+        LDI INK
+        STR R2
+        OUT 2
+        DEC R2
+        SEP R5
+
+; NEWLN: the cursor to column 0 of the next row (29 is followed by 1),
+; and that row cleared to spaces. Uses RB, RC, RF, M(R2).
+NEWLN:  GHI R7
+        ADI 1
+        PHI R7
+        XRI 30
+        BNZ NL1
+        LDI 1
+        PHI R7
+NL1:    LDI 0
+        PLO R7
+        SEP R4
+        .db HIGH(CELL), LOW(CELL)
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI 80
+        PLO RB
+NL2:    LDI 0x20                ; ' '
+        STR R2
+        OUT 2
+        DEC R2
+        LDI PAPER
+        STR R2
+        OUT 2
+        DEC R2
+        DEC RB
+        GLO RB
+        BNZ NL2
+        SEP R5
+
+; CELL: RC = the text map address of row R7.1, column R7.0:
+; 160 x row + 2 x column. Uses M(R2).
+CELL:   GHI R7
+        SHL
+        SHL
+        STR R2
+        GHI R7
+        ADD                     ; row x 5, at most 145: still a byte
+        STR R2
+        SHR
+        SHR
+        SHR
+        PHI RC                  ; row x 160 = row x 5 x 32: high byte
+        LDN R2
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        PLO RC                  ; and low byte
+        GLO R7
+        SHL                     ; column x 2
+        STR R2
+        GLO RC
+        ADD
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        SEP R5
+
+; HEXCH: D = 0-15 becomes its hex digit in ASCII.
+HEXCH:  SMI 10                  ; DF = 1 if D was 10 or more
+        BDF HC1
+        ADI 0x3A                ; D - 10 + 0x3A = '0' + D
+        SEP R5
+HC1:    ADI 0x41                ; 'A' + D - 10
+        SEP R5
+
+        .page                   ; keep the loops below inside one page
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0</pre></div>
+ <p>Run it, click 1, 8, 0 and 2 on the keypad (or type them on the keyboard while the editor does not have the focus), and <code>1802_</code> appears on the second line in white, with the underscore as the cursor. Press IN and the cursor moves to the start of the next line. Typing past column 79 continues on the next line. After row 29 the cursor goes back to row 1, which is cleared, and row 0 keeps the card's banner.</p>
+ <figure>
+  <img src="img/ch12-card/typer.png" width="640" height="480" alt="The text screen with three lines typed in white: 1802, C0FFEE, and DEADBEEF followed by an underscore cursor.">
+  <figcaption>typer.asm on the model after the keys 1802, IN, C0FFEE, IN, DEADBEEF.</figcaption>
+ </figure>
+ <p>The cursor is in R7, row in R7.1 and column in R7.0, and <code>CELL</code> turns it into an address, 160 × row + 2 × column. The 1802 has no multiply instruction, and 160 is not a power of two, but it is 5 × 32, which gives a short way through. Row × 5 is row × 4 + row, two <code>SHL</code>s and an <code>ADD</code>, and for rows up to 29 it is at most 145, so it still fits in D. Multiplying that by 32 is a shift left by five places across two bytes, and the two halves can be taken separately. The high byte of the result is row × 5 shifted right by three, and the low byte is row × 5 shifted left by five with the overflow thrown away. For row 29, row × 5 is 145, <code>0x91</code>; shifted right by three it is <code>0x12</code>, shifted left by five and cut to a byte it is <code>0x20</code>, and <code>0x1220</code> is 4,640, which is 29 × 160. The column is doubled with <code>SHL</code> and added with a carry into the high byte. <code>CELL</code> uses M(R2) as scratch for the <code>ADD</code>, which is safe because that byte is free by the stack convention and nothing in the program keeps a value there.</p>
+ <p><code>PUTAT</code> writes one character at the cursor by calling <code>CELL</code> and <code>SETADDR</code>, then sending the code and <code>INK</code>, white on blue. It keeps its character in R8.0 while it calls the other two, because SCRT carries D through a call but <code>CELL</code> uses D for its arithmetic. RE and RF would be the obvious scratch registers, but every shared routine may change them (<code>SETADDR</code> parks its D in RF.0), so nothing in this book keeps a value in either across a call. <code>NEWLN</code> moves the cursor down, wraps 30 to 1, and writes 80 spaces in <code>PAPER</code>, the power-on attribute, over the new row. Clearing on arrival keeps the cost of a new line to one row, and the text already above the cursor stays as it was typed.</p>
+ <p>The keypad brings back the limits chapter 6 described, now visible on the screen. <code>KEYED</code> sees a key as a change of the keypad byte, so pressing 7 three times prints <code>77</code>, because the third press leaves the byte at <code>0x77</code> and nothing changes. A 0 pressed first is invisible for the same reason, since the byte and <code>KEYB</code> both start at <code>0x00</code>. IN is read directly from EF4. The loop at <code>TY3</code> passes IN by with <code>BN4</code> while it is up; once it is pressed, the program makes its new line and then waits at <code>TY4</code> until IN is let go, so one press makes one new line however long it is held.</p>
+ <p>One line of <code>typer.asm</code> exists only for the assembler. With the chapter's own routines in front of them, <code>vram.asm</code>'s routines would start at <code>0x00DA</code>, and <code>STREAM</code>'s loop would straddle the page boundary at <code>0x0100</code>. A short branch holds only the low byte of its target, so it cannot leave its page (chapter 2). Delete the <code>.page</code> line and the assembler says so:</p>
+ <div class="listing" data-kind="other" data-cap="The assembler's message for typer.asm without its .page line."><pre>line 273: short branch BNZ ST1 from 0100 to 00F3 crosses page</pre></div>
+ <p><code>.page</code> moves the shared routines to the start of the next page, <code>0x0100</code>, at the cost of 38 bytes of padding before it. The book never edits a shared routine to fix a page crossing; the routines move instead. <code>typer.asm</code> does not call <code>STREAM</code> at all, but it copies <code>vram.asm</code> whole, as every program does.</p>
+</div></div></section>
+
+<section id="setup"><div class="wrap"><div class="col">
+ <h2>Setting the card up from a table</h2>
+ <p>A program that changes how the card displays things, rather than what is in VRAM, writes a set of registers once at its start. <code>regs.asm</code> does that with one <code>WREGS</code> table, <code>LOOK</code>, which gives the screen a dark red border, shrinks the picture to a window inside it and lightens every color of the text layer. IN switches to a second table, <code>PLAIN</code>, which only resets the card, and back.</p>
+ <div class="listing" data-file="regs.asm" data-cap="Listing 12.8, regs.asm. LOOK starts with a reset, then writes BACKDROP, WINDOW, the text layer's STRIDE and its PAL_OFFSET; PLAIN is only the reset."><pre>; regs.asm (chapter 12): the card set up from a WREGS table.
+; LOOK resets the card, then sets the backdrop, a smaller window, the
+; text layer's stride and its palette offset; IN switches between
+; LOOK and PLAIN, which only resets. The text in VRAM never changes.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+WX      = 40                    ; the window: 560 x 384 at (40, 48)
+WY      = 48
+WW      = 560
+WH      = 384
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(2 * 160 + 2 * 2)
+        PHI RC
+        LDI LOW(2 * 160 + 2 * 2)
+        PLO RC
+        LDI HIGH(MSG)
+        PHI R8
+        LDI LOW(MSG)
+        PLO R8
+        LDI 0x47                ; the power-on attribute
+        PLO R9
+        SEP R4
+        .db HIGH(WRITE), LOW(WRITE)
+RG1:    LDI HIGH(LOOK)
+        PHI RA
+        LDI LOW(LOOK)
+        PLO RA
+RG2:    SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+RG3:    SEP R4
+        .db HIGH(INWAIT), LOW(INWAIT)
+        LDI HIGH(PLAIN)
+        PHI RA
+        LDI LOW(PLAIN)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(INWAIT), LOW(INWAIT)
+        BR RG1
+
+; INWAIT: wait for IN to be pressed and let go.
+INWAIT: BN4 INWAIT
+IW1:    B4 IW1
+        SEP R5
+
+; WRITE: the zero-ended string at R8 into the text map from VRAM
+; address RC (bits 16-23 are 0), each character with the attribute in
+; R9.0. R8 is left past the 0. Uses RF.
+WRITE:  LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+WT1:    LDA R8
+        BZ WT9                  ; the 0 that ends the string
+        STR R2
+        OUT 2                   ; the character code
+        DEC R2
+        GLO R9
+        STR R2
+        OUT 2                   ; its attribute
+        DEC R2
+        BR WT1
+WT9:    SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+LOOK:   .db CTRL, 1, 0x80       ; reset: every register to its default
+        .db BACKDROP, 1, 0x58   ; a dark red border
+        .db WINDOW, 8, LOW(WX), HIGH(WX), LOW(WY), HIGH(WY)
+        .db LOW(WW), HIGH(WW), LOW(WH), HIGH(WH)
+        .db L1 + STRIDE, 2
+        .db 160, 0              ; the map is still 160 bytes a row
+        .db L1 + PAL_OFFSET, 1
+        .db 8                   ; color n is drawn as color 8 + n
+        .db 0xFF
+PLAIN:  .db CTRL, 1, 0x80
+        .db 0xFF
+MSG:    .db "IN SWITCHES BETWEEN THE TABLE LOOK AND A PLAIN RESET", 0</pre></div>
+ <p>Run it. The text screen shrinks to a light blue rectangle with white text inside a dark red border. Press IN and the card's power-on picture returns, with the line of text still on row 2; press IN again and the border comes back.</p>
+ <figure>
+  <img src="img/ch12-card/regs.png" width="640" height="480" alt="A light blue text area with white text, 560 by 384 pixels, inside a dark red border.">
+  <figcaption>regs.asm with LOOK applied. The text in VRAM is the same as before; only registers changed.</figcaption>
+ </figure>
+ <p>The first group writes <code>0x80</code> to <code>CTRL</code>, whose bit 7, <code>RESET</code>, puts every register back to its power-on value, the palette included, and leaves VRAM alone (SPEC 5). A setup table that starts with a reset does not depend on what ran before it, and on an ELF II that independence is worth having, because if the card's <code>/CLEAR</code> line is not wired to the ELF II's reset (SPEC 3.1 makes it optional), the registers survive a reset of the ELF II along with VRAM, and the next program inherits the last one's window, layers and palette. A reset also puts the selection back at <code>0x00</code>. <code>WREGS</code> selects again for each group, so that does no harm here, but a group that wrote <code>CTRL</code> and expected to run on into <code>0x09</code> would send its later bytes to the read-only <code>ID</code> registers instead.</p>
+ <p><code>BACKDROP</code> (<code>0x0E</code>) is the palette entry shown wherever no layer covers the screen, including all of it outside the window. Entry <code>0x58</code> of the power-on palette is <code>870000</code>, a dark red; chapter 14 explains how the 256 entries are arranged. <code>WINDOW</code> is four 16-bit numbers, low byte first, giving X, Y, width and height of the area in which the layers are drawn, here 560 × 384 at (40, 48). Each layer is anchored to the window's top-left corner, so the text screen moves with it, and its cell (0, 0) is drawn at pixel (40, 48) instead of (0, 0). The columns and rows that no longer fit are cut off, and 70 columns and 24 rows show.</p>
+ <p>The table's <code>STRIDE</code> group is there because of what the window does to the layer. A layer's <code>STRIDE</code>, the number of bytes from one row of its map to the next, defaults to 0, which means the natural stride, the least that covers the window (SPEC 2.2). For the full 640-pixel window that is 2 × 80 = 160 bytes, the map's real row length. For a 560-pixel window it is 2 × 70 = 140, and the card would read the map as rows of 140 bytes. With that group taken out, picture row r starts at map byte 140 r instead of 160 r, 20 bytes (ten cells) short of map row r for every row down, so the text of map row r is drawn ten cells further right per row and wraps onto the next.</p>
+ <figure>
+  <img src="img/ch12-card/nostride.png" width="640" height="480" alt="The same window, with the line of text displaced to the right on row 2 and its last letters wrapped onto the start of row 3.">
+  <figcaption>regs.asm without its <code>STRIDE</code> group. Map byte 324, the start of the text, is now picture row 2, column 22, because 324 = 2 × 140 + 44.</figcaption>
+ </figure>
+ <p><code>PAL_OFFSET</code> is added to each nibble of a text attribute before the palette is looked up, so with an offset of 8 the attribute <code>0x47</code> draws its background with entry 12 and its foreground with entry 15, light blue and white. The low eight colors become their bright partners, and nibbles 8 to 15 move into entries 16 to 23, the first entries of the palette's color cube: black, five blues, a dark green and a dark teal. The attributes in VRAM do not change; the same 4,800 bytes look different because one register did.</p>
+ <p>Most of these registers are shadowed, so the card holds the new values and applies them all together at the start of the next vertical blank. Right after <code>WREGS</code> returns, <code>WINDOW</code> already reads back as 40, 48, 560, 384, while the picture is still being drawn with the old values. Chapter 13 explains why the card works that way and how a program controls it with <code>AUTO</code> and <code>COMMIT</code>.</p>
+ <p>The table is not the fastest way to write these registers. The model measures the call of <code>WREGS</code> for <code>LOOK</code>, from the <code>SEP R4</code> at <code>RG2</code> to <code>RG3</code>, at 125 instruction times, which are 33 for the call and return, 1 for <code>SEX RA</code>, 7 for each of the five groups, 4 for each of the 13 data bytes, and 4 to find the end and restore X. The same writes in line, with <code>LDI</code>, <code>STR R2</code>, <code>OUT</code>, <code>DEC R2</code> for each select and each byte, take 72 instruction times. The table wins on size. In line, the writes are 90 bytes of code; the table is 24 bytes, <code>WREGS</code> is 18 and shared by every table in the program, and loading RA and calling cost 9 more. It also wins on clarity, since the setup reads as a list of registers and values that can be changed without touching code. SNAKE writes its reset, its window, both layers and the blitter's fixed registers from one table of this kind. For work done in every frame the 53 instruction times of difference matter, and there the writes go in line.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>A program selects <code>0x13</code> with <code>OUT 3</code>, then sends four bytes with <code>OUT 2</code>: <code>0x01</code>, <code>0x00</code>, <code>0x41</code>, <code>0x42</code>. Where does each byte go, and which register is selected afterwards? It then selects <code>0x05</code> and reads three bytes with <code>INP 2</code>. What does it read, and what is selected at the end?</p>
+   <details><summary>Answer</summary><p>The first two bytes set <code>STEP0</code> to 1 (<code>0x13</code> gets the low byte, <code>0x14</code> the high). The selection then reaches <code>VDATA0</code> and stays there, so <code>0x41</code> and <code>0x42</code>, the letters <code>A</code> and <code>B</code>, are written to VRAM at <code>ADDR0</code> and the byte after it. <code>VDATA0</code> is still selected. The three reads return <code>VRAM_SIZE</code>, <code>CAPS</code> and <code>PORT</code>, <code>0x04</code>, <code>0x03</code> and <code>0x02</code>, and the selection ends at <code>0x08</code>, <code>CTRL</code>. A select of <code>0x13</code> or <code>0x14</code> followed by more bytes than the step needs is a quiet way to write VRAM by accident.</p></details></li>
+  <li><p>Why does the card fetch the byte at <code>ADDR0</code> before it is asked for, instead of reading VRAM when the <code>INP 2</code> arrives? A program calls <code>SETADDR</code> with D = 0 and RC = 0, and then does two <code>INP 2</code>s on the power-on screen. What do they return, and where is <code>ADDR0</code> afterwards?</p>
+   <details><summary>Answer</summary><p>The 1802 cannot be made to wait. An <code>INP</code> lasts its two machine cycles, and the card must drive the data lines within 200 ns of the port number appearing, so the byte must be ready beforehand. Writing <code>ADDR0</code> fetches the byte at the new address (each of the three writes fetches, and the last, with the whole address, is the one that counts), and each read returns the fetched byte, steps and fetches again. The two reads return <code>0x43</code>, the <code>C</code> of the banner, and <code>0x47</code>, its attribute, and leave <code>ADDR0</code> at 2.</p></details></li>
+  <li><p><code>WREGS</code> ends a table with <code>0xFF</code>. Would <code>0x00</code> work as well, and what would it save?</p>
+   <details><summary>Answer</summary><p>It would work. Register <code>0x00</code> is part of the read-only <code>ID</code>, so no table ever needs to start a group with it. With a 0 at the end, the <code>XRI 0xFF</code> can go, since <code>LDN</code> leaves the byte in D and <code>BZ</code> can test it as it is. That saves 2 bytes of code and 1 instruction time for each group and once more at the end, 6 instruction times for <code>LOOK</code>'s five groups (125 becomes 119). The book keeps SNAKE's version unchanged, so the tables in this book end with <code>0xFF</code>.</p></details></li>
+  <li><p>Write a program that draws a box with code page 437's line characters: corners <code>0xDA</code> (top left), <code>0xBF</code> (top right), <code>0xC0</code> (bottom left) and <code>0xD9</code> (bottom right), <code>0xC4</code> for the horizontal sides and <code>0xB3</code> for the vertical ones. Write only character codes, so every cell keeps its attribute, and use <code>STEP0</code> = 160 for the vertical sides.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex4-box.asm" data-cap="Exercise 12.4, a solution."><pre>; ex4-box.asm (chapter 12, exercise 4): a box of code page 437 line
+; characters, rows 5 to 20 and columns 16 to 63. Only character codes
+; are written; every cell keeps its power-on attribute.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+TL      = 5 * 160 + 16 * 2      ; the top left corner
+BL      = 20 * 160 + 16 * 2     ; the bottom left corner
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(TL)
+        PHI RC
+        LDI LOW(TL)
+        PLO RC
+        LDI HIGH(2)
+        PHI R9
+        LDI LOW(2)
+        PLO R9
+        SEP R4
+        .db HIGH(AIM), LOW(AIM)
+        LDI 1
+        PLO RB
+        LDI 0xDA                ; top left corner
+        SEP R4
+        .db HIGH(RUN), LOW(RUN)
+        LDI 46
+        PLO RB
+        LDI 0xC4                ; horizontal line
+        SEP R4
+        .db HIGH(RUN), LOW(RUN)
+        LDI 1
+        PLO RB
+        LDI 0xBF                ; top right corner
+        SEP R4
+        .db HIGH(RUN), LOW(RUN)
+        LDI HIGH(BL)
+        PHI RC
+        LDI LOW(BL)
+        PLO RC
+        LDI HIGH(2)
+        PHI R9
+        LDI LOW(2)
+        PLO R9
+        SEP R4
+        .db HIGH(AIM), LOW(AIM)
+        LDI 1
+        PLO RB
+        LDI 0xC0                ; bottom left corner
+        SEP R4
+        .db HIGH(RUN), LOW(RUN)
+        LDI 46
+        PLO RB
+        LDI 0xC4
+        SEP R4
+        .db HIGH(RUN), LOW(RUN)
+        LDI 1
+        PLO RB
+        LDI 0xD9                ; bottom right corner
+        SEP R4
+        .db HIGH(RUN), LOW(RUN)
+        LDI HIGH(TL + 160)
+        PHI RC
+        LDI LOW(TL + 160)
+        PLO RC
+        LDI HIGH(160)
+        PHI R9
+        LDI LOW(160)
+        PLO R9
+        SEP R4
+        .db HIGH(AIM), LOW(AIM)
+        LDI 14
+        PLO RB
+        LDI 0xB3                ; vertical line
+        SEP R4
+        .db HIGH(RUN), LOW(RUN)
+        LDI HIGH(TL + 160 + 47 * 2)
+        PHI RC
+        LDI LOW(TL + 160 + 47 * 2)
+        PLO RC
+        LDI HIGH(160)
+        PHI R9
+        LDI LOW(160)
+        PLO R9
+        SEP R4
+        .db HIGH(AIM), LOW(AIM)
+        LDI 14
+        PLO RB
+        LDI 0xB3
+        SEP R4
+        .db HIGH(RUN), LOW(RUN)
+        IDL
+
+; AIM: ADDR0 = RC (bits 16-23 are 0) and STEP0 = R9. The selection
+; runs on from ADDR0 through STEP0 and stops at VDATA0. Uses M(R2).
+AIM:    LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        GLO R9
+        STR R2
+        OUT 2                   ; STEP0, low byte
+        DEC R2
+        GHI R9
+        STR R2
+        OUT 2                   ; and high; VDATA0 is next
+        DEC R2
+        SEP R5
+
+; RUN: send the byte D to the selected register RB.0 times.
+RUN:    STR R2                  ; one copy on the stack serves every OUT
+RN1:    OUT 2
+        DEC R2
+        DEC RB
+        GLO RB
+        BNZ RN1
+        SEP R5
+
+        .page                   ; keep the loops below inside one page
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5</pre></div>
+    <p>The box runs from row 5 to row 20 and from column 16 to column 63. <code>AIM</code> sets <code>ADDR0</code> and <code>STEP0</code> with one select, as <code>step.asm</code>'s table did, and leaves <code>VDATA0</code> selected. <code>RUN</code> stores its byte on the stack once and sends it RB.0 times; <code>DEC R2</code> after each <code>OUT</code> brings R2 back to the same copy. Each side is one <code>AIM</code> and one <code>RUN</code>, the right side 47 cells to the right of the left one. The program is long enough that it needs a <code>.page</code> before the shared routines, like <code>typer.asm</code>.</p>
+   </details></li>
+  <li><p>Write a program that shows all 256 character codes as a block of 16 rows of 16, with a space between neighbors, without changing any attribute.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-chars.asm" data-cap="Exercise 12.5, a solution."><pre>; ex5-chars.asm (chapter 12, exercise 5): all 256 character codes,
+; 16 rows of 16 from row 7, column 24, with STEP0 = 4 so that each
+; code lands in every other cell and the attributes are left alone.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+TOP     = 7 * 160 + 24 * 2
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(TOP)
+        PHI RC
+        LDI LOW(TOP)
+        PLO RC
+        LDI 0
+        PHI R9
+        LDI 4
+        PLO R9                  ; STEP0 = 4: two cells on
+        LDI 0
+        PLO R7                  ; R7.0: the character code
+CH1:    SEP R4
+        .db HIGH(AIM), LOW(AIM)
+CH2:    GLO R7
+        STR R2
+        OUT 2
+        DEC R2
+        INC R7
+        GLO R7
+        ANI 0x0F
+        BNZ CH2                 ; 16 a row
+        GLO RC
+        ADI 160
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        GLO R7
+        BNZ CH1                 ; until the code wraps to 0
+        IDL
+
+; AIM: ADDR0 = RC (bits 16-23 are 0) and STEP0 = R9. The selection
+; runs on from ADDR0 through STEP0 and stops at VDATA0. Uses M(R2).
+AIM:    LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        GLO R9
+        STR R2
+        OUT 2                   ; STEP0, low byte
+        DEC R2
+        GHI R9
+        STR R2
+        OUT 2                   ; and high; VDATA0 is next
+        DEC R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5</pre></div>
+    <p>With <code>STEP0</code> = 4, each <code>OUT 2</code> writes the code byte of every second cell, and the cells between keep their power-on spaces. <code>AIM</code> is copied from the previous solution. Seven codes look empty: 32, the space; 0 and 255, which are blank in code page 437 as well; and 15, 127, 169 and 249, for which the card's 8 × 16 font has no glyph (SPEC 5 says such codes are blank).</p>
+   </details></li>
+  <li><p>Scroll the text screen up by one row, copying VRAM with reads and writes, so that rows 2 to 29 move to rows 1 to 28, row 29 is cleared, and row 0 stays. Measure how long a scroll takes. Use <code>ADDR0</code> to read and <code>ADDR1</code> to write.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex6-scroll.asm" data-cap="Exercise 12.6, a solution."><pre>; ex6-scroll.asm (chapter 12, exercise 6): scroll the text screen by
+; copying VRAM. Rows 1-29 are labelled ROW 01 to ROW 1D; each press of
+; IN moves rows 2-29 up a row and clears row 29. Row 0 stays put.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+LINE    = 0x7000                ; one row read from the map
+BLANK   = 0x7100                ; one row of spaces
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(BLANK)
+        PHI RA
+        LDI LOW(BLANK)
+        PLO RA
+        LDI 80
+        PLO RB
+MA1:    LDI 0x20                ; ' '
+        STR RA
+        INC RA
+        LDI 0x47                ; the power-on attribute
+        STR RA
+        INC RA
+        DEC RB
+        GLO RB
+        BNZ MA1
+        LDI 1
+        PHI R7                  ; R7.1: the row to label
+MA2:    LDI 0
+        PLO R7
+        SEP R4
+        .db HIGH(CELL), LOW(CELL)
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(ROWTXT)
+        PHI RA
+        LDI LOW(ROWTXT)
+        PLO RA
+        SEX RA
+        OUT 2                   ; "ROW " with its attributes
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        SEX R2
+        GHI R7
+        SHR
+        SHR
+        SHR
+        SHR
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0x47
+        STR R2
+        OUT 2
+        DEC R2
+        GHI R7
+        ANI 0x0F
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        STR R2
+        OUT 2
+        DEC R2
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 30
+        BNZ MA2
+MA3:    BN4 MA3                 ; wait for IN
+        SEP R4
+        .db HIGH(SCROLL), LOW(SCROLL)
+MA4:    B4 MA4                  ; and for it to be let go
+        BR MA3
+
+; SCROLL: rows 2-29 of the text map copied up a row, row 29 cleared.
+; ADDR0 reads, ADDR1 writes; each row goes through LINE in RAM.
+; Uses R7, RA, RB, RF.
+SCROLL: LDI HIGH(PTRS)
+        PHI RA
+        LDI LOW(PTRS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI 28
+        PLO R7
+SR1:    LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        LDI HIGH(LINE)
+        PHI RA
+        LDI LOW(LINE)
+        PLO RA
+        LDI 160 / 8
+        PLO RB
+        SEX RA
+SR2:    INP 2                   ; a byte of the map into M(RA)
+        INC RA
+        INP 2
+        INC RA
+        INP 2
+        INC RA
+        INP 2
+        INC RA
+        INP 2
+        INC RA
+        INP 2
+        INC RA
+        INP 2
+        INC RA
+        INP 2
+        INC RA
+        DEC RB
+        GLO RB
+        BNZ SR2
+        SEX R2
+        LDI VDATA1
+        STR R2
+        OUT 3
+        DEC R2
+        LDI HIGH(LINE)
+        PHI RA
+        LDI LOW(LINE)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 160 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        DEC R7
+        GLO R7
+        BNZ SR1
+        LDI HIGH(BLANK)         ; VDATA1 is now at row 29
+        PHI RA
+        LDI LOW(BLANK)
+        PLO RA
+        LDI 160 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        SEP R5
+
+; CELL: RC = the text map address of row R7.1, column R7.0:
+; 160 x row + 2 x column. Uses M(R2).
+CELL:   GHI R7
+        SHL
+        SHL
+        STR R2
+        GHI R7
+        ADD                     ; row x 5, at most 145: still a byte
+        STR R2
+        SHR
+        SHR
+        SHR
+        PHI RC                  ; row x 160 = row x 5 x 32: high byte
+        LDN R2
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        PLO RC                  ; and low byte
+        GLO R7
+        SHL                     ; column x 2
+        STR R2
+        GLO RC
+        ADD
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        SEP R5
+
+; HEXCH: D = 0-15 becomes its hex digit in ASCII.
+HEXCH:  SMI 10                  ; DF = 1 if D was 10 or more
+        BDF HC1
+        ADI 0x3A                ; D - 10 + 0x3A = '0' + D
+        SEP R5
+HC1:    ADI 0x41                ; 'A' + D - 10
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+PTRS:   .db ADDR0, 3, LOW(2 * 160), HIGH(2 * 160), 0
+        .db ADDR1, 3, LOW(1 * 160), HIGH(1 * 160), 0
+        .db 0xFF
+ROWTXT: .db "R", 0x47, "O", 0x47, "W", 0x47, " ", 0x47</pre></div>
+    <p>Run it. Rows 1 to 29 are labelled <code>ROW 01</code> to <code>ROW 1D</code>, and each press of IN moves them all up by one, the top one disappearing and a blank row appearing at the bottom. The two pointers each keep their own place, so after one <code>WREGS</code> table has pointed <code>ADDR0</code> at row 2 and <code>ADDR1</code> at row 1, every row continues where the last stopped. Each row goes through <code>LINE</code> in RAM, with one select of <code>VDATA0</code>, 160 <code>INP 2</code>s unrolled by eight, each followed by the <code>INC RA</code> that <code>INP</code> does not do itself; then one select of <code>VDATA1</code> and a <code>STREAM</code> of the same 160 bytes. Reading is the slower half, 19 instruction times per eight bytes against <code>STREAM</code>'s 13, because of those <code>INC</code>s.</p>
+    <p>The model measures a scroll, from <code>MA3</code> with IN down to <code>MA4</code>, at 20,073 instruction times, 10.8 frames. Two better ways exist and come later. A program usually knows what it put on the screen and can keep its own copy in RAM, so it never needs to read VRAM back at all; chapter 17 builds a game on that principle. The card can also scroll the picture itself. Chapter 13 changes <code>SCROLL_Y</code>, and SPEC 2.2 puts the cost of scrolling a text console that way at about 160 <code>OUT</code>s, the clearing of one row.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 13 takes the next step, from where to write to when. Everything here was written while the card was drawing, and nothing so far needed to care. A program that animates does, and the vertical blank, <code>STATUS</code> bit 7 and the shadowed registers met briefly above are how it keeps the picture steady.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch11-monitor.html" rel="prev">← Chapter 11: A monitor: keypad in, terminal out</a> · <a href="index.html">Contents</a> · <a href="ch13-frames.html" rel="next">Chapter 13: Frames, the vertical blank and interrupts →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch12-card/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

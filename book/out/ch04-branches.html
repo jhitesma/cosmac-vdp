@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branches, loops and time · Programming the 1802</title>
+<meta name="claude:search" content="Branches, loops and time · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 4 of a book on programming the RCA CDP1802 on an AVI ELF II: every branch and skip, loops that count, delays computed to the instruction time, the IN button and a reaction timer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+td.op{white-space:nowrap;font-family:"JetBrains Mono",monospace;font-size:14px}
+.bits.two{grid-template-columns:repeat(4,minmax(0,1fr))}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 4 · Part I: The bare machine</div>
+    <h1>Branches, loops and time</h1>
+    <p class="stand">The 1802 has no timer and no clock to read, so a program that waits half a second does it by counting its own instructions: every branch and skip, loops that <b>last exactly as long as they were meant to</b>, and the IN button.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 360" role="img" aria-label="The Q output of blink.asm over two seconds: a square wave, each half 56,006 instruction times long. Below it, one half broken into its parts: 3 instruction times to turn Q over, 2 to load the count, fifty units of 1,120 and 1 for the branch back.">
+     <g font-family="JetBrains Mono, monospace" fill="currentColor">
+      <text x="20" y="40" font-size="15">Q</text>
+      <path d="M50 110 H70 V50 H200 V110 H330 V50 H460 V110 H590 V50 H620" fill="none" stroke="#3aa655" stroke-width="3"/>
+      <path d="M70 130 H200 M70 124 V136 M200 124 V136 M200 130 H330 M330 124 V136" stroke="currentColor" stroke-width="1.2"/>
+      <text x="135" y="152" font-size="13" text-anchor="middle">56,006</text>
+      <text x="265" y="152" font-size="13" text-anchor="middle">56,006</text>
+      <text x="395" y="152" font-size="13" text-anchor="middle" opacity="0.7">instruction times each</text>
+      <path d="M70 175 L40 205 M200 175 L600 205" stroke="currentColor" stroke-width="0.8" opacity="0.6" fill="none"/>
+      <g font-size="12" text-anchor="middle">
+       <rect x="40" y="210" width="40" height="40" fill="none" stroke="currentColor"/><text x="60" y="235">3</text>
+       <rect x="80" y="210" width="30" height="40" fill="none" stroke="currentColor"/><text x="95" y="235">2</text>
+       <rect x="110" y="210" width="460" height="40" fill="none" stroke="#3aa655" stroke-width="2"/><text x="340" y="235">50 × 1,120</text>
+       <rect x="570" y="210" width="30" height="40" fill="none" stroke="currentColor"/><text x="585" y="235">1</text>
+      </g>
+      <g font-size="11" text-anchor="middle" opacity="0.8">
+       <text x="55" y="268" font-size="10">turn Q</text><text x="55" y="281" font-size="10">over</text>
+       <text x="100" y="268" font-size="10">load</text>
+       <text x="585" y="268">BR</text>
+      </g>
+      <path d="M110 252 L110 300 M570 252 L570 300" stroke="#3aa655" stroke-width="0.8" fill="none" opacity="0.7"/>
+      <g font-size="12" text-anchor="middle">
+       <rect x="110" y="300" width="18" height="34" fill="none" stroke="currentColor"/><text x="119" y="322">2</text>
+       <rect x="128" y="300" width="300" height="34" fill="none" stroke="currentColor"/><text x="278" y="322">256 × 3</text>
+       <rect x="428" y="300" width="18" height="34" fill="none" stroke="currentColor"/><text x="437" y="322">2</text>
+       <rect x="446" y="300" width="100" height="34" fill="none" stroke="currentColor"/><text x="496" y="322">115 × 3</text>
+       <rect x="546" y="300" width="24" height="34" fill="none" stroke="currentColor"/><text x="558" y="322">3</text>
+       <text x="606" y="322" font-size="11">= 1,120</text>
+      </g>
+     </g>
+    </svg>
+    <figcaption>blink.asm's Q output, measured on the model, and where each half's 56,006 instruction times go.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#branches">Short branches</a><a href="#pages">Pages</a><a href="#loops">Loops</a><a href="#time">Counting time</a><a href="#seconds">A second</a><a href="#in">The IN button</a><a href="#reaction">Reaction timer</a><a href="#long">Long branches</a><a href="#skips">Skips</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="branches"><div class="wrap"><div class="col">
+ <h2>The short branches</h2>
+ <p>Chapter 1's first looping program ended in <code>BR</code>, the bytes <code>30</code> and an address, and chapter 3 showed what that instruction acts on: the program counter is whichever of the sixteen registers P names, R0 in every program so far. A branch is nothing more than an instruction that writes to that register. <code>BR</code> reads the byte after its opcode and puts it in the low byte of the program counter, R(P).0, leaving the high byte as it was. The next instruction is fetched from the new address.</p>
+ <p>The interesting branches are the ones that might not happen. A conditional branch tests one thing; if the test passes it behaves like <code>BR</code>, and if it fails it steps over its address byte and the program carries on with the instruction after it. Either way it takes one instruction time, two machine cycles, so a short branch costs the same taken or not. Many processors charge extra for a taken branch. The 1802 does not, so the time a loop takes does not depend on which way its branches went, and everything that follows about timing rests on that.</p>
+ <p>All sixteen short branches share the high nibble 3, and the low nibble is laid out with a regularity worth learning, because once you see it you can decode any of them from the hex alone. Bit 3 of the opcode turns the test around. Bits 0 to 2 choose what is tested:</p>
+ <div class="bits two"><div class="h">0011</div><div class="h">bit 3</div><div class="h" style="grid-column:span 2">bits 2-0</div>
+ <div>short branch</div><div>0: if true<br>1: if false</div><div style="grid-column:span 2">000 always · 001 Q · 010 D = 0 · 011 DF<br>100-111 EF1-EF4</div></div>
+ <p>So <code>0x32</code> is <code>BZ</code>, branch if D is zero, and <code>0x3A</code> is <code>BNZ</code>, branch if it is not. <code>0x37</code> is <code>B4</code>, branch if EF4 is active, and <code>0x3F</code> is <code>BN4</code>. <code>0x30</code> is "branch if always", so <code>0x38</code>, its inverse, is "branch if never", a test that always fails and so always steps over the byte after it. RCA called it <code>NBR</code> and also <code>SKP</code>, and the book's assembler knows it as <code>SKP</code>. It is a one-byte instruction that skips the next byte, which is a stranger tool than it sounds and gets its own section at the end of the chapter.</p>
+ <p>The four EF lines are inputs on the 1802's own pins, read by nothing but these branches. On the ELF II, EF4 is the IN button, and <code>B4</code> branches while it is held down. EF2 belongs to the card and EF1 and EF3 to its loader; they appear in Part III, and in the emulator EF1 and EF3 always read inactive. Programs in Part I test only EF4.</p>
+ <p>The D and DF tests need something to set them. D is set by the instructions you already know, <code>LDI</code>, <code>GLO</code>, <code>GHI</code>, <code>LDN</code> and <code>LDA</code>, and <code>BZ</code> and <code>BNZ</code> test whatever is in it. DF, the 1802's one-bit flag, is chapter 5's subject. It is needed here only once, and the way to set it is with a shift. <code>SHR</code> moves D one bit to the right and drops the bit that falls off the end into DF, so <code>SHR</code> then <code>BDF</code> asks "was D odd?". <code>SHL</code> is the mirror image, with bit 7 landing in DF.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr></thead>
+  <tbody>
+   <tr><td><code>BR a</code></td><td class="op">30 a</td><td>M(R(P)) → R(P).0</td><td>2</td></tr>
+   <tr><td><code>BQ a</code></td><td class="op">31 a</td><td>if Q = 1: M(R(P)) → R(P).0, else R(P) + 1 → R(P)</td><td>2</td></tr>
+   <tr><td><code>BZ a</code></td><td class="op">32 a</td><td>if D = 0: branch, as <code>BQ</code></td><td>2</td></tr>
+   <tr><td><code>BDF a</code></td><td class="op">33 a</td><td>if DF = 1: branch</td><td>2</td></tr>
+   <tr><td><code>B1 a</code> … <code>B4 a</code></td><td class="op">34 a … 37 a</td><td>if EF1 … EF4 = 1: branch</td><td>2</td></tr>
+   <tr><td><code>SKP</code></td><td class="op">38</td><td>R(P) + 1 → R(P): the next byte is skipped</td><td>2</td></tr>
+   <tr><td><code>BNQ a</code></td><td class="op">39 a</td><td>if Q = 0: branch</td><td>2</td></tr>
+   <tr><td><code>BNZ a</code></td><td class="op">3A a</td><td>if D ≠ 0: branch</td><td>2</td></tr>
+   <tr><td><code>BNF a</code></td><td class="op">3B a</td><td>if DF = 0: branch</td><td>2</td></tr>
+   <tr><td><code>BN1 a</code> … <code>BN4 a</code></td><td class="op">3C a … 3F a</td><td>if EF1 … EF4 = 0: branch</td><td>2</td></tr>
+   <tr><td><code>SHR</code></td><td class="op">F6</td><td>D shifted right: bit 0 → DF, 0 → bit 7</td><td>2</td></tr>
+   <tr><td><code>SHL</code></td><td class="op">FE</td><td>D shifted left: bit 7 → DF, 0 → bit 0</td><td>2</td></tr>
+  </tbody>
+ </table></div>
+ <p class="note">"EF4 = 1" means the line is active, which on the ELF II is IN held down. In every branch R(P) is the program counter, pointing at the address byte when the test is made.</p>
+</div></div></section>
+
+<section id="pages"><div class="wrap"><div class="col">
+ <h2>Pages and the reach of a short branch</h2>
+ <p>Chapter 2's page rule matters most in loops. When a loop will not fit in its page, <code>.page</code> moves it to the start of the next one and leaves bytes empty behind it, or a long branch reaches back, at a cost of a byte and half an instruction time a turn. In a delay loop that is 3.5 instruction times a turn against 3, a sixth slower, and all of its timing arithmetic changes. Every program here fits in page 0, so none of them has to choose.</p>
+</div></div></section>
+
+<section id="loops"><div class="wrap"><div class="col">
+ <h2>A loop that counts</h2>
+ <p>The basic loop of this whole book is three instructions long:</p>
+ <div class="listing" data-from="blink.asm" data-cap="Excerpt from blink.asm. The innermost loop: RE.0 counts down to zero."><pre>DL2:    DEC RE
+        GLO RE
+        BNZ DL2</pre></div>
+ <p><code>DEC RE</code> takes one from the whole 16-bit register. <code>GLO RE</code> copies its low byte into D, because D is the only thing <code>BNZ</code> can test, and <code>BNZ</code> goes round again unless that byte has reached zero. Each turn costs exactly 3 instruction times, whether the branch is taken or not, and the loop runs as many turns as the number RE.0 started with.</p>
+ <p>The loop counts down because the only comparison the branches offer is against zero. Counting up to some limit would need a subtraction to compare with, and subtraction is chapter 5, whereas counting down to zero costs nothing extra because the zero test is built into <code>BNZ</code>.</p>
+ <p>The starting value 0 is a special case. <code>DEC</code> turns RE.0 from <code>0x00</code> into <code>0xFF</code> before the first test, so the loop does not stop at once; it runs through <code>0xFF</code>, <code>0xFE</code> and so on down to zero, 256 turns in all. A count of n gives n turns for n from 1 to 255, and a count of 0 gives 256. That is why <code>LDI 0</code> appears in the programs below wherever the longest possible loop is wanted.</p>
+ <p>There is also the high byte to think about. <code>DEC</code> is a 16-bit operation, so when RE.0 goes from <code>0x00</code> to <code>0xFF</code> the borrow comes out of RE.1. The loop does not care, because it looks only at the low byte, but RE.1 drifts down by one every time the loop starts from 0, and a program that kept something in RE.1 would find it changed. The programs here use RE and RF as loop counters and keep nothing else in them, the same arrangement chapter 8's <code>DELAY</code> will have.</p>
+ <p>Loading the count costs two more instruction times, <code>LDI</code> and <code>PLO RE</code>, so a loop of 256 turns with its setup is 2 + 768 = 770 instruction times, 6.9 ms. To watch the loop work, assemble any of these programs in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a>, press Pause, and use Step. The register panel shows RE.0 falling by one every third press and R0 going back by two bytes each time <code>BNZ</code> is taken. Stepping through 256 turns by hand gets old quickly, which is the point of the next section.</p>
+</div></div></section>
+
+<section id="time"><div class="wrap"><div class="col">
+ <h2>Counting instruction times</h2>
+ <p>Chapter 1 defined the <b>instruction time</b> as two machine cycles of eight clock periods, 8.94 µs on the ELF II, and 111,861 of them in a second. Nearly every instruction takes exactly one. The exceptions are the sixteen opcodes <code>0xC0</code> to <code>0xCF</code>, the long branches and long skips and <code>NOP</code>, which take three machine cycles, 13.4 µs: 1.5 instruction times. No instruction takes longer because it reads memory or because its branch was taken, so given a listing, the time it takes is a sum you can do on paper, and the model of the CPU that the emulator runs, checked instruction by instruction against the Emma 02 emulator's, agrees with the sum.</p>
+ <p>One turn of the inner loop is 3 instruction times, and the longest single loop is 256 turns, 768 instruction times or 6.9 ms. Half a second is 55,930 instruction times, so a blinking light needs loops inside loops, which is how Listing 4.1 is built.</p>
+ <div class="listing" data-file="blink.asm" data-cap="Listing 4.1, blink.asm. Q on for half a second and off for half a second, timed by a loop inside a loop."><pre>; blink.asm (chapter 4): Q on for half a second, off for half a second.
+; Watch the Q LED. Each half takes 56,006 instruction times, 500.68 ms,
+; so the light runs 0.14 % slow.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+BLINK:  BQ BL1                  ; Q is on: turn it off
+        SEQ
+        BR BL2
+BL1:    REQ
+        BR BL2                  ; goes nowhere: it evens the two paths
+BL2:    LDI 50                  ; 50 hundredths
+        PLO RF
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO RE
+DL2:    DEC RE
+        GLO RE
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO RE
+DL3:    DEC RE
+        GLO RE
+        BNZ DL3
+        DEC RF
+        GLO RF
+        BNZ DL1
+        BR BLINK</pre></div>
+ <p>Assemble and run it with Ctrl+Enter. The Q LED goes on and off about once a second. The display stays at whatever it showed, since the program never writes to it.</p>
+ <p>The program has two parts. The first four instructions turn Q over. <code>BQ</code> sends a lit Q to <code>REQ</code>, and an unlit one falls through to <code>SEQ</code>. The second <code>BR BL2</code> looks pointless, a branch to the very next instruction, and it is there for its time alone. Without it the path through <code>REQ</code> would be <code>BQ</code> and <code>REQ</code>, two instruction times, and the path through <code>SEQ</code> would be <code>BQ</code>, <code>SEQ</code> and <code>BR</code>, three. The light would be on one instruction time longer than it was off. Nobody could see 8.94 µs, but the habit matters. When the two arms of a decision cost different amounts, any program that cares about time has to account for both, and the cheapest way to account for them is to make them equal.</p>
+ <p>The second part is the delay, built from three counters. RF.0 counts 50 hundredths of a second. For each of them, RE.0 runs the inner loop twice, 256 turns and then 115 more. Adding up one hundredth, from <code>DL1</code> to the <code>BNZ DL1</code> that ends it:</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Part</th><th>Instructions</th><th>Instruction times</th></tr></thead>
+  <tbody>
+   <tr><td>load 0 into RE.0</td><td><code>LDI 0</code>, <code>PLO RE</code></td><td>2</td></tr>
+   <tr><td>256 turns</td><td><code>DEC</code>, <code>GLO</code>, <code>BNZ</code></td><td>768</td></tr>
+   <tr><td>load 115</td><td><code>LDI 115</code>, <code>PLO RE</code></td><td>2</td></tr>
+   <tr><td>115 turns</td><td><code>DEC</code>, <code>GLO</code>, <code>BNZ</code></td><td>345</td></tr>
+   <tr><td>count the hundredth</td><td><code>DEC RF</code>, <code>GLO RF</code>, <code>BNZ DL1</code></td><td>3</td></tr>
+   <tr><td colspan="2">one unit</td><td><b>1,120</b></td></tr>
+  </tbody>
+ </table></div>
+ <p>A unit is 1,120 instruction times, 10.01 ms. Fifty of them are 56,000, and the rest of the program adds 6 more each time round, 3 for turning Q over, 2 for loading the 50, and 1 for <code>BR BLINK</code>. Each half of the blink is 56,006 instruction times, 500.68 ms, and a whole blink is 1.0014 s. Measured on the model, the time between changes of Q is 56,006 every time.</p>
+ <p>The unit is made of two loops, 256 turns and 115, because one loop cannot count past 256. With an 8-bit counter, the way to make a longer wait is to nest loops, so that each step of an outer counter runs one or more inner loops. Two levels give delays of up to 3.5 s, and a third level multiplies that by as much as 256, to about a quarter of an hour. The split 256 + 115 makes a unit as close to a hundredth of a second as whole turns can get with the overheads included. A hundredth is 1,118.6 instruction times, and 1,120 is the nearest a unit of this shape can come, since each change of the second count moves it by 3. Chapter 8 turns exactly this unit into the subroutine <code>DELAY</code>, and the numbers 256 and 115 will reappear there.</p>
+ <p>Blink is therefore 0.14 % slow, 56,006 against the 55,930 that half a second would take. The error comes from two places. The unit is 1,120 instead of 1,118.6, and the overhead of 6 is added to every half. Neither matters for a light, and both would matter for a clock, which is the next program.</p>
+</div></div></section>
+
+<section id="seconds"><div class="wrap"><div class="col">
+ <h2>A delay of a given length</h2>
+ <p>A program that counts seconds on the display adds its errors up. If one pass of its loop is 0.14 % too long, the count falls behind by that fraction of the elapsed time, and after a day it reads almost two minutes slow. The goal for this program is a loop whose every pass takes 111,861 instruction times, the nearest whole number to a second.</p>
+ <p>The work done once a pass comes first, because it is fixed. Showing the count is four instructions (<code>GLO R7</code>, <code>STR R2</code>, <code>OUT 4</code>, <code>DEC R2</code>, chapter 2's idiom for sending a computed byte). To make the program a little more than a counter, Q copies bit 0 of the count, so the LED is lit during odd seconds. <code>SHR</code> drops bit 0 into DF, and a <code>BDF</code> with two equal arms, built like blink's, sets or clears Q in 4 instruction times either way. <code>INC R7</code> moves the count on (1), the hundredths counter is loaded (2), and <code>BR SECS</code> goes back (1), which makes twelve instruction times of fixed work.</p>
+ <p>A first attempt would put the 1,120 unit inside it a hundred times, for 112,012 instruction times a pass. That runs 0.14 % slow, 117 seconds a day. Changing the second inner count from 115 to 114 makes the unit 1,117, and a hundred of those are 111,700. The 12 of overhead bring it to 111,712, which leaves 149 still to find. The loop that finds them costs 2 to load and 3 a turn, and 2 + 3 × 49 is exactly 149, which is the last loop of Listing 4.2.</p>
+ <div class="listing" data-file="seconds.asm" data-cap="Listing 4.2, seconds.asm. The display counts seconds in hex; one pass of the loop is 111,861 instruction times."><pre>; seconds.asm (chapter 4): the display counts seconds in hex.
+; Q is on during odd seconds. One pass of the loop is 111,861
+; instruction times; a second at 1.79 MHz is 111,860.78.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI 0
+        PLO R7
+SECS:   GLO R7                  ; show the count
+        STR R2
+        OUT 4
+        DEC R2
+        SHR                     ; DF = bit 0: is it odd?
+        BDF SC1
+        REQ
+        BR SC2
+SC1:    SEQ
+        BR SC2                  ; evens the two paths
+SC2:    INC R7
+        LDI 100                 ; 100 units of 1,117
+        PLO RF
+SC3:    LDI 0                   ; 256 turns of 3
+        PLO RE
+SC4:    DEC RE
+        GLO RE
+        BNZ SC4
+        LDI 114                 ; 114 more
+        PLO RE
+SC5:    DEC RE
+        GLO RE
+        BNZ SC5
+        DEC RF
+        GLO RF
+        BNZ SC3
+        LDI 49                  ; 49 turns more makes 111,861
+        PLO RE
+SC6:    DEC RE
+        GLO RE
+        BNZ SC6
+        BR SECS</pre></div>
+ <p>Run it: the display shows <code>00</code>, then <code>01</code> a second later, and counts on in hex, <code>09</code>, <code>0A</code>, … <code>0F</code>, <code>10</code>, wrapping from <code>FF</code> to <code>00</code> after 256 seconds. The Q LED is lit whenever the low digit is odd. The test runs it on the model and finds 111,861 instruction times between every pair of <code>OUT 4</code>s, and Q changing five instruction times after the start of the <code>OUT</code> that showed the new count.</p>
+ <p>Not every target comes out so neatly. Here the remainder, 149, was 2 for the load plus a multiple of 3. Had it been 150, the loop of 49 turns would have needed one extra instruction that does nothing for one instruction time, and the 1802's <code>NOP</code> is no use for that, because it is in the <code>0xC_</code> group and takes 1.5. An instruction with no effect in the program at hand serves instead, and <code>SEX R2</code> when X is already 2 costs one instruction time and changes nothing. Two <code>NOP</code>s make 3, so they can stand in for a turn of a loop, and a single <code>NOP</code> is the only way to adjust a path by half an instruction time. The reaction timer below needs exactly that.</p>
+ <p>Some error is left. A second at 1,789,773 Hz is 111,860.78 instruction times, and the loop takes 111,861, so it runs 2.0 parts in a million slow, 0.17 seconds a day. That is a figure for the model, whose clock is exactly the crystal's marked frequency. A real crystal is not exactly its marked frequency, and on a real ELF II the difference between the crystal and its marking is very likely larger than what remains of the loop's error, so there is nothing further to gain by refining the loop. The way to make an ELF II keep good time is to measure its crystal, against a frequency counter or a clock you trust, and compute the loop from the measured number.</p>
+ <p>There is a difference between this kind of error and the kind a single delay has. A delay that runs once, a 10 ms wait for instance, is off by at most half an instruction time if you choose its counts well, and nothing accumulates. A clock is a delay repeated forever, and its error grows with the running time; that is why blink can afford 0.14 % and seconds cannot.</p>
+</div></div></section>
+
+<section id="in"><div class="wrap"><div class="col">
+ <h2>Waiting for the IN button</h2>
+ <p>The IN button drives EF4. A loop of one instruction waits for it:</p>
+ <div class="listing" data-from="presses.asm" data-cap="Excerpt from presses.asm. A branch to itself, until IN goes down."><pre>PR1:    BN4 PR1                 ; wait for a press</pre></div>
+ <p><code>BN4 PR1</code> branches to itself as long as EF4 is inactive. The moment it reads the button down it fails, and the program carries on, at most one instruction time after the press. Waiting for the release is the same with <code>B4</code>. A program that counts presses waits for both, because a press is a down followed by an up; a program that waited only for the down would count again on every pass while the button was held.</p>
+ <div class="listing" data-file="presses.asm" data-cap="Listing 4.3, presses.asm. The display counts presses of IN, in hex."><pre>; presses.asm (chapter 4): the display counts presses of IN, in hex.
+; A press counts when the button comes back up.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI 0
+        PLO R7
+PRESS:  GLO R7                  ; show the count
+        STR R2
+        OUT 4
+        DEC R2
+PR1:    BN4 PR1                 ; wait for a press
+        LDI 0                   ; 770 instruction times, 6.9 ms,
+        PLO RE                  ; for the contacts to settle
+PR2:    DEC RE
+        GLO RE
+        BNZ PR2
+PR3:    B4 PR3                  ; wait for the release
+        LDI 0                   ; and let them settle again
+        PLO RE
+PR4:    DEC RE
+        GLO RE
+        BNZ PR4
+        INC R7
+        BR PRESS</pre></div>
+ <p>Run it and press IN (in the emulator, click IN or press Space). The display starts at <code>00</code> and counts one more each time the button comes back up; hold IN down and nothing changes until you let go. After seventeen presses it shows <code>11</code>, after eighteen <code>12</code>.</p>
+ <p>The two 256-turn loops after each edge are there for the hardware. The contacts of a mechanical push-button do not close cleanly; for a short time after a press or a release they make and break contact several times, and a program sampling EF4 every 8.94 µs sees each of those as a separate press. Waiting 770 instruction times, 6.9 ms, after each edge lets the contacts settle before the program looks again. The book does not rely on whether the ELF II debounces IN in hardware (its manual and schematic are the place to check); the cost of the wait is invisible next to a human press, and the program then works either way. The emulator's IN is clean, so there you would get the same count without the loops.</p>
+ <p>Nothing interrupts the program when the button changes, at least until chapter 13; the program finds out because it asks, by branching on EF4, and it asks only when it is in a loop that asks. While it is counting out a delay it is deaf to IN. Every program in Part I is built around that. It either sits in a loop watching EF4, or it is busy and accepts that it will notice the button late.</p>
+</div></div></section>
+
+<section id="reaction"><div class="wrap"><div class="col">
+ <h2>A reaction timer</h2>
+ <p>The reaction timer puts the last two sections together and turns them around. Instead of waiting for IN and then counting time, it counts time until IN arrives. The program waits two seconds, lights Q, and counts hundredths of a second until you press the button; the display then shows how many hundredths it counted, in hex.</p>
+ <div class="listing" data-file="reaction.asm" data-cap="Listing 4.4, reaction.asm. A reaction timer in hundredths of a second."><pre>; reaction.asm (chapter 4): a reaction timer.
+; Let go of IN and wait. Two seconds later Q lights: press IN as fast as
+; you can. The display shows the time in hundredths of a second, in hex
+; (FF: too slow to count; EE: pressed before Q lit). Press IN to go again.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+START:  LDI 0x00                ; a new try: the display reads 00
+        STR R2
+        OUT 4
+        DEC R2
+RT1:    B4 RT1                  ; wait until IN is up
+        LDI 200                 ; 200 hundredths before Q lights
+        PLO RF
+RT2:    B4 EARLY                ; pressed too soon
+        LDI 0                   ; 256 turns of 3
+        PLO RE
+RT3:    DEC RE
+        GLO RE
+        BNZ RT3
+        LDI 114                 ; 114 more
+        PLO RE
+RT4:    DEC RE
+        GLO RE
+        BNZ RT4
+        DEC RF
+        GLO RF
+        LBNZ RT2                ; long for its 1.5, not its reach
+        SEQ                     ; go
+        LDI 0
+        PLO R7
+RC1:    B4 RC4                  ; pressed: stop counting
+        LDI 0                   ; 256 turns of 3
+        PLO RE
+RC2:    DEC RE
+        GLO RE
+        BNZ RC2
+        LDI 114                 ; 114 more
+        PLO RE
+RC3:    DEC RE
+        GLO RE
+        BNZ RC3
+        INC R7                  ; one more hundredth
+        GLO R7
+        LBNZ RC1
+        DEC R7                  ; 256 would show 00: stop at FF
+RC4:    REQ
+        GLO R7
+        BR SHOW
+EARLY:  LDI 0xEE
+SHOW:   STR R2
+        OUT 4
+        DEC R2
+RC5:    B4 RC5                  ; wait for IN to come up,
+RC6:    BN4 RC6                 ; then for the next press
+        BR START</pre></div>
+ <p>Run it, keep your hands off IN, and watch Q. Two seconds after the start it lights; press IN as soon as you see it. Q goes out and the display shows your time. <code>1A</code>, for instance, is 26 hundredths, 0.26 s. Press IN again and the display goes back to <code>00</code> for another try. Press before Q lights and the display shows <code>EE</code>. Wait more than two and a half seconds and Q goes out by itself with the display at <code>FF</code>.</p>
+ <p>The counting loop, from <code>RC1</code> to <code>LBNZ RC1</code>, is one hundredth of a second, and it is a unit of the same shape as before with the IN test at its head. Its parts are <code>B4</code> (1), the two inner loops with their loads (2 + 768 + 2 + 342, the second count being 114), <code>INC R7</code> and <code>GLO R7</code> (2), and the branch back. With a short <code>BNZ</code> that would total 1,118, 0.05 % short of the 1,118.6 that a hundredth is. With <code>LBNZ</code>, which tests the same thing but takes 1.5 instruction times, the total is 1,118.5, 9.9990 ms, and the error falls to 0.010 %. The long branch is in the program for its half instruction time and not for its reach, which a short branch would have covered. The two-second wait before Q lights is built the same way, 200 units of 1,118.5 with <code>B4 EARLY</code> at the head of each, for 223,702 instruction times, 1.9998 s.</p>
+ <p>Two smaller decisions are in the counter. R7.0 is 8 bits, so after 255 hundredths the next <code>INC</code> would make it 0 and a very slow press would read as very fast. <code>GLO R7</code> and <code>LBNZ RC1</code> catch that: when the count wraps to zero, the branch fails, <code>DEC R7</code> sets it back to <code>0xFF</code>, and the program stops as though IN had been pressed. Q goes out on its own 256 hundredths, 2.56 s, after it lit.</p>
+ <p>The other decision concerns what the count means. IN is tested once a hundredth, at the top of the loop, and the count is the number of hundredths that had begun when the program saw the press. A press 253 ms after Q lit falls during the 26th hundredth and is seen at the start of the 27th, after the count has reached 26, so the display shows <code>1A</code>. The display rounds up, and a reading of n means the press came in the n-th hundredth. A test on the model presses at several different times and checks each reading against that rule.</p>
+ <p>The fixed two-second wait is the program's weak point as a game, because after a few tries you can anticipate Q instead of reacting to it. A random wait needs random numbers, which chapter 5 builds.</p>
+</div></div></section>
+
+<section id="long"><div class="wrap"><div class="col">
+ <h2>Long branches, long skips and NOP</h2>
+ <p>The opcodes <code>0xC0</code> to <code>0xCF</code> are a second family of branches, each three bytes long when it is a branch, the opcode followed by a full 16-bit address, high byte first. A long branch that is taken loads both bytes into the program counter, so it reaches any address in memory regardless of pages. One that is not taken steps over both bytes. Taken or not, it takes three machine cycles, 1.5 instruction times.</p>
+ <p>The same opcode group holds the long skips. A long skip is one byte, and if its condition holds it steps the program counter over the next two bytes; if not, it does nothing and the program goes on with the next instruction. Two bytes is the length of an <code>LDI</code> or of a short branch, and the next section shows what that is good for. A long skip also takes 1.5 instruction times whether it skips or not.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr></thead>
+  <tbody>
+   <tr><td><code>LBR a</code></td><td class="op">C0 hi lo</td><td>M(R(P)) → R(P).1, M(R(P) + 1) → R(P).0</td><td>3</td></tr>
+   <tr><td><code>LBQ a</code></td><td class="op">C1 hi lo</td><td>if Q = 1: long branch, else R(P) + 2 → R(P)</td><td>3</td></tr>
+   <tr><td><code>LBZ a</code></td><td class="op">C2 hi lo</td><td>if D = 0: long branch</td><td>3</td></tr>
+   <tr><td><code>LBDF a</code></td><td class="op">C3 hi lo</td><td>if DF = 1: long branch</td><td>3</td></tr>
+   <tr><td><code>NOP</code></td><td class="op">C4</td><td>nothing</td><td>3</td></tr>
+   <tr><td><code>LSNQ</code></td><td class="op">C5</td><td>if Q = 0: R(P) + 2 → R(P)</td><td>3</td></tr>
+   <tr><td><code>LSNZ</code></td><td class="op">C6</td><td>if D ≠ 0: skip two bytes</td><td>3</td></tr>
+   <tr><td><code>LSNF</code></td><td class="op">C7</td><td>if DF = 0: skip two bytes</td><td>3</td></tr>
+   <tr><td><code>LSKP</code></td><td class="op">C8</td><td>R(P) + 2 → R(P): skip two bytes</td><td>3</td></tr>
+   <tr><td><code>LBNQ a</code></td><td class="op">C9 hi lo</td><td>if Q = 0: long branch</td><td>3</td></tr>
+   <tr><td><code>LBNZ a</code></td><td class="op">CA hi lo</td><td>if D ≠ 0: long branch</td><td>3</td></tr>
+   <tr><td><code>LBNF a</code></td><td class="op">CB hi lo</td><td>if DF = 0: long branch</td><td>3</td></tr>
+   <tr><td><code>LSIE</code></td><td class="op">CC</td><td>if IE = 1: skip two bytes</td><td>3</td></tr>
+   <tr><td><code>LSQ</code></td><td class="op">CD</td><td>if Q = 1: skip two bytes</td><td>3</td></tr>
+   <tr><td><code>LSZ</code></td><td class="op">CE</td><td>if D = 0: skip two bytes</td><td>3</td></tr>
+   <tr><td><code>LSDF</code></td><td class="op">CF</td><td>if DF = 1: skip two bytes</td><td>3</td></tr>
+  </tbody>
+ </table></div>
+ <p>The table is less regular than the short branches'. The long branches are <code>C0</code>-<code>C3</code> and <code>C9</code>-<code>CB</code>, testing always, Q, D = 0 and DF, and their inverses eight opcodes later, as with the short branches. The skips are the opcodes with bit 2 set, and each of them has the opposite sense to the branch four opcodes below it. <code>C1</code> is <code>LBQ</code>, branch if Q is 1, but <code>C5</code> is <code>LSNQ</code>, skip if Q is 0. One way to remember it is that a skip behaves like a branch that is <em>not</em> taken. <code>LBQ</code> steps over two bytes when Q is 0, and so does <code>LSNQ</code>. Following the pattern, <code>C4</code> would be "skip if not always", which never skips, and that is <code>NOP</code>. The 1802's do-nothing instruction is a long skip that never happens, which is why it costs 1.5 instruction times instead of 1. <code>C8</code>, the inverse of <code>LBR</code>, is a long branch that is never taken and so always steps over two bytes; that is <code>LSKP</code>, the long cousin of <code>SKP</code>. The pattern breaks at <code>CC</code>. Following it, <code>CC</code> would be "skip if not never", an unconditional skip that would only repeat <code>C8</code>, so RCA gave the opcode to a test of IE, the interrupt enable flag of chapter 13.</p>
+ <p>Two things are missing from the long group. None of them tests an EF line, so there is no long <code>B4</code>; a program that must reach a distant label when IN is down uses a short <code>BN4</code> around an <code>LBR</code>. And there is no long branch that is cheaper than 1.5, so a long branch in a loop costs half an instruction time a turn more than a short one, as the page section said. Use short branches wherever the target is in the same page, which in a program that fits in one page is everywhere, and use long ones to leave the page, or, as in reaction.asm, when the half instruction time is wanted.</p>
+</div></div></section>
+
+<section id="skips"><div class="wrap"><div class="col">
+ <h2>Skipping instead of branching</h2>
+ <p>A decision between two values usually looks like this, with short branches:</p>
+ <div class="listing" data-kind="other" data-cap="Choosing 00 or 01 by Q with short branches: 8 bytes, 3 instruction times with Q off and 2 with Q on."><pre>        BQ SH1
+        LDI 0x00
+        BR SH2
+SH1:    LDI 0x01
+SH2:    ...</pre></div>
+ <p>The same decision with a long skip loads the first value unconditionally, then skips over the load of the second when it is not wanted:</p>
+ <div class="listing" data-from="skips.asm" data-cap="Excerpt from skips.asm. The same choice with a long skip: 5 bytes, 2.5 or 3.5 instruction times."><pre>SKIPS:  LDI 0x00                ; Q is off: show 00
+        LSNQ                    ; Q off: skip the next LDI
+        LDI 0x01                ; Q is on: show 01</pre></div>
+ <p>With Q off, <code>LSNQ</code> skips the two bytes of <code>LDI 0x01</code> and D keeps the <code>00</code>. With Q on it skips nothing and the second <code>LDI</code> replaces the first. The skip version is 5 bytes against 8, and it needs no labels. It is not faster, taking 2.5 instruction times with Q off (<code>LDI</code> and the skip) and 3.5 with Q on, against 3 and 2 for the branches. Skips save space more reliably than they save time, and on a machine where the program has to fit in a page, or in the 256 bytes of RAM of the original Popular Electronics ELF, space was often the scarcer thing.</p>
+ <p>Combining a long skip with <code>SKP</code> gives a four-byte toggle of Q, which the next program uses on each press of IN:</p>
+ <div class="listing" data-from="skips.asm" data-cap="Excerpt from skips.asm. Turning Q over in four bytes."><pre>        LSQ                     ; Q on: skip SEQ and SKP
+        SEQ
+        SKP                     ; skip REQ
+        REQ</pre></div>
+ <p>If Q is on, <code>LSQ</code> skips the two one-byte instructions <code>SEQ</code> and <code>SKP</code> and lands on <code>REQ</code>. If Q is off, <code>LSQ</code> does nothing, <code>SEQ</code> lights Q, and <code>SKP</code> skips the one byte of <code>REQ</code>. Each path runs exactly one of the two instructions that set Q. The toggle in blink.asm, with <code>BQ</code> and a <code>BR</code>, is 6 bytes without its timing pad, taking 3 or 2 instruction times; this one is 4 bytes, taking 3.5 or 2.5.</p>
+ <div class="listing" data-file="skips.asm" data-cap="Listing 4.5, skips.asm. Each press of IN turns Q over; the display shows 01 while Q is on."><pre>; skips.asm (chapter 4): each press of IN turns Q over.
+; The display shows 01 while Q is on and 00 while it is off. Two long
+; skips do the work that would otherwise take four short branches.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+SKIPS:  LDI 0x00                ; Q is off: show 00
+        LSNQ                    ; Q off: skip the next LDI
+        LDI 0x01                ; Q is on: show 01
+        STR R2
+        OUT 4
+        DEC R2
+SK1:    BN4 SK1                 ; wait for a press
+        LSQ                     ; Q on: skip SEQ and SKP
+        SEQ
+        SKP                     ; skip REQ
+        REQ
+        LDI 0                   ; 6.9 ms to settle
+        PLO RE
+SK2:    DEC RE
+        GLO RE
+        BNZ SK2
+SK3:    B4 SK3                  ; wait for the release
+        LDI 0                   ; and settle again
+        PLO RE
+SK4:    DEC RE
+        GLO RE
+        BNZ SK4
+        BR SKIPS</pre></div>
+ <p>Run it and press IN a few times. Q lights on the first press and goes out on the second, and the display follows it, <code>01</code> while Q is lit and <code>00</code> while it is dark. Like presses.asm, the program changes things on the press and then waits for the release, so holding IN down does nothing more.</p>
+ <p>Skips have a hazard that branches do not. A skip counts bytes, not instructions, so the instructions it steps over must add up to exactly its distance, one byte for <code>SKP</code> and two for a long skip. Put a one-byte instruction after <code>LSNQ</code> in place of the <code>LDI</code> and the skip lands in the middle of whatever follows, where the 1802 will read an operand as an opcode. The assembler cannot catch this, because it does not know what you meant to skip. A comment saying what is skipped, as in the listing, is the usual protection.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>How many instruction times after reset does Q light in this program? Count it on paper; the chapter's test measures it on the model.</p>
+   <div class="listing" data-file="ex1-loop.asm" data-cap="Exercise 4.1, the program to time."><pre>; ex1-loop.asm (chapter 4, exercise 1): how long after reset does Q light?
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI 10
+        PLO R7
+EL1:    LDI 200
+        PLO R8
+EL2:    DEC R8
+        GLO R8
+        BNZ EL2
+        DEC R7
+        GLO R7
+        LBNZ EL1
+        SEQ
+        IDL</pre></div>
+   <details><summary>Answer</summary><p>6,063 instruction times, 54.2 ms. The prologue is 5, loading R7 is 2. Each of the 10 outer passes costs 2 to load R8, 200 × 3 = 600 for the inner loop, 2 for <code>DEC R7</code> and <code>GLO R7</code>, and 1.5 for <code>LBNZ</code>: 605.5, so 6,055 for all ten. Then <code>SEQ</code> takes 1 more, and Q is lit when it finishes: 5 + 2 + 6,055 + 1 = 6,063. The half instruction times add up to a whole number only because there are ten of them; with an odd number of passes the total would end in .5.</p></details></li>
+  <li><p>Which branch or skip would you use for each of these? (a) Go back to the top of a loop while D is not zero, the loop being in the same page. (b) The same, but the top of the loop is in the previous page. (c) Wait while IN is up. (d) Load <code>0x11</code> into D, or <code>0x22</code> if DF is 1, in as few bytes as possible. (e) Go to a label in another page when IN is held.</p>
+   <details><summary>Answer</summary><p>(a) <code>BNZ</code>. (b) <code>LBNZ</code>, or move the loop with <code>.page</code> so it fits in one page and keep <code>BNZ</code>. (c) <code>BN4</code> to itself. (d) <code>LDI 0x11</code>, <code>LSNF</code>, <code>LDI 0x22</code>: 5 bytes. (e) There is no long branch on EF4, so <code>BN4</code> around an <code>LBR</code>: <code>BN4 OVER</code>, <code>LBR FAR</code>, <code>OVER:</code>.</p></details></li>
+  <li><p>A short branch takes one instruction time and a long one takes 1.5. Why have short branches at all, if long ones can do everything they can? And why can a short branch not always be used?</p>
+   <details><summary>Answer</summary><p>A short branch is two bytes against three and runs in two machine cycles against three; in an inner loop that is the difference between 3 and 3.5 instruction times a turn. It cannot always be used because it replaces only the low byte of the program counter, so its target must be in the page of its own address byte. A branch to another page, or one whose address byte has crossed into the next page, needs the long form.</p></details></li>
+  <li><p>The bytes <code>30 10</code> are at <code>0x01FF</code> and <code>0x0200</code>. Where does the program go next when it runs the <code>30</code>? Would the book's assembler let you write that branch with a target of <code>0x0110</code>?</p>
+   <details><summary>Answer</summary><p>To <code>0x0210</code>. By the time <code>BR</code> reads its address byte the program counter is <code>0x0200</code>, and only its low byte is replaced. The assembler would refuse <code>0x0110</code> with "crosses page", since it checks the page of the address byte. (The chapter's test puts exactly these bytes in the model and checks where the program counter goes.)</p></details></li>
+  <li><p>Change blink.asm so that while IN is held each half of the blink lasts a tenth of a second instead of half a second. Make the change cost as little as possible, and work out what it does to the half second.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-fastblink.asm" data-cap="Exercise 4.5, a solution."><pre>; ex5-fastblink.asm (chapter 4, exercise 5): blink.asm, but while IN is
+; held each half of the blink is a tenth of a second instead of a half.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+FBLINK: BQ FB1                  ; Q is on: turn it off
+        SEQ
+        BR FB2
+FB1:    REQ
+        BR FB2                  ; evens the two paths
+FB2:    LDI 50                  ; half a second...
+        BN4 FB3
+        LDI 10                  ; ...or a tenth while IN is held
+FB3:    PLO RF
+FB4:    LDI 0                   ; 256 turns of 3
+        PLO RE
+FB5:    DEC RE
+        GLO RE
+        BNZ FB5
+        LDI 115                 ; 115 more
+        PLO RE
+FB6:    DEC RE
+        GLO RE
+        BNZ FB6
+        DEC RF
+        GLO RF
+        BNZ FB4
+        BR FBLINK</pre></div>
+    <p>The count is chosen once a half, between loading 50 and storing it in RF.0: when IN is up, <code>BN4</code> branches over the <code>LDI 10</code>. The added <code>BN4</code> makes the slow half 56,007 instruction times, one more than blink.asm's. Holding IN, the half is 3 + 1 + 1 + 1 + 1 + 10 × 1,120 + 1 = 11,208, 100.2 ms. The path is one instruction longer because both <code>LDI</code>s run. Because the choice is made at the start of a half, the blink speeds up only when the half under way has finished, up to half a second after you press IN.</p>
+   </details></li>
+  <li><p>In reaction.asm, a reading of <code>14</code> on the display means what range of reaction times? Could the program measure in thousandths of a second instead, with the same structure?</p>
+   <details><summary>Answer</summary><p><code>14</code> is 20 hundredths, so the press came during the 20th hundredth after Q lit: between 0.19 and 0.20 s (to within the two instruction times before the first test). For thousandths, the unit would be 111.9 instruction times instead of 1,118.6. That fits: a test of IN, one inner loop and the count make a unit of that size, for instance 1 + 2 + 3 × 34 + 2 + 1.5 = 108.5, with three <code>SEX R2</code> pads to make 111.5. But the 8-bit count would then run out after 0.255 s, shorter than many people's reactions, so the count would need a second byte. Counting into R7.1 when R7.0 wraps is one way, and chapter 5's arithmetic is another.</p></details></li>
+  <li><p>Harder. Write a program whose display counts sixtieths of a second, so that sixty steps make a second as accurately as you can manage. A sixtieth is 1,864.35 instruction times: what is the error of the best loop of a fixed length, and how can a program do better than that?</p>
+   <details><summary>A solution</summary>
+    <p>A fixed loop of 1,864 instruction times is the closest whole number, and it runs 186 parts in a million fast, about 16 seconds a day. To do better, the sixtieths must not all be the same length. Three of them are 5,593.04 instruction times, and two of 1,864 with one of 1,865 make 5,593, so the error over every three is 7.0 parts in a million, 0.6 seconds a day. The program counts to three in R8 and gives every third sixtieth one more instruction time, by making that path through <code>BZ</code> load R8 again (2 instruction times) where the others take <code>BR TK2</code> (1).</p>
+    <div class="listing" data-file="ex7-sixtieth.asm" data-cap="Exercise 4.7, a solution."><pre>; ex7-sixtieth.asm (chapter 4, exercise 7): the display counts sixtieths
+; of a second. Two sixtieths of 1,864 instruction times and one of 1,865 make
+; three sixtieths 7 parts in a million short.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI 0
+        PLO R7
+        LDI 3                   ; every third sixtieth is long
+        PLO R8
+SIXTH:  GLO R7                  ; show the count
+        STR R2
+        OUT 4
+        DEC R2
+        INC R7
+        DEC R8
+        GLO R8
+        BZ TK1                  ; the third sixtieth
+        BR TK2
+TK1:    LDI 3                   ; one instruction time longer
+        PLO R8
+TK2:    LDI 0                   ; 256 turns of 3
+        PLO RE
+TK3:    DEC RE
+        GLO RE
+        BNZ TK3
+        LDI 0                   ; 256 more
+        PLO RE
+TK4:    DEC RE
+        GLO RE
+        BNZ TK4
+        LDI 104                 ; and 104
+        PLO RE
+TK5:    DEC RE
+        GLO RE
+        BNZ TK5
+        BR SIXTH</pre></div>
+    <p>The short sixtieth adds up as 5 to show and count, 3 to count down R8, 1 for <code>BR TK2</code>, two loops of 770, 2 + 3 × 104 for the third loop and 1 for <code>BR SIXTH</code>: 1,864. The test measures 1,864, 1,864, 1,865 repeating. A second is 111,860.78 instruction times and 60 × 1,864 is 111,840, so a closer count gives the extra instruction time to 21 of every 60 sixtieths, not 20; a pattern that lengthens 21 in 60 (seven in every twenty, say) makes 111,861 a second, as seconds.asm did. A fractional rate spread over whole steps like this is the same idea Bresenham's line algorithm uses for pixels, which chapter 14 meets.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 5 starts where these comparisons ran out. Every loop here counted down to zero because zero was all a branch could test; with subtraction, the same branches compare against anything, and DF, used here only after a shift, becomes the carry and borrow of real arithmetic.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch03-registers.html" rel="prev">← Chapter 3: Registers, P and X</a> · <a href="index.html">Contents</a> · <a href="ch05-arithmetic.html" rel="next">Chapter 5: Arithmetic in D →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch04-branches/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

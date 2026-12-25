@@ -1,0 +1,3146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A game on a budget · Programming the 1802</title>
+<meta name="claude:search" content="A game on a budget · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 17 of a book on programming the RCA CDP1802 on an AVI ELF II: TRAIL, a light-cycle game against the 1802 on the COSMAC VDP, built inside the 1,866 instruction times of a frame, with the game's state in RAM, a variables page, a turn queue, fast calls on R0 and R1, dirty flags and every frame measured.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 17 · Part III: Video</div>
+    <h1>A game on a budget</h1>
+    <p class="stand">Between one picture and the next an 1802 at 1.79 MHz has 1,866 instruction times. TRAIL, a light-cycle game in which you race the 1802 itself, has to fit its work into them, and <b>every frame of it is measured</b>: a quiet frame costs 92, a frame with a move 745, and the worst of ten long rounds, the frame that ends one, 1,109.5.</p>
+   </div>
+   <figure class="shot">
+    <img src="img/ch17-budget/play.png" width="640" height="480" alt="A field of square cells walled in grey blocks, with a black bar across the top reading YOU 00, TRAIL and 1802 00. A long cyan trail winds across the upper half of the field and an orange trail fills the lower part in long horizontal runs; the head of each is a paler block.">
+    <figcaption>TRAIL 150 moves into a round. Your trail is cyan, the 1802's orange, and each cell of either is one blit from a library of eight.</figcaption>
+   </figure>
+  </div>
+  <div class="figs">
+   <div><b>1,866</b><span>instruction times in a frame at 1.79 MHz</span></div>
+   <div><b>92</b><span>a quiet frame of play: keypad, timer, nothing to draw</span></div>
+   <div><b>745</b><span>a frame in which both cycles move a cell</span></div>
+   <div><b>1,109.5</b><span>the worst frame in ten rounds and 2,347 moves, the one that ends a round</span></div>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#budget">A frame's work</a><a href="#field">State and picture</a><a href="#vars">The variables' page</a><a href="#ride">One cycle</a><a href="#queue">Keys between moves</a><a href="#rival">The rival</a><a href="#fast">Fast calls</a><a href="#status">The score</a><a href="#trail">TRAIL</a><a href="#measure">Measuring</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="budget"><div class="wrap"><div class="col">
+ <h2>A frame's work</h2>
+ <p>Chapter 13 measured the frame at 1,866 instruction times from one vertical blank to the next, and chapter 16 drew a 16 × 16 cell with one blit for 89 of them, call and return included. A game that moves something every frame has to read the keypad, decide what happens, change its state and draw what changed inside those 1,866, and then wait for the next blank. When a frame runs long the program misses a blank. Nothing crashes; the next frame's work starts a frame late, and everything the game counts in frames, the speed of a cycle among them, slips by one.</p>
+ <p>The game is TRAIL. Two light cycles ride across a field of 40 × 30 cells, each leaving a wall behind it that never goes away, and the first to run into anything loses the round. You steer one with the keypad's cross, 9 4 6 1 for up, left, right and down. The 1802 steers the other by looking one cell ahead of it. Both move a cell every six frames, which at 59.94 frames a second is ten cells a second, near enough. The score is the rounds each side has won, on the top row of the screen and on the hex display.</p>
+ <p>It is built in three programs, each complete and runnable. <code>field.asm</code> draws the walled field from a grid in RAM. <code>ride.asm</code> puts one cycle on it and lets you steer. <code>trail.asm</code> adds the 1802's cycle, the score and the rounds, and is the game. What TRAIL adds to chapters 12 to 16 is mostly about time. It keeps what it knows in RAM, where it never has to look at the screen for it, draws four cells a move instead of the field, holds keys that arrive between moves for the move they belong to, and moves work that would not fit in one frame to a frame with room. SNAKE, the next chapter, is built the same way with more in every part, and its listing will look familiar once this one has been through your hands.</p>
+ <p>Every number quoted for these programs was measured on the model by the chapter's test. Frame costs come from the harness's <code>work()</code>, which counts the instruction times of each frame and leaves out the time the program counter spends inside <code>WAITVB</code>'s two loops, so what is left is the work. Costs of subroutines are measured from the <code>SEP R4</code> of a call to the instruction after it, which includes SCRT's 33 instruction times.</p>
+</div></div></section>
+
+<section id="field"><div class="wrap"><div class="col">
+ <h2>State in RAM, picture in VRAM</h2>
+ <p>TRAIL keeps what it knows about the field in a grid in RAM, one byte per cell, at <code>GRID</code> = <code>0x7000</code>, with chapter 7's 64-byte rows, so cell (r, c) is at <code>0x7000</code> + 64 r + c. Thirty rows of 64 bytes take 1,920 bytes and end at <code>0x777F</code>. Only columns 0 to 39 are on the screen; the other 24 bytes of each row are wasted, and they buy two things the game uses constantly. A cell's address is built with shifts and an OR, and the cell above or below any cell is 64 bytes away, so a step in any direction is the addition of one of four constants.</p>
+ <p>The byte is the cell's type, and the type is also the number of the metacell that draws it, so the grid says what to draw as well as what is there:</p>
+ <div class="scroll"><table>
+  <tr><th>Type</th><th>Name</th><th>What it is</th><th>Library entry (four map entries)</th></tr>
+  <tr><td>0</td><td><code>FLOOR</code></td><td>empty</td><td><code>00 00 00 00 00 00 00 00</code></td></tr>
+  <tr><td>1</td><td><code>WALL</code></td><td>the edge of the field</td><td><code>01 10 01 14 01 18 01 1C</code></td></tr>
+  <tr><td>2</td><td><code>PTRAIL</code></td><td>your trail</td><td><code>01 20 01 24 01 28 01 2C</code></td></tr>
+  <tr><td>3</td><td><code>CTRAIL</code></td><td>the 1802's trail</td><td><code>01 30 01 34 01 38 01 3C</code></td></tr>
+  <tr><td>4</td><td><code>PHEAD</code></td><td>your cycle</td><td><code>01 40 01 44 01 48 01 4C</code></td></tr>
+  <tr><td>5</td><td><code>CHEAD</code></td><td>the 1802's cycle</td><td><code>01 50 01 54 01 58 01 5C</code></td></tr>
+  <tr><td>6</td><td><code>CRASH</code></td><td>where a cycle crashed</td><td><code>01 60 01 64 01 68 01 6C</code></td></tr>
+  <tr><td>7</td><td><code>BAR</code></td><td>row 0, under the score</td><td><code>00 70 00 70 00 70 00 70</code></td></tr>
+ </table></div>
+ <p>Anything that is not 0 stops a cycle. Crash detection is therefore one <code>LDN</code> of the cell a cycle is about to enter, and the program never reads VRAM to find out what is on the screen. Reading the screen back would be possible through <code>VDATA0</code>, but it costs an <code>ADDR0</code> set-up for every cell, and the bytes it returns are map entries, which say which tile is drawn and not what the tile means.</p>
+ <figure>
+  <svg viewBox="0 0 640 250" role="img" aria-label="One cell in three places. On the left, the grid in RAM: the byte at 0x7000 plus 64 r plus c holds the type, here 2. In the middle, the metacell library in VRAM at 0x09000 plus 8 times the type: four map entries, two bytes each, in two rows of four bytes. On the right, layer 0's map at 0x04000 plus 320 r plus 4 c: the first row of four bytes, and 160 bytes further on the second. One blit copies the library entry to the map.">
+   <g font-family="Literata, serif" font-size="15" fill="currentColor">
+    <text x="20" y="28">grid, RAM</text><text x="232" y="28">library, VRAM</text><text x="452" y="28">layer 0's map, VRAM</text>
+   </g>
+   <g font-family="JetBrains Mono, monospace" font-size="12.5" fill="currentColor">
+    <text x="20" y="54">0x7000 + 64 r + c</text>
+    <text x="232" y="54">0x09000 + 8 × type</text>
+    <text x="452" y="54">0x04000 + 320 r + 4 c</text>
+    <text x="452" y="160">+ 160</text>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="70" width="44" height="34"/>
+    <rect x="232" y="70" width="160" height="34"/><rect x="232" y="104" width="160" height="34"/>
+    <rect x="452" y="70" width="160" height="34"/><rect x="452" y="170" width="160" height="34"/>
+    <path d="M272 70 V138 M312 70 V138 M352 70 V138"/>
+    <path d="M492 70 V104 M532 70 V104 M572 70 V104 M492 170 V204 M532 170 V204 M572 170 V204"/>
+   </g>
+   <g font-family="JetBrains Mono, monospace" font-size="14" fill="currentColor" text-anchor="middle">
+    <text x="42" y="92">02</text>
+    <text x="252" y="92">01</text><text x="292" y="92">20</text><text x="332" y="92">01</text><text x="372" y="92">24</text>
+    <text x="252" y="126">01</text><text x="292" y="126">28</text><text x="332" y="126">01</text><text x="372" y="126">2C</text>
+    <text x="472" y="92">01</text><text x="512" y="92">20</text><text x="552" y="92">01</text><text x="592" y="92">24</text>
+    <text x="472" y="192">01</text><text x="512" y="192">28</text><text x="552" y="192">01</text><text x="592" y="192">2C</text>
+   </g>
+   <g stroke="#3aa655" stroke-width="2" fill="none">
+    <path d="M64 87 H226"/><path d="M220 82 L228 87 L220 92"/>
+    <path d="M392 87 H446"/><path d="M440 82 L448 87 L440 92"/>
+    <path d="M392 121 Q420 121 420 160 Q420 187 446 187"/><path d="M439 182 L447 187 L439 192"/>
+   </g>
+   <g font-family="Literata, serif" font-size="14" fill="#3aa655">
+    <text x="88" y="78">type = entry</text>
+    <text x="400" y="232">one blit: 4 bytes × 2 rows, source stride 4, destination stride 160</text>
+   </g>
+  </svg>
+  <figcaption>One cell of your trail in its three places. The grid's byte picks the library entry, and <code>DRAWC</code>'s one blit copies the entry's two rows of map entries to the map.</figcaption>
+ </figure>
+ <p>The picture is chapter 16's design with two changes. The field is on layer 0, a tile map at 2 bpp, so that layer 1 can stay the power-on text screen and lie over it with its color 0 transparent (<code>TYPE</code> = <code>0x32</code>); the score is then ordinary text on row 0. And the tiles are 2 bpp because two of them are enough. Tile 0 is the floor, all color 0 but for one dot in its corner, and tile 1 is a quarter of a block, which the library's map entries flip into the other three quarters with bits 10 and 11. At 2 bpp a map entry's palette bank adds 4 × bank to the pixel (SPEC 2.2), and the layer's <code>PAL_OFFSET</code> of <code>0x40</code> moves all eight banks to entries <code>0x40</code> to <code>0x5F</code>, clear of the sixteen colors the text uses. A map entry's high byte is the bank in its top nibble and the flips below it, which is why the wall's four entries read <code>10 14 18 1C</code>: bank 1, with no flip, the horizontal flip, the vertical flip, and both.</p>
+ <p>Floor is type 0 and its entry is all zeros, so a map filled with 0 is all floor, and one blitter fill draws the whole floor. <code>CLEAR</code> makes two fills, the text map (zeros there are character 0 in attribute 0, transparent) and layer 0's map, then sets the blitter's width and height back to a metacell's 4 bytes by 2 rows. Its three register tables lie end to end in the data, and since <code>WREGS</code> leaves RA on the <code>0xFF</code> that ends a table, an <code>INC RA</code> moves it to the next.</p>
+ <p>Everything else the card needs is in one <code>WREGS</code> table, <code>INITREGS</code>, which holds the reset, layer 0's sixteen registers and layer 1's <code>TYPE</code>, 96 palette bytes, the two tiles, the eight library entries and the blitter's strides. The tiles and the library go to VRAM through <code>ADDR0</code> and <code>VDATA0</code>. Because <code>VDATA0</code> is a stream register, a table entry <code>VDATA0, 64, ...</code> sends its 64 bytes into VRAM one after another, exactly as <code>L0 + TYPE, 16, ...</code> sends sixteen bytes into sixteen registers, and the whole set-up costs 992 instruction times.</p>
+ <div class="listing" data-file="field.asm" data-cap="Listing 17.1, field.asm. The grid of a new round, and the picture drawn from it: CLEAR fills the maps, FIELD fills the grid, DRAWALL draws every cell that is not floor with chapter 16's DRAWC."><pre>; field.asm (chapter 17): the playing field of TRAIL, a 40 x 30 grid
+; of 16 x 16 cells. The grid in RAM at 0x7000 says what each cell is;
+; the picture on layer 0 is drawn from it, one metacell blit a cell.
+; Row 0 is a black bar for the score, a wall runs round rows 1-29.
+
+GRID    = 0x7000                ; 30 rows of 64 bytes, a byte a cell
+MAP     = 0x04000               ; layer 0's map in VRAM, 80 x 60 entries
+LIBRARY = 0x09000               ; the metacell library, 8 bytes a type
+TILES   = 0x10000               ; tile patterns, 2 bpp, 16 bytes each
+FLOOR   = 0                     ; cell types: the grid's bytes and the
+WALL    = 1                     ; library's entries
+PTRAIL  = 2
+CTRAIL  = 3
+PHEAD   = 4
+CHEAD   = 5
+CRASH   = 6
+BAR     = 7
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(INITREGS)      ; layers, palette, tiles, library
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4                  ; the picture: all floor, no text
+        .db HIGH(CLEAR), LOW(CLEAR)
+        SEP R4                  ; the state: the field in the grid
+        .db HIGH(FIELD), LOW(FIELD)
+        SEP R4                  ; the picture of the state
+        .db HIGH(DRAWALL), LOW(DRAWALL)
+        IDL
+
+; CLEAR: fill the text map and layer 0's map with 0, which is
+; transparent text and floor; then set the blitter for metacells.
+CLEAR:  SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        LDI HIGH(TXTCLR)
+        PHI RA
+        LDI LOW(TXTCLR)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; on past the 0xFF to MAPCLR
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and to CELLREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; FIELD: the grid of a new round: row 0 the bar, a wall round rows
+; 1-29, floor inside, 0 in the unused columns 40-63. Uses R7, RA.
+FIELD:  LDI HIGH(GRID)
+        PHI RA
+        LDI LOW(GRID)
+        PLO RA
+        LDI 0
+        PHI R7                  ; R7.1 = the row
+FD1:    LDI 0
+        PLO R7                  ; R7.0 = the column
+FD2:    GLO R7
+        SMI 40
+        BDF FD5                 ; columns 40-63 are not on the screen
+        GHI R7
+        BZ FD6                  ; row 0
+        XRI 1
+        BZ FD7                  ; row 1
+        GHI R7
+        XRI 29
+        BZ FD7                  ; row 29
+        GLO R7
+        BZ FD7                  ; column 0
+        XRI 39
+        BZ FD7                  ; column 39
+FD5:    LDI FLOOR
+        BR FD8
+FD6:    LDI BAR
+        BR FD8
+FD7:    LDI WALL
+FD8:    STR RA
+        INC RA
+        INC R7
+        GLO R7
+        XRI 64
+        BNZ FD2
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 30
+        BNZ FD1
+        SEP R5
+
+; DRAWALL: draw every cell of the grid that is not floor (CLEAR has
+; made the map all floor). Uses R7, RA, RE, RF.
+DRAWALL:
+        LDI HIGH(GRID)
+        PHI RA
+        LDI LOW(GRID)
+        PLO RA
+        LDI 0
+        PHI R7
+DA1:    LDI 0
+        PLO R7
+DA2:    LDN RA
+        BZ DA3
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+DA3:    INC RA
+        INC R7
+        GLO R7
+        XRI 40
+        BNZ DA2
+        GLO RA                  ; past the 24 unused bytes of the row
+        ADI 24
+        PLO RA
+        GHI RA
+        ADCI 0
+        PHI RA
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 30
+        BNZ DA1
+        SEP R5
+
+        .page
+; DRAWC: draw the metacell of type D (0-31) at cell row R7.1 (0-29),
+; column R7.0 (0-39). One blit, LIBRARY + 8 x type to MAP + 320 x row
+; + 4 x column, sent as the nine bytes at BLK. Uses RE, RF.
+DRAWC:  PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DC1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DC1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+        .db CTRL, 1, 0x80       ; reset the registers and palette
+        .db L0 + TYPE, 16       ; layer 0: the field
+        .db 0x07, 0x00          ; tiles at 2 bpp, scale x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8)
+        .db 160, 0              ; STRIDE: 80 entries a map row
+        .db 0, 0, 0, 0          ; no scrolling
+        .db 0x40                ; PAL_OFFSET: bank b at 0x40 + 4 b
+        .db 60, 0               ; ROWS
+        .db L1 + TYPE, 1, 0x32  ; layer 1: text, 0 transparent
+        .db PAL_INDEX, 1, 0x40
+        .db PAL_DATA, 96        ; banks 0-7, four colors each
+        .db 0x06, 0x0A, 0x16, 0x26, 0x3A, 0x60, 0, 0, 0, 0, 0, 0
+        .db 0x06, 0x0A, 0x16, 0x30, 0x34, 0x40, 0x60, 0x68, 0x7C, 0xA8, 0xB0, 0xC4
+        .db 0x06, 0x0A, 0x16, 0x00, 0x38, 0x48, 0x00, 0x90, 0xB0, 0x70, 0xE8, 0xFF
+        .db 0x06, 0x0A, 0x16, 0x48, 0x1C, 0x00, 0xC0, 0x58, 0x00, 0xFF, 0xB8, 0x50
+        .db 0x06, 0x0A, 0x16, 0x00, 0x90, 0xB0, 0x90, 0xF0, 0xFF, 0xFF, 0xFF, 0xFF
+        .db 0x06, 0x0A, 0x16, 0xC0, 0x58, 0x00, 0xFF, 0xC8, 0x60, 0xFF, 0xFF, 0xFF
+        .db 0x06, 0x0A, 0x16, 0x60, 0x00, 0x00, 0xE0, 0x20, 0x20, 0xFF, 0xE0, 0x40
+        .db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        .db ADDR0, 3, LOW(TILES), HIGH(TILES), TILES &gt;&gt; 16
+        .db VDATA0, 32          ; tile 0, the floor: one dot
+        .db 0b01000000, 0b00000000
+        .db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        .db 0b00010101, 0b01010101      ; tile 1, a quarter of a block
+        .db 0b01111111, 0b11111111
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db ADDR0, 3, LOW(LIBRARY), HIGH(LIBRARY), LIBRARY &gt;&gt; 16
+        .db VDATA0, 64          ; the library: four map entries a type
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00  ; floor
+        .db 0x01, 0x10, 0x01, 0x14, 0x01, 0x18, 0x01, 0x1C  ; wall
+        .db 0x01, 0x20, 0x01, 0x24, 0x01, 0x28, 0x01, 0x2C  ; your trail
+        .db 0x01, 0x30, 0x01, 0x34, 0x01, 0x38, 0x01, 0x3C  ; the 1802's
+        .db 0x01, 0x40, 0x01, 0x44, 0x01, 0x48, 0x01, 0x4C  ; your head
+        .db 0x01, 0x50, 0x01, 0x54, 0x01, 0x58, 0x01, 0x5C  ; the 1802's
+        .db 0x01, 0x60, 0x01, 0x64, 0x01, 0x68, 0x01, 0x6C  ; a crash
+        .db 0x00, 0x70, 0x00, 0x70, 0x00, 0x70, 0x00, 0x70  ; the bar
+        .db BLT_SSTRIDE, 4, 4, 0, 160, 0        ; library rows 4 bytes apart
+        .db 0xFF
+TXTCLR: .db BLT_DST, 7, 0, 0, 0, 160, 0, 30, 0  ; the text map, 160 x 30
+        .db BLT_VALUE, 2, 0, 0  ; 0, and BLT_OP 0: fill
+        .db 0xFF
+MAPCLR: .db BLT_DST, 7, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16, 160, 0, 60, 0
+        .db BLT_VALUE, 2, 0, 0
+        .db 0xFF
+CELLREGS:
+        .db BLT_W, 4, 4, 0, 2, 0                ; a metacell: 4 bytes x 2 rows
+        .db 0xFF</pre></div>
+ <p>Run it. In about half a second the field appears, with a black bar across the top and a wall of grey blocks round a dark floor dotted every eight pixels, and the 1802 stops at its <code>IDL</code>. <code>DRAWC</code> is chapter 16's, copied unchanged with its <code>BLK</code>, and it needs the <code>.page</code> before it for the reason it needed one there, since its <code>BNZ DC1</code> would otherwise straddle a page boundary.</p>
+ <figure>
+  <img src="img/ch17-budget/field.png" width="640" height="480" alt="A black bar across the top of the screen; below it a rectangle of grey square blocks, one cell wide, enclosing a very dark blue floor marked with a faint grid of dots.">
+  <figcaption>field.asm's picture. Each grey block is one cell drawn by one blit; the floor and the bar's black are what the fill left.</figcaption>
+ </figure>
+ <p>The half second divides unevenly. The whole program takes 59,296 instruction times to reach <code>IDL</code>, 31.8 frames. <code>FIELD</code> takes 33,581 of them to write 1,920 bytes, about 17.5 a byte, because every byte comes out of a chain of comparisons. <code>DRAWALL</code> takes 24,315. There are 174 cells that are not floor, and 174 calls of <code>DRAWC</code> at 89 make 15,486, so the remaining 8,829 are spent looking at the 1,200 grid bytes on the screen and skipping 24 at the end of each row. Building the state costs more than drawing it, which does not matter here, but TRAIL builds a new field for every round and <a href="#measure">the measurements</a> will come back to it.</p>
+</div></div></section>
+
+<section id="vars"><div class="wrap"><div class="col">
+ <h2>A page for the variables</h2>
+ <p>Until now a variable was a labelled byte in the program, reached with <code>LDI HIGH(COUNT)</code>, <code>PHI</code>, <code>LDI LOW(COUNT)</code>, <code>PLO</code> before the <code>LDN</code> or <code>STR</code>: four instructions to point at it. TRAIL has 22 variables and reaches for them all the time, so it puts them all in one page, <code>0x7800</code> to <code>0x78FF</code>, sets RD.1 to <code>0x78</code> once at the start, and never changes it. A variable is then an offset into that page, named <code>V_</code> something, and reaching it takes two instructions:</p>
+ <div class="listing" data-kind="other" data-cap="The two instructions that reach a variable, and the load."><pre>        LDI V_DIRTY             ; RD = 0x7813
+        PLO RD
+        LDN RD                  ; D = the fields waiting to be drawn</pre></div>
+ <p>The rule that comes with it is that RD.1 belongs to the program as a whole and RD.0 to whoever used it last. Every routine may move RD.0 to the variable it wants, and nothing keeps a value in RD.0 across a call. The page sits between the grid, which ends at <code>0x777F</code>, and the stack, which grows down from <code>0x7FFF</code>; TRAIL's program and data end below <code>0x0AB1</code>, so the 32 KB of an ELF II holds all of it with room to spare. <code>MAIN</code> clears the page before anything else, because on a real ELF II RAM holds whatever it held at power-on.</p>
+ <div class="listing" data-from="trail.asm" data-cap="Excerpt from trail.asm. The variables: an offset each in page 0x78. Each cycle has the same six bytes, in the same order, which ADV and SMASH rely on."><pre>; variables (offsets in page 0x78)
+V_FRAME = 0                     ; frame counter
+V_KEYB  = 1                     ; INP 4 as last seen
+V_INPRV = 2                     ; IN as last seen
+V_QN    = 3                     ; turns waiting (0-2)
+V_Q0    = 4
+V_Q1    = 5
+V_TIMER = 6                     ; frames to the next move
+V_DIR   = 7                     ; your cycle: direction,
+V_HEADH = 8                     ; head (grid pointer),
+V_HEADL = 9
+V_NEXTH = 10                    ; the cell it moves into,
+V_NEXTL = 11
+V_TRAIL = 12                    ; its trail's type
+V_CDIR  = 13                    ; the 1802's cycle, the same six bytes
+V_CHEADH = 14
+V_CHEADL = 15
+V_CNEXTH = 16
+V_CNEXTL = 17
+V_CTRAIL = 18
+V_DIRTY = 19                    ; fields to redraw: 1 your score,
+V_MSG   = 20                    ; 2 the 1802's, 4 the message (its address)
+V_USED  = 21                    ; 1 once the field has been played on</pre></div>
+ <p>Three of the shared routines need a variable of their own, and SNAKE has versions of them that keep it on the variables page. TRAIL copies those from <code>web/examples/snake.asm</code> exactly, comments and all:</p>
+ <div class="listing" data-from="ride.asm" data-cap="Excerpt from ride.asm. SNAKE's WAITVB, BWAIT, KEYED and INEDGE, which keep their state at V_FRAME, V_KEYB and V_INPRV."><pre>; Wait for the start of the next vertical blank; count frames
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        LDI V_FRAME
+        PLO RD
+        LDN RD
+        ADI 1
+        STR RD
+        SEP R5
+
+; Wait while the blitter runs
+BWAIT:  INP 3
+        ANI 0x40
+        BNZ BWAIT
+        SEP R5
+
+; Did the keypad byte change?  D = the key + 1 if so, else 0
+KEYED:  INP 4
+        PLO RE
+        LDI V_KEYB
+        PLO RD
+        LDN RD
+        STR R2
+        GLO RE
+        STR RD
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+
+; Was IN pressed since last time?  D = 1 if so
+INEDGE: LDI 0
+        B4 IE1
+        BR IE2
+IE1:    LDI 1
+IE2:    PLO RE
+        LDI V_INPRV
+        PLO RD
+        LDN RD
+        XRI 1
+        STR R2
+        GLO RE
+        STR RD
+        AND
+        SEP R5</pre></div>
+ <p>SNAKE's <code>WAITVB</code> is chapter 13's with five instructions added after the wait, which add one to <code>V_FRAME</code>. The game then has a clock it can read for nothing, <code>V_FRAME</code> counting frames modulo 256, which TRAIL uses to stir the random seed. SNAKE's <code>BWAIT</code> is the <code>lib</code> one with the <code>BUSY</code> mask written as <code>0x40</code>. Its <code>KEYED</code> works as chapter 8's did, but keeps the last keypad byte at <code>V_KEYB</code> instead of in a <code>KEYB</code> byte after the routine, so it points at it in two instructions and leaves RF alone. <code>INEDGE</code> is the same idea for the IN button. It returns 1 only on the first call that finds IN down after a call that found it up, so a press is seen once however long it is held.</p>
+</div></div></section>
+
+<section id="ride"><div class="wrap"><div class="col">
+ <h2>One cycle</h2>
+ <p><code>ride.asm</code> puts a cycle on the field at row 15, column 5, heading right. Its play loop is the shape every loop of TRAIL and SNAKE has. It begins with <code>WAITVB</code>, so each pass is one frame and starts at the top of the blank, then reads the keypad, and then counts <code>V_TIMER</code> down. Only when the timer reaches 0 does it make a move and reload the timer with <code>SPEED</code>, 6, so five frames in six do nothing but read the keypad and count.</p>
+ <div class="listing" data-from="ride.asm" data-cap="Excerpt from ride.asm. The play loop: a frame a pass, a move every SPEED frames."><pre>PLAY:   SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ PL1
+        SMI 1
+        SEP R4
+        .db HIGH(TURN), LOW(TURN)
+PL1:    LDI V_TIMER
+        PLO RD
+        LDN RD
+        SMI 1
+        STR RD
+        BNZ PLAY
+        LDI SPEED
+        STR RD
+        SEP R4
+        .db HIGH(MOVE), LOW(MOVE)
+        BZ PLAY</pre></div>
+ <p>A direction is a number, 0 up, 1 right, 2 down, 3 left, chosen so that adding 1 turns right, adding 3 turns left and the opposite of a direction differs from it in bit 1 alone. The step for each direction is a 16-bit constant in <code>DTAB</code>, −64, +1, +64 and −1, kept as four low bytes followed by four high bytes, and <code>STEP</code> adds the pair for direction D to R9 with <code>ADD</code> and <code>ADC</code>. −64 is <code>0xFFC0</code>, and the carry out of the low byte is what makes it subtract.</p>
+ <div class="listing" data-from="ride.asm" data-cap="Excerpt from ride.asm. A step on the grid."><pre>; STEP: R9 = the cell next to R9 in direction D, by the table DTAB of
+; steps -64, +1, +64, -1 (up, right, down, left). Uses RB.
+STEP:   ANI 3
+        ADI LOW(DTAB)
+        PLO RB
+        LDI HIGH(DTAB)
+        PHI RB
+        SEX RB
+        GLO R9
+        ADD
+        PLO R9
+        INC RB                  ; the high bytes, four on
+        INC RB
+        INC RB
+        INC RB
+        GHI R9
+        ADC
+        PHI R9
+        SEX R2
+        SEP R5</pre></div>
+ <div class="listing" data-from="ride.asm" data-cap="Excerpt from ride.asm. The table it steps by, at the start of a page because STEP adds to its low address without a carry."><pre>DTAB:   .db 0xC0, 0x01, 0x40, 0xFF      ; grid step, low: up right down left
+        .db 0xFF, 0x00, 0x00, 0xFF      ;            high</pre></div>
+ <p>A move takes a waiting turn if there is one, steps R9 from the head, and looks at the byte there. Anything but floor is a crash, after which the head becomes a <code>CRASH</code> cell and <code>MOVE</code> returns 1. Otherwise the new cell becomes the head and the old head becomes trail, each written to the grid first and then drawn by <code>DRAWG</code>, which draws whatever the grid holds at R9. Because a cell is only ever drawn from its grid byte, the picture cannot show anything the grid does not say, and the test checks after every move that each of the 1,200 cells on the screen has exactly its type's four map entries.</p>
+ <p><code>DRAWG</code> turns the grid pointer back into a row and a column for <code>DRAWC</code>. The column is the pointer's low six bits. The row is four for each page of the grid above <code>0x70</code>, plus the top two bits of the low byte.</p>
+ <div class="listing" data-file="ride.asm" data-cap="Listing 17.2, ride.asm. One cycle on the field, steered with 9 4 6 1; a move every 6 frames, the display counting the cells ridden. A crash stops it until IN."><pre>; ride.asm (chapter 17): one light cycle on the field, steered with
+; 9 4 6 1 (up, left, right, down). It moves a cell every 6 frames and
+; leaves a trail; the display counts the cells it has ridden, in hex.
+; A crash stops it; IN starts a new ride.
+
+GRID    = 0x7000                ; 30 rows of 64 bytes, a byte a cell
+VARS    = 0x7800                ; the variables' page: RD.1 = 0x78
+MAP     = 0x04000               ; layer 0's map in VRAM, 80 x 60 entries
+LIBRARY = 0x09000               ; the metacell library, 8 bytes a type
+TILES   = 0x10000               ; tile patterns, 2 bpp, 16 bytes each
+FLOOR   = 0                     ; cell types: the grid's bytes and the
+WALL    = 1                     ; library's entries
+PTRAIL  = 2
+CTRAIL  = 3
+PHEAD   = 4
+CHEAD   = 5
+CRASH   = 6
+BAR     = 7
+SPEED   = 6                     ; frames a move
+START   = GRID + 15 * 64 + 5    ; row 15, column 5, heading right
+
+; variables (offsets in page 0x78)
+V_FRAME = 0                     ; frame counter
+V_KEYB  = 1                     ; INP 4 as last seen
+V_INPRV = 2                     ; IN as last seen
+V_QN    = 3                     ; turns waiting (0-2)
+V_Q0    = 4
+V_Q1    = 5
+V_DIR   = 6                     ; direction now: 0 up 1 right 2 down 3 left
+V_HEADH = 7                     ; the head (grid pointer)
+V_HEADL = 8
+V_TIMER = 9                     ; frames to the next move
+V_LEN   = 10                    ; cells ridden
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(VARS)          ; clear the variables
+        PHI RA
+        LDI 0
+        PLO RA
+CL1:    LDI 0
+        STR RA
+        INC RA
+        GLO RA
+        BNZ CL1
+        LDI HIGH(VARS)          ; RD.1 = the variables' page, for good
+        PHI RD
+        LDI HIGH(INITREGS)      ; layers, palette, tiles, library
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+NEW:    SEP R4                  ; a new ride
+        .db HIGH(CLEAR), LOW(CLEAR)
+        SEP R4
+        .db HIGH(FIELD), LOW(FIELD)
+        LDI HIGH(START)
+        PHI R9
+        LDI LOW(START)
+        PLO R9
+        LDI PHEAD
+        STR R9
+        SEP R4
+        .db HIGH(DRAWALL), LOW(DRAWALL)
+        LDI V_QN                ; QN, Q0, Q1, DIR, HEAD, TIMER, LEN
+        PLO RD
+        LDI 0
+        STR RD
+        INC RD
+        INC RD
+        INC RD
+        LDI 1
+        STR RD
+        INC RD
+        LDI HIGH(START)
+        STR RD
+        INC RD
+        LDI LOW(START)
+        STR RD
+        INC RD
+        LDI SPEED
+        STR RD
+        INC RD
+        LDI 0
+        STR RD
+        STR R2
+        OUT 4                   ; the display: 00
+        DEC R2
+        SEP R4                  ; the key byte now is not a key
+        .db HIGH(KEYED), LOW(KEYED)
+
+PLAY:   SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ PL1
+        SMI 1
+        SEP R4
+        .db HIGH(TURN), LOW(TURN)
+PL1:    LDI V_TIMER
+        PLO RD
+        LDN RD
+        SMI 1
+        STR RD
+        BNZ PLAY
+        LDI SPEED
+        STR RD
+        SEP R4
+        .db HIGH(MOVE), LOW(MOVE)
+        BZ PLAY
+OVER:   SEP R4                  ; crashed: wait for IN
+        .db HIGH(INEDGE), LOW(INEDGE)
+OV1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        SEP R4
+        .db HIGH(INEDGE), LOW(INEDGE)
+        BZ OV1
+        LBR NEW
+
+; MOVE: one move. D = 0, or 1 if the cycle crashed. Uses R7-R9, RA-RC.
+MOVE:   LDI V_QN                ; a queued turn
+        PLO RD
+        LDN RD
+        BZ MV1
+        SMI 1
+        STR RD
+        LDI V_Q0
+        PLO RD
+        LDA RD
+        PLO RE
+        LDN RD                  ; Q1 moves up
+        DEC RD
+        STR RD
+        LDI V_DIR
+        PLO RD
+        GLO RE
+        STR RD
+MV1:    LDI V_HEADH             ; R9 = the cell ahead
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDI V_DIR
+        PLO RD
+        LDN RD
+        SEP R4
+        .db HIGH(STEP), LOW(STEP)
+        LDN R9
+        LBNZ MV3                ; not floor: a crash
+        LDI PHEAD               ; the new head
+        STR R9
+        SEP R4
+        .db HIGH(DRAWG), LOW(DRAWG)
+        GHI R9
+        PHI RC
+        GLO R9
+        PLO RC
+        LDI V_HEADH             ; the old head becomes trail
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDI PTRAIL
+        STR R9
+        SEP R4
+        .db HIGH(DRAWG), LOW(DRAWG)
+        LDI V_HEADH
+        PLO RD
+        GHI RC
+        STR RD
+        INC RD
+        GLO RC
+        STR RD
+        LDI V_LEN               ; one more cell, on the display
+        PLO RD
+        LDN RD
+        ADI 1
+        STR RD
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 0
+        SEP R5
+MV3:    LDI V_HEADH             ; the head is where it crashed
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDI CRASH
+        STR R9
+        SEP R4
+        .db HIGH(DRAWG), LOW(DRAWG)
+        LDI 1
+        SEP R5
+
+; TURN: a key typed in play, D = the key. 9 4 6 1 join the queue of
+; turns waiting, two at most; a turn back onto the trail is dropped.
+; (SNAKE's TURN, without its pause.) Uses RA, RE, RF.
+TURN:   ADI LOW(KEYTAB)
+        PLO RA
+        LDI HIGH(KEYTAB)
+        PHI RA
+        LDN RA
+        PLO RE
+        XRI 0xFF
+        BZ TU9
+        LDI V_QN                ; the last direction: queued, or now
+        PLO RD
+        LDN RD
+        PLO RF
+        BZ TU2
+        ADI V_Q0 - 1
+        PLO RD
+        BR TU3
+TU2:    LDI V_DIR
+        PLO RD
+TU3:    LDN RD
+        STR R2
+        GLO RE
+        XOR
+        BZ TU9                  ; the same: nothing to do
+        XRI 2
+        BZ TU9                  ; back on itself: no
+        GLO RF
+        XRI 2
+        BZ TU9                  ; queue full
+        GLO RF
+        ADI V_Q0
+        PLO RD
+        GLO RE
+        STR RD
+        LDI V_QN
+        PLO RD
+        LDN RD
+        ADI 1
+        STR RD
+TU9:    SEP R5
+
+; STEP: R9 = the cell next to R9 in direction D, by the table DTAB of
+; steps -64, +1, +64, -1 (up, right, down, left). Uses RB.
+STEP:   ANI 3
+        ADI LOW(DTAB)
+        PLO RB
+        LDI HIGH(DTAB)
+        PHI RB
+        SEX RB
+        GLO R9
+        ADD
+        PLO R9
+        INC RB                  ; the high bytes, four on
+        INC RB
+        INC RB
+        INC RB
+        GHI R9
+        ADC
+        PHI R9
+        SEX R2
+        SEP R5
+
+; DRAWG: draw grid cell R9 as the grid has it. Uses R7, RE, RF.
+DRAWG:  GLO R9
+        ANI 0x3F
+        PLO R7                  ; the column: the low six bits
+        GHI R9
+        SMI HIGH(GRID)
+        SHL
+        SHL
+        STR R2                  ; four rows to a page of the grid
+        GLO R9
+        SHR
+        SHR
+        SHR
+        SHR
+        SHR
+        SHR
+        OR
+        PHI R7                  ; the row
+        LDN R9
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+        SEP R5
+
+        .page
+; CLEAR: fill the text map and layer 0's map with 0, which is
+; transparent text and floor; then set the blitter for metacells.
+CLEAR:  SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        LDI HIGH(TXTCLR)
+        PHI RA
+        LDI LOW(TXTCLR)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; on past the 0xFF to MAPCLR
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and to CELLREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; FIELD: the grid of a new round: row 0 the bar, a wall round rows
+; 1-29, floor inside, 0 in the unused columns 40-63. Uses R7, RA.
+FIELD:  LDI HIGH(GRID)
+        PHI RA
+        LDI LOW(GRID)
+        PLO RA
+        LDI 0
+        PHI R7                  ; R7.1 = the row
+FD1:    LDI 0
+        PLO R7                  ; R7.0 = the column
+FD2:    GLO R7
+        SMI 40
+        BDF FD5                 ; columns 40-63 are not on the screen
+        GHI R7
+        BZ FD6                  ; row 0
+        XRI 1
+        BZ FD7                  ; row 1
+        GHI R7
+        XRI 29
+        BZ FD7                  ; row 29
+        GLO R7
+        BZ FD7                  ; column 0
+        XRI 39
+        BZ FD7                  ; column 39
+FD5:    LDI FLOOR
+        BR FD8
+FD6:    LDI BAR
+        BR FD8
+FD7:    LDI WALL
+FD8:    STR RA
+        INC RA
+        INC R7
+        GLO R7
+        XRI 64
+        BNZ FD2
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 30
+        BNZ FD1
+        SEP R5
+
+; DRAWALL: draw every cell of the grid that is not floor (CLEAR has
+; made the map all floor). Uses R7, RA, RE, RF.
+DRAWALL:
+        LDI HIGH(GRID)
+        PHI RA
+        LDI LOW(GRID)
+        PLO RA
+        LDI 0
+        PHI R7
+DA1:    LDI 0
+        PLO R7
+DA2:    LDN RA
+        BZ DA3
+        SEP R4
+        .db HIGH(DRAWC), LOW(DRAWC)
+DA3:    INC RA
+        INC R7
+        GLO R7
+        XRI 40
+        BNZ DA2
+        GLO RA                  ; past the 24 unused bytes of the row
+        ADI 24
+        PLO RA
+        GHI RA
+        ADCI 0
+        PHI RA
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 30
+        BNZ DA1
+        SEP R5
+
+        .page
+; DRAWC: draw the metacell of type D (0-31) at cell row R7.1 (0-29),
+; column R7.0 (0-39). One blit, LIBRARY + 8 x type to MAP + 320 x row
+; + 4 x column, sent as the nine bytes at BLK. Uses RE, RF.
+DRAWC:  PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DC1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DC1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; ---- From snake.asm, unchanged: the variables' page versions
+; Wait for the start of the next vertical blank; count frames
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        LDI V_FRAME
+        PLO RD
+        LDN RD
+        ADI 1
+        STR RD
+        SEP R5
+
+; Wait while the blitter runs
+BWAIT:  INP 3
+        ANI 0x40
+        BNZ BWAIT
+        SEP R5
+
+; Did the keypad byte change?  D = the key + 1 if so, else 0
+KEYED:  INP 4
+        PLO RE
+        LDI V_KEYB
+        PLO RD
+        LDN RD
+        STR R2
+        GLO RE
+        STR RD
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+
+; Was IN pressed since last time?  D = 1 if so
+INEDGE: LDI 0
+        B4 IE1
+        BR IE2
+IE1:    LDI 1
+IE2:    PLO RE
+        LDI V_INPRV
+        PLO RD
+        LDN RD
+        XRI 1
+        STR R2
+        GLO RE
+        STR RD
+        AND
+        SEP R5
+
+        .page
+DTAB:   .db 0xC0, 0x01, 0x40, 0xFF      ; grid step, low: up right down left
+        .db 0xFF, 0x00, 0x00, 0xFF      ;            high
+KEYTAB: .db 0xFF, 2, 0xFF, 0xFF, 3, 0xFF, 1, 0xFF   ; key -&gt; direction
+        .db 0xFF, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+        .db CTRL, 1, 0x80       ; reset the registers and palette
+        .db L0 + TYPE, 16       ; layer 0: the field
+        .db 0x07, 0x00          ; tiles at 2 bpp, scale x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8)
+        .db 160, 0              ; STRIDE: 80 entries a map row
+        .db 0, 0, 0, 0          ; no scrolling
+        .db 0x40                ; PAL_OFFSET: bank b at 0x40 + 4 b
+        .db 60, 0               ; ROWS
+        .db L1 + TYPE, 1, 0x32  ; layer 1: text, 0 transparent
+        .db PAL_INDEX, 1, 0x40
+        .db PAL_DATA, 96        ; banks 0-7, four colors each
+        .db 0x06, 0x0A, 0x16, 0x26, 0x3A, 0x60, 0, 0, 0, 0, 0, 0
+        .db 0x06, 0x0A, 0x16, 0x30, 0x34, 0x40, 0x60, 0x68, 0x7C, 0xA8, 0xB0, 0xC4
+        .db 0x06, 0x0A, 0x16, 0x00, 0x38, 0x48, 0x00, 0x90, 0xB0, 0x70, 0xE8, 0xFF
+        .db 0x06, 0x0A, 0x16, 0x48, 0x1C, 0x00, 0xC0, 0x58, 0x00, 0xFF, 0xB8, 0x50
+        .db 0x06, 0x0A, 0x16, 0x00, 0x90, 0xB0, 0x90, 0xF0, 0xFF, 0xFF, 0xFF, 0xFF
+        .db 0x06, 0x0A, 0x16, 0xC0, 0x58, 0x00, 0xFF, 0xC8, 0x60, 0xFF, 0xFF, 0xFF
+        .db 0x06, 0x0A, 0x16, 0x60, 0x00, 0x00, 0xE0, 0x20, 0x20, 0xFF, 0xE0, 0x40
+        .db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        .db ADDR0, 3, LOW(TILES), HIGH(TILES), TILES &gt;&gt; 16
+        .db VDATA0, 32          ; tile 0, the floor: one dot
+        .db 0b01000000, 0b00000000
+        .db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        .db 0b00010101, 0b01010101      ; tile 1, a quarter of a block
+        .db 0b01111111, 0b11111111
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db ADDR0, 3, LOW(LIBRARY), HIGH(LIBRARY), LIBRARY &gt;&gt; 16
+        .db VDATA0, 64          ; the library: four map entries a type
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00  ; floor
+        .db 0x01, 0x10, 0x01, 0x14, 0x01, 0x18, 0x01, 0x1C  ; wall
+        .db 0x01, 0x20, 0x01, 0x24, 0x01, 0x28, 0x01, 0x2C  ; your trail
+        .db 0x01, 0x30, 0x01, 0x34, 0x01, 0x38, 0x01, 0x3C  ; the 1802's
+        .db 0x01, 0x40, 0x01, 0x44, 0x01, 0x48, 0x01, 0x4C  ; your head
+        .db 0x01, 0x50, 0x01, 0x54, 0x01, 0x58, 0x01, 0x5C  ; the 1802's
+        .db 0x01, 0x60, 0x01, 0x64, 0x01, 0x68, 0x01, 0x6C  ; a crash
+        .db 0x00, 0x70, 0x00, 0x70, 0x00, 0x70, 0x00, 0x70  ; the bar
+        .db BLT_SSTRIDE, 4, 4, 0, 160, 0        ; library rows 4 bytes apart
+        .db 0xFF
+TXTCLR: .db BLT_DST, 7, 0, 0, 0, 160, 0, 30, 0  ; the text map, 160 x 30
+        .db BLT_VALUE, 2, 0, 0  ; 0, and BLT_OP 0: fill
+        .db 0xFF
+MAPCLR: .db BLT_DST, 7, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16, 160, 0, 60, 0
+        .db BLT_VALUE, 2, 0, 0
+        .db 0xFF
+CELLREGS:
+        .db BLT_W, 4, 4, 0, 2, 0                ; a metacell: 4 bytes x 2 rows
+        .db 0xFF</pre></div>
+ <p>Run it and leave the keypad alone. After the field is drawn the cycle sets off to the right, a cell every tenth of a second, the display counting in hex. On its 34th move it meets the right-hand wall, its head turns red in column 38, and the display stays at <code>21</code>, the 33 cells it rode. Press IN and the field is drawn afresh and the display goes back to <code>00</code>. Steer it with 9 4 6 1; a key that would send it straight back along its own trail is ignored.</p>
+ <p>A quiet frame of <code>ride.asm</code> costs 88 instruction times and a frame with a move 499.5. The half is the <code>LBNZ</code> in <code>MOVE</code>, a long branch at 1.5 instruction times. Of the 411.5 a move adds, <code>MOVE</code> with its call is 408.5, and inside it the two <code>DRAWG</code>s cost 140 each, 89 of which is <code>DRAWC</code>, and the <code>STEP</code> 50; a frame with a move uses a little over a quarter of the budget.</p>
+</div></div></section>
+
+<section id="queue"><div class="wrap"><div class="col">
+ <h2>Keys between moves</h2>
+ <p>The keypad is read every frame and the cycle moves every sixth, so a key is almost always pressed between moves, and sometimes two are. Riding right along your own trail and wanting to double back above it, you press 9 and then 4 within the tenth of a second before the next move. If the program kept one wanted direction, the 4 would arrive while it still held the 9's "up". Checked against the cycle's real direction, right, the 4 is a reversal and is refused, and the cycle goes up and keeps going up; let through unchecked, it replaces the up and turns the cycle straight back into its own trail, and neither is the up-then-left you typed.</p>
+ <p><code>TURN</code> keeps a queue of two directions instead, at <code>V_Q0</code> and <code>V_Q1</code> with the count at <code>V_QN</code>, and each move takes one turn off the front. A new direction is compared with the last one queued, or with the cycle's own direction when nothing is queued, and dropped when it repeats that direction or reverses it. It is also dropped when two turns are waiting already. It is SNAKE's <code>TURN</code> with the lines for SNAKE's pause key taken out.</p>
+ <div class="listing" data-from="ride.asm" data-cap="Excerpt from ride.asm. TURN: a key into the queue of turns, or nowhere. XOR with 2 is 0 when two directions are opposite."><pre>; TURN: a key typed in play, D = the key. 9 4 6 1 join the queue of
+; turns waiting, two at most; a turn back onto the trail is dropped.
+; (SNAKE's TURN, without its pause.) Uses RA, RE, RF.
+TURN:   ADI LOW(KEYTAB)
+        PLO RA
+        LDI HIGH(KEYTAB)
+        PHI RA
+        LDN RA
+        PLO RE
+        XRI 0xFF
+        BZ TU9
+        LDI V_QN                ; the last direction: queued, or now
+        PLO RD
+        LDN RD
+        PLO RF
+        BZ TU2
+        ADI V_Q0 - 1
+        PLO RD
+        BR TU3
+TU2:    LDI V_DIR
+        PLO RD
+TU3:    LDN RD
+        STR R2
+        GLO RE
+        XOR
+        BZ TU9                  ; the same: nothing to do
+        XRI 2
+        BZ TU9                  ; back on itself: no
+        GLO RF
+        XRI 2
+        BZ TU9                  ; queue full
+        GLO RF
+        ADI V_Q0
+        PLO RD
+        GLO RE
+        STR RD
+        LDI V_QN
+        PLO RD
+        LDN RD
+        ADI 1
+        STR RD
+TU9:    SEP R5</pre></div>
+ <p>The chapter's test presses 9 and, two frames later, 4, both between move 1 and move 2 of <code>ride.asm</code>: <code>V_QN</code> reads 2, the cycle goes up on move 2 and left on move 3. With the queue cut to one place (the queue-full test in <code>TURN</code> changed from <code>XRI 2</code> to <code>XRI 1</code>) the 4 is dropped and the cycle goes up twice. Two places are enough because a third key inside one move is faster than anyone steers, and a longer queue would let the cycle carry out turns typed half a second before.</p>
+ <p>The keypad's blind spot from chapter 6 hardly reaches TRAIL. A key pressed a third time running leaves the INP 4 byte as it was and is never seen. The first press of a key either queues its turn or is dropped because it repeats or reverses the direction <code>TURN</code> compares it with, and either way the second and third presses meet the same comparison and are dropped as well. The one wanted press the keypad can hide comes from a full queue, with two turns waiting, the same key pressed twice and refused both times for want of room, and a third press after the next move has made some. That takes four keys between two moves and a fifth after the second.</p>
+</div></div></section>
+
+<section id="rival"><div class="wrap"><div class="col">
+ <h2>A rival that looks one cell ahead</h2>
+ <p>The 1802's cycle starts at row 20, column 34, heading left, the mirror image of yours through the middle of the field. Its strategy is to go straight on while the cell ahead is floor and, when it is not, to turn to whichever side is floor, tossing a coin when both are. <code>THINK</code> looks at the cell ahead with one fast call of <code>NEXTP</code> (explained <a href="#fast">below</a>), and only if that cell is taken does it look left and right and, if both are open, call chapter 8's <code>RAND</code> for one bit.</p>
+ <div class="listing" data-from="trail.asm" data-cap="Excerpt from trail.asm. THINK: the 1802's whole strategy. CHEAD9 puts its head in R9 again before each look, since NEXTP moves R9."><pre>; THINK: the 1802 looks one cell ahead. If that is not floor it turns
+; left or right, to whichever is floor (RAND picks when both are).
+; Sets V_CDIR and V_CNEXT. Uses R8, R9, RB, RC.
+THINK:  LDI V_CDIR
+        PLO RD
+        LDN RD
+        PLO RC                  ; its direction
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO RC
+        SEP R0
+        LDN R9
+        BZ TK7                  ; floor ahead: on it goes
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO RC
+        ADI 3                   ; to its left
+        SEP R0
+        LDN R9
+        PLO R8
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO RC
+        ADI 1                   ; to its right
+        SEP R0
+        LDN R9
+        PHI R8
+        GLO R8
+        BNZ TK5                 ; left is not floor: right
+        GHI R8
+        BNZ TK4                 ; right is not floor: left
+        SEP R4
+        .db HIGH(RAND), LOW(RAND)
+        SHR
+        BDF TK5                 ; both are: a coin
+TK4:    GLO RC
+        ADI 3
+        BR TK6
+TK5:    GLO RC
+        ADI 1
+TK6:    ANI 3
+        PLO RC
+        LDI V_CDIR
+        PLO RD
+        GLO RC
+        STR RD
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO RC
+        SEP R0
+TK7:    LDI V_CNEXTH
+        PLO RD
+        GHI R9
+        STR RD
+        INC RD
+        GLO R9
+        STR RD
+        SEP R5</pre></div>
+ <p><code>RAND</code> is the shared routine, with its seed in the two bytes at <code>SEED</code>. Left as it is, every round would draw the same coins, so when you press IN to start a round the program XORs <code>V_FRAME</code>, the frame count at that moment, into the seed's low byte. Which frame you press on is not something you control to a sixtieth of a second, so the 1802's choices differ from round to round. The <code>ORI 1</code> after the XOR keeps the seed from becoming 0, the one state xorshift never leaves.</p>
+ <p>Both cycles move on the same frame, and they have to be judged on the same grid, or whichever moved first would have an advantage. <code>MOVE</code> works out your next cell and then the 1802's from the grid as it stands, then tests both, and only then changes anything. A cycle whose next cell is not floor has crashed, and if both have, the round is a draw.</p>
+ <div class="listing" data-from="trail.asm" data-cap="Excerpt from trail.asm. MOVE: both cycles decide on the same grid; ADV or SMASH each."><pre>; MOVE: one move of both cycles. D = who crashed: 0 nobody, 1 you,
+; 2 the 1802, 3 both. Uses R8, R9, RA-RC.
+MOVE:   LDI V_QN                ; a queued turn
+        PLO RD
+        LDN RD
+        BZ MV1
+        SMI 1
+        STR RD
+        LDI V_Q0
+        PLO RD
+        LDA RD
+        PLO RE
+        LDN RD                  ; Q1 moves up
+        DEC RD
+        STR RD
+        LDI V_DIR
+        PLO RD
+        GLO RE
+        STR RD
+MV1:    LDI V_HEADH             ; your next cell
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDI V_DIR
+        PLO RD
+        LDN RD
+        SEP R0
+        LDI V_NEXTH
+        PLO RD
+        GHI R9
+        STR RD
+        INC RD
+        GLO R9
+        STR RD
+        SEP R4                  ; the 1802's
+        .db HIGH(THINK), LOW(THINK)
+        LDI 0                   ; RC.0 = who crashes
+        PLO RC
+        LDI V_NEXTH
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDN R9
+        BZ MV2
+        LDI 1
+        PLO RC
+MV2:    LDI V_CNEXTH
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDN R9
+        BZ MV3
+        GLO RC
+        ORI 2
+        PLO RC
+MV3:    LDI V_DIR               ; your cycle
+        PLO RB
+        GLO RC
+        ANI 1
+        BNZ MV4
+        SEP R4
+        .db HIGH(ADV), LOW(ADV)
+        BR MV5
+MV4:    SEP R4
+        .db HIGH(SMASH), LOW(SMASH)
+MV5:    LDI V_CDIR              ; the 1802's
+        PLO RB
+        GLO RC
+        ANI 2
+        BNZ MV6
+        SEP R4
+        .db HIGH(ADV), LOW(ADV)
+        BR MV7
+MV6:    SEP R4
+        .db HIGH(SMASH), LOW(SMASH)
+MV7:    GLO RC
+        SEP R5</pre></div>
+ <p>There is one collision <code>MOVE</code> does not test for, the two cycles entering the same empty cell on the same move, and it does not need to. Count the distance between the heads in cells along rows and columns, which starts at 10 + 29 = 39. A move changes each head's row or column by one, so the distance changes by 2, 0 or −2 and stays odd. Two heads one cell either side of the same cell are at distance 2, which is even, so with these starting cells the case cannot happen. The test checks this on every move it plays, which comes to several thousand.</p>
+ <p>Each cycle is described by the same six bytes, giving its direction, head, next cell and the type of its trail, at <code>V_DIR</code> for yours and <code>V_CDIR</code> for the 1802's. <code>ADV</code> and <code>SMASH</code> take the offset of a cycle's six bytes in RB.0 and reach each field with <code>GLO RB</code>, <code>ADI</code> and <code>PLO RD</code>, so one copy of each serves both cycles. The head's type is the trail's plus 2, which saves a seventh byte.</p>
+ <div class="listing" data-from="trail.asm" data-cap="Excerpt from trail.asm. ADV: the head becomes trail and the next cell the head, each in the grid and then on the screen."><pre>; ADV: the cycle whose six bytes start at offset RB.0 moves into its
+; next cell: its head becomes trail, the next cell its head. Uses R9.
+ADV:    GLO RB
+        ADI 1
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9                  ; the head
+        GLO RB
+        ADI 5
+        PLO RD
+        LDN RD                  ; becomes trail
+        STR R9
+        SEP R1
+        GLO RB
+        ADI 3
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9                  ; the next cell
+        GLO RB
+        ADI 5
+        PLO RD
+        LDN RD
+        ADI 2                   ; becomes the head: trail type + 2
+        STR R9
+        SEP R1
+        GLO RB
+        ADI 1
+        PLO RD
+        GHI R9
+        STR RD
+        INC RD
+        GLO R9
+        STR RD
+        SEP R5</pre></div>
+ <p>When the cell ahead is floor, <code>THINK</code> costs 106 instruction times. The first time the 1802 turns in a round left alone, at column 1 on its 34th move with the wall ahead and both sides open, it costs 379: three looks, the call of <code>RAND</code>, and a fourth <code>NEXTP</code> for the new direction.</p>
+</div></div></section>
+
+<section id="fast"><div class="wrap"><div class="col">
+ <h2>Fast calls on R0 and R1</h2>
+ <p>In <code>ride.asm</code> drawing a cell is two SCRT calls deep: <code>DRAWG</code> works out the row and column and calls <code>DRAWC</code>. Of the 140 instruction times that costs, 66 are the two calls' overhead. Because a move of TRAIL draws four cells and takes at least two steps, with three more when the 1802 turns, drawing a cell and taking a step are where a call's overhead is the largest share of the work. TRAIL makes both of them fast calls, chapter 8's <code>SEP</code> into a routine with the <code>SEP R3</code> placed before its entry, on registers SCRT does not use.</p>
+ <p><code>DRAWP</code> is <code>DRAWG</code>'s front end and <code>DRAWC</code>'s body run together, entered by <code>SEP R1</code>. It leaves by <code>BR DRAWP-1</code>, which lands on the <code>SEP R3</code> in front of it, so R1 is left pointing at <code>DRAWP</code> for the next call. Apart from the label of its <code>BUSY</code> loop and its two ends, every line is one you have seen.</p>
+ <div class="listing" data-from="trail.asm" data-cap="Excerpt from trail.asm. DRAWP: draw the cell at R9 as the grid has it. SEP R1 to call it, from anywhere."><pre>; DRAWP: draw grid cell R9 as the grid has it: DRAWG and DRAWC made
+; one routine, entered by the fast call SEP R1 and left by SEP R3 (it
+; makes no calls). Uses R7, RE, RF.
+        SEP R3
+DRAWP:  GLO R9
+        ANI 0x3F
+        PLO R7                  ; the column: the low six bits
+        GHI R9
+        SMI HIGH(GRID)
+        SHL
+        SHL
+        STR R2                  ; four rows to a page of the grid
+        GLO R9
+        SHR
+        SHR
+        SHR
+        SHR
+        SHR
+        SHR
+        OR
+        PHI R7                  ; the row
+        LDN R9
+        PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DP1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DP1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        BR DRAWP-1</pre></div>
+ <p>"From anywhere" holds because of how SCRT works. <code>CALL</code> loads R3 with the subroutine's address, so every routine in an SCRT program runs with R3 as its program counter, and the <code>SEP R3</code> at the end of <code>DRAWP</code> returns to whichever routine issued the <code>SEP R1</code>. The price is the one chapter 8 named. <code>DRAWP</code> cannot call anything itself, since <code>CALL</code> would save R3 as the return address, and R3 is not where <code>DRAWP</code> is running. It makes no calls, and its <code>BUSY</code> wait is written inline. The step is SNAKE's <code>NEXTP</code>, which is <code>STEP</code> with the same two ends, on R0.</p>
+ <div class="listing" data-from="trail.asm" data-cap="Excerpt from trail.asm. NEXTP from snake.asm: STEP as a fast call on R0."><pre>; R9 = the cell next to R9 in direction D.  SEP R0, back by SEP R3; uses RB.
+        SEP R3
+NEXTP:  ANI 3
+        ADI LOW(DTAB)
+        PLO RB
+        LDI HIGH(DTAB)
+        PHI RB
+        SEX RB
+        GLO R9
+        ADD
+        PLO R9
+        INC RB
+        INC RB
+        INC RB
+        INC RB
+        GHI R9
+        ADC
+        PHI R9
+        SEX R2
+        BR NEXTP-1</pre></div>
+ <p>R0 and R1 are free for this in TRAIL and in SNAKE, though not in general. R0 is the program counter at reset and the 1802's DMA pointer. The startup block leaves R0 behind with its <code>SEP R3</code>, and on the ELF II DMA happens only while a program is being put into RAM, by the ELF II's LOAD mode or the card's loader, before it runs; the emulator does none at all. R1 is the program counter of an interrupt routine, and the <code>DIS</code> at the very start of the startup block turns interrupts off for good, and TRAIL never takes one, even though the card's /INT is wired to the 1802. A program that loads data by DMA while it runs, or takes the vertical-blank interrupt of chapter 13, cannot do this.</p>
+ <p>Measured, <code>DRAWP</code> costs 77 instruction times against 140 for <code>DRAWG</code> and its <code>DRAWC</code>, and <code>NEXTP</code> 20 against <code>STEP</code>'s 50. A move in which neither cycle turns draws four cells and takes two steps, so the fast calls take 4 × 63 + 2 × 30 = 312 instruction times, a sixth of a frame, out of every such move.</p>
+</div></div></section>
+
+<section id="status"><div class="wrap"><div class="col">
+ <h2>The score, one field a frame</h2>
+ <p>Each side's rounds are kept as two ASCII digits inside a text record, the same record that draws them. <code>S_YOU</code> is <code>0, 6, 0x0E, "00", 0</code>, which is row 0, column 6, cyan on a transparent background, and the digits. Winning a round is <code>INCD</code> from chapter 10 on the last digit, which carries into the one before and stops at the attribute byte, since that is not a digit; 99 rounds roll over to 00. Nothing converts a number to text, because the number is never held as anything but text. The hex display gets the last digit of each score, yours high and the 1802's low, by masking the two ASCII digits with <code>0x0F</code> in <code>SHOWSC</code>.</p>
+ <p><code>TEXT</code> writes a record anywhere on the 80 × 30 text layer. It finds the row's address by adding 160 once per row, which is slow for row 29 and costs nothing for row 0, where the scores are. A score field costs 177 instruction times to draw, with its call from <code>STATUS1</code>. The message in the middle of the field, 24 characters on row 14, costs 538. The messages have a blue background, attribute <code>0x4F</code> and its like, so that they read over the trails; <code>M_NONE</code>, the record that takes a message away, is 24 spaces in attribute <code>0x0F</code>, and a space with a background of color 0 is transparent from edge to edge.</p>
+ <p>None of these is drawn at the moment it changes. A change sets a bit in <code>V_DIRTY</code> (1 for your score, 2 for the 1802's, 4 for the message), and each frame of every loop calls <code>STATUS1</code> if any bit is set. <code>STATUS1</code> takes the lowest one, clears it and draws that field, so a frame draws one field at most, whatever has changed.</p>
+ <div class="listing" data-from="trail.asm" data-cap="Excerpt from trail.asm. STATUS1: one field that changed, the lowest bit of V_DIRTY first."><pre>; STATUS1: draw one field that has changed (V_DIRTY bit 0 your score,
+; bit 1 the 1802's, bit 2 the message), and clear its bit.
+; Uses R8, RC, RE, RF.
+STATUS1:
+        LDI V_DIRTY
+        PLO RD
+        LDN RD
+        BZ SU9
+        SHR
+        BNF SU2
+        LDN RD
+        ANI 0xFE
+        STR RD
+        LDI HIGH(S_YOU)
+        PHI R8
+        LDI LOW(S_YOU)
+        PLO R8
+        BR SU5
+SU2:    SHR
+        BNF SU3
+        LDN RD
+        ANI 0xFD
+        STR RD
+        LDI HIGH(S_CPU)
+        PHI R8
+        LDI LOW(S_CPU)
+        PLO R8
+        BR SU5
+SU3:    LDN RD
+        ANI 0xFB
+        STR RD
+        LDI V_MSG
+        PLO RD
+        LDN RD
+        PLO R8
+        LDI HIGH(M_NONE)        ; every message is in M_NONE's page
+        PHI R8
+SU5:    SEP R4
+        .db HIGH(TEXT), LOW(TEXT)
+SU9:    SEP R5</pre></div>
+ <p>Drawing them where they change would not always fit. A round ends in the frame that made the crashing move, and <code>OVER</code> scores the round in that same frame, so it is the dearest frame of a round: 1,109.5 instruction times at most in the ten rounds the test plays, and 1,185.5 in the round you lose by leaving the keypad alone, where the 1802 also tosses a coin on the last move. The score and the message drawn there as well would add 715 and take that frame to 1,900.5, past its end. With one field a frame, the cost of a frame does not depend on how many things happened in it, and the worst a field can add is known in advance, the message's 538. A game with more fields, like SNAKE's status bar with five, depends on that even more. In TRAIL the score comes up in the frame after a crash and the message in the frame after that.</p>
+</div></div></section>
+
+<section id="trail"><div class="wrap"><div class="col">
+ <h2>TRAIL</h2>
+ <p>The game is three loops, each with <code>WAITVB</code> at its top. <code>WAIT</code> runs between rounds, drawing waiting fields and watching for IN. <code>PLAY</code> is <code>ride.asm</code>'s loop with <code>STATUS1</code> added, and leaves for <code>OVER</code> when <code>MOVE</code> reports a crash. <code>OVER</code> scores the round, picks the message, updates the display and goes back to <code>WAIT</code>, which is where <code>MAIN</code> also ends up after drawing the first field. Control passes between the loops by branches; no variable says which one is running, because the program counter already does.</p>
+ <div class="listing" data-from="trail.asm" data-cap="Excerpt from trail.asm. The play loop and the end of a round."><pre>PLAY:   SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ PL1
+        SMI 1
+        SEP R4
+        .db HIGH(TURN), LOW(TURN)
+PL1:    LDI V_DIRTY             ; a field to redraw: one a frame
+        PLO RD
+        LDN RD
+        BZ PL2
+        SEP R4
+        .db HIGH(STATUS1), LOW(STATUS1)
+PL2:    LDI V_TIMER
+        PLO RD
+        LDN RD
+        SMI 1
+        STR RD
+        BNZ PLAY
+        LDI SPEED
+        STR RD
+        SEP R4
+        .db HIGH(MOVE), LOW(MOVE)
+        BZ PLAY
+
+OVER:   PLO RC                  ; who crashed: 1 you, 2 the 1802, 3 both
+        XRI 3
+        BZ OV3
+        GLO RC
+        XRI 1
+        BZ OV2
+        LDI HIGH(S_YOU)         ; the 1802 crashed: your round
+        PHI RA
+        LDI LOW(S_YOU) + 4
+        PLO RA
+        SEP R4
+        .db HIGH(INCD), LOW(INCD)
+        LDI 1
+        SEP R4
+        .db HIGH(DIRTY), LOW(DIRTY)
+        LDI LOW(M_YOU)
+        BR OV4
+OV2:    LDI HIGH(S_CPU)         ; you crashed: the 1802's round
+        PHI RA
+        LDI LOW(S_CPU) + 4
+        PLO RA
+        SEP R4
+        .db HIGH(INCD), LOW(INCD)
+        LDI 2
+        SEP R4
+        .db HIGH(DIRTY), LOW(DIRTY)
+        LDI LOW(M_CPU)
+        BR OV4
+OV3:    LDI LOW(M_DRAW)         ; both: nobody's
+OV4:    SEP R4
+        .db HIGH(SETMSG), LOW(SETMSG)
+        SEP R4
+        .db HIGH(SHOWSC), LOW(SHOWSC)
+        SEP R4                  ; IN held now is not a press
+        .db HIGH(INEDGE), LOW(INEDGE)
+        LBR WAIT</pre></div>
+ <p>The field is renewed when IN starts a round, not when the last one ends, so the crash stays on the screen until you have seen it. <code>V_USED</code> records whether the field on the screen has been played on, which lets the first round use the field <code>MAIN</code> drew.</p>
+ <div class="listing" data-file="trail.asm" data-cap="Listing 17.3, trail.asm. TRAIL: you against the 1802, a cell every 6 frames, rounds won on the top row and the hex display."><pre>; trail.asm (chapter 17): TRAIL, a light-cycle game for two: you
+; (cyan) and the 1802 (orange). Steer with 9 4 6 1 (up, left, right,
+; down); both cycles move a cell every 6 frames and leave a wall. The
+; first to hit anything loses the round. IN starts a round. Rounds won
+; are on the top row, and on the hex display (you high, the 1802 low).
+
+GRID    = 0x7000                ; 30 rows of 64 bytes, a byte a cell
+VARS    = 0x7800                ; the variables' page: RD.1 = 0x78
+MAP     = 0x04000               ; layer 0's map in VRAM, 80 x 60 entries
+LIBRARY = 0x09000               ; the metacell library, 8 bytes a type
+TILES   = 0x10000               ; tile patterns, 2 bpp, 16 bytes each
+FLOOR   = 0                     ; cell types: the grid's bytes and the
+WALL    = 1                     ; library's entries
+PTRAIL  = 2
+CTRAIL  = 3
+PHEAD   = 4
+CHEAD   = 5
+CRASH   = 6
+BAR     = 7
+SPEED   = 6                     ; frames a move
+PSTART  = GRID + 10 * 64 + 5    ; you: row 10, column 5, heading right
+CSTART  = GRID + 20 * 64 + 34   ; the 1802: row 20, column 34, left
+
+; variables (offsets in page 0x78)
+V_FRAME = 0                     ; frame counter
+V_KEYB  = 1                     ; INP 4 as last seen
+V_INPRV = 2                     ; IN as last seen
+V_QN    = 3                     ; turns waiting (0-2)
+V_Q0    = 4
+V_Q1    = 5
+V_TIMER = 6                     ; frames to the next move
+V_DIR   = 7                     ; your cycle: direction,
+V_HEADH = 8                     ; head (grid pointer),
+V_HEADL = 9
+V_NEXTH = 10                    ; the cell it moves into,
+V_NEXTL = 11
+V_TRAIL = 12                    ; its trail's type
+V_CDIR  = 13                    ; the 1802's cycle, the same six bytes
+V_CHEADH = 14
+V_CHEADL = 15
+V_CNEXTH = 16
+V_CNEXTL = 17
+V_CTRAIL = 18
+V_DIRTY = 19                    ; fields to redraw: 1 your score,
+V_MSG   = 20                    ; 2 the 1802's, 4 the message (its address)
+V_USED  = 21                    ; 1 once the field has been played on
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(VARS)          ; clear the variables
+        PHI RA
+        LDI 0
+        PLO RA
+CL1:    LDI 0
+        STR RA
+        INC RA
+        GLO RA
+        BNZ CL1
+        LDI HIGH(VARS)          ; RD.1 = the variables' page, for good
+        PHI RD
+        LDI HIGH(NEXTP)         ; R0: a step on the grid, R1: draw a cell
+        PHI R0
+        LDI LOW(NEXTP)
+        PLO R0
+        LDI HIGH(DRAWP)
+        PHI R1
+        LDI LOW(DRAWP)
+        PLO R1
+        LDI HIGH(INITREGS)      ; layers, palette, tiles, library
+        PHI RA
+        LDI LOW(INITREGS)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(CLEAR), LOW(CLEAR)
+        LDI HIGH(T_BAR)         ; the bar: names and scores
+        PHI R8
+        LDI LOW(T_BAR)
+        PLO R8
+        SEP R4
+        .db HIGH(TEXTS), LOW(TEXTS)
+        SEP R4
+        .db HIGH(SHOWSC), LOW(SHOWSC)
+        SEP R4
+        .db HIGH(NEWRND), LOW(NEWRND)
+        LDI LOW(M_START)
+        LBR OV4
+
+        .page
+WAIT:   SEP R4                  ; between rounds: until IN
+        .db HIGH(WAITVB), LOW(WAITVB)
+        LDI V_DIRTY
+        PLO RD
+        LDN RD
+        BZ WT1
+        SEP R4
+        .db HIGH(STATUS1), LOW(STATUS1)
+WT1:    SEP R4
+        .db HIGH(INEDGE), LOW(INEDGE)
+        BZ WAIT
+        LDI V_USED              ; a fresh field, unless this one is
+        PLO RD
+        LDN RD
+        BZ WT2
+        SEP R4
+        .db HIGH(NEWRND), LOW(NEWRND)
+WT2:    LDI V_USED
+        PLO RD
+        LDI 1
+        STR RD
+        LDI V_FRAME             ; the frame IN came on, into the seed
+        PLO RD
+        LDN RD
+        STR R2
+        LDI HIGH(SEED)
+        PHI RA
+        LDI LOW(SEED) + 1
+        PLO RA
+        LDN RA
+        XOR
+        ORI 1                   ; never a seed of 0
+        STR RA
+        LDI LOW(M_NONE)         ; take the message away
+        SEP R4
+        .db HIGH(SETMSG), LOW(SETMSG)
+        SEP R4                  ; the key byte now is not a key
+        .db HIGH(KEYED), LOW(KEYED)
+
+PLAY:   SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ PL1
+        SMI 1
+        SEP R4
+        .db HIGH(TURN), LOW(TURN)
+PL1:    LDI V_DIRTY             ; a field to redraw: one a frame
+        PLO RD
+        LDN RD
+        BZ PL2
+        SEP R4
+        .db HIGH(STATUS1), LOW(STATUS1)
+PL2:    LDI V_TIMER
+        PLO RD
+        LDN RD
+        SMI 1
+        STR RD
+        BNZ PLAY
+        LDI SPEED
+        STR RD
+        SEP R4
+        .db HIGH(MOVE), LOW(MOVE)
+        BZ PLAY
+
+OVER:   PLO RC                  ; who crashed: 1 you, 2 the 1802, 3 both
+        XRI 3
+        BZ OV3
+        GLO RC
+        XRI 1
+        BZ OV2
+        LDI HIGH(S_YOU)         ; the 1802 crashed: your round
+        PHI RA
+        LDI LOW(S_YOU) + 4
+        PLO RA
+        SEP R4
+        .db HIGH(INCD), LOW(INCD)
+        LDI 1
+        SEP R4
+        .db HIGH(DIRTY), LOW(DIRTY)
+        LDI LOW(M_YOU)
+        BR OV4
+OV2:    LDI HIGH(S_CPU)         ; you crashed: the 1802's round
+        PHI RA
+        LDI LOW(S_CPU) + 4
+        PLO RA
+        SEP R4
+        .db HIGH(INCD), LOW(INCD)
+        LDI 2
+        SEP R4
+        .db HIGH(DIRTY), LOW(DIRTY)
+        LDI LOW(M_CPU)
+        BR OV4
+OV3:    LDI LOW(M_DRAW)         ; both: nobody's
+OV4:    SEP R4
+        .db HIGH(SETMSG), LOW(SETMSG)
+        SEP R4
+        .db HIGH(SHOWSC), LOW(SHOWSC)
+        SEP R4                  ; IN held now is not a press
+        .db HIGH(INEDGE), LOW(INEDGE)
+        LBR WAIT
+
+        .page
+; MOVE: one move of both cycles. D = who crashed: 0 nobody, 1 you,
+; 2 the 1802, 3 both. Uses R8, R9, RA-RC.
+MOVE:   LDI V_QN                ; a queued turn
+        PLO RD
+        LDN RD
+        BZ MV1
+        SMI 1
+        STR RD
+        LDI V_Q0
+        PLO RD
+        LDA RD
+        PLO RE
+        LDN RD                  ; Q1 moves up
+        DEC RD
+        STR RD
+        LDI V_DIR
+        PLO RD
+        GLO RE
+        STR RD
+MV1:    LDI V_HEADH             ; your next cell
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDI V_DIR
+        PLO RD
+        LDN RD
+        SEP R0
+        LDI V_NEXTH
+        PLO RD
+        GHI R9
+        STR RD
+        INC RD
+        GLO R9
+        STR RD
+        SEP R4                  ; the 1802's
+        .db HIGH(THINK), LOW(THINK)
+        LDI 0                   ; RC.0 = who crashes
+        PLO RC
+        LDI V_NEXTH
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDN R9
+        BZ MV2
+        LDI 1
+        PLO RC
+MV2:    LDI V_CNEXTH
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDN R9
+        BZ MV3
+        GLO RC
+        ORI 2
+        PLO RC
+MV3:    LDI V_DIR               ; your cycle
+        PLO RB
+        GLO RC
+        ANI 1
+        BNZ MV4
+        SEP R4
+        .db HIGH(ADV), LOW(ADV)
+        BR MV5
+MV4:    SEP R4
+        .db HIGH(SMASH), LOW(SMASH)
+MV5:    LDI V_CDIR              ; the 1802's
+        PLO RB
+        GLO RC
+        ANI 2
+        BNZ MV6
+        SEP R4
+        .db HIGH(ADV), LOW(ADV)
+        BR MV7
+MV6:    SEP R4
+        .db HIGH(SMASH), LOW(SMASH)
+MV7:    GLO RC
+        SEP R5
+
+; THINK: the 1802 looks one cell ahead. If that is not floor it turns
+; left or right, to whichever is floor (RAND picks when both are).
+; Sets V_CDIR and V_CNEXT. Uses R8, R9, RB, RC.
+THINK:  LDI V_CDIR
+        PLO RD
+        LDN RD
+        PLO RC                  ; its direction
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO RC
+        SEP R0
+        LDN R9
+        BZ TK7                  ; floor ahead: on it goes
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO RC
+        ADI 3                   ; to its left
+        SEP R0
+        LDN R9
+        PLO R8
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO RC
+        ADI 1                   ; to its right
+        SEP R0
+        LDN R9
+        PHI R8
+        GLO R8
+        BNZ TK5                 ; left is not floor: right
+        GHI R8
+        BNZ TK4                 ; right is not floor: left
+        SEP R4
+        .db HIGH(RAND), LOW(RAND)
+        SHR
+        BDF TK5                 ; both are: a coin
+TK4:    GLO RC
+        ADI 3
+        BR TK6
+TK5:    GLO RC
+        ADI 1
+TK6:    ANI 3
+        PLO RC
+        LDI V_CDIR
+        PLO RD
+        GLO RC
+        STR RD
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO RC
+        SEP R0
+TK7:    LDI V_CNEXTH
+        PLO RD
+        GHI R9
+        STR RD
+        INC RD
+        GLO R9
+        STR RD
+        SEP R5
+
+; CHEAD9: R9 = the 1802's head
+CHEAD9: LDI V_CHEADH
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        SEP R5
+
+; ADV: the cycle whose six bytes start at offset RB.0 moves into its
+; next cell: its head becomes trail, the next cell its head. Uses R9.
+ADV:    GLO RB
+        ADI 1
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9                  ; the head
+        GLO RB
+        ADI 5
+        PLO RD
+        LDN RD                  ; becomes trail
+        STR R9
+        SEP R1
+        GLO RB
+        ADI 3
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9                  ; the next cell
+        GLO RB
+        ADI 5
+        PLO RD
+        LDN RD
+        ADI 2                   ; becomes the head: trail type + 2
+        STR R9
+        SEP R1
+        GLO RB
+        ADI 1
+        PLO RD
+        GHI R9
+        STR RD
+        INC RD
+        GLO R9
+        STR RD
+        SEP R5
+
+; SMASH: the cycle at RB.0 has crashed: its head becomes a crash.
+; Uses R9.
+SMASH:  GLO RB
+        ADI 1
+        PLO RD
+        LDA RD
+        PHI R9
+        LDN RD
+        PLO R9
+        LDI CRASH
+        STR R9
+        SEP R1
+        SEP R5
+
+; TURN: a key typed in play, D = the key. 9 4 6 1 join the queue of
+; turns waiting, two at most; a turn back onto the trail is dropped.
+; (SNAKE's TURN, without its pause.) Uses RA, RE, RF.
+TURN:   ADI LOW(KEYTAB)
+        PLO RA
+        LDI HIGH(KEYTAB)
+        PHI RA
+        LDN RA
+        PLO RE
+        XRI 0xFF
+        BZ TU9
+        LDI V_QN                ; the last direction: queued, or now
+        PLO RD
+        LDN RD
+        PLO RF
+        BZ TU2
+        ADI V_Q0 - 1
+        PLO RD
+        BR TU3
+TU2:    LDI V_DIR
+        PLO RD
+TU3:    LDN RD
+        STR R2
+        GLO RE
+        XOR
+        BZ TU9                  ; the same: nothing to do
+        XRI 2
+        BZ TU9                  ; back on itself: no
+        GLO RF
+        XRI 2
+        BZ TU9                  ; queue full
+        GLO RF
+        ADI V_Q0
+        PLO RD
+        GLO RE
+        STR RD
+        LDI V_QN
+        PLO RD
+        LDN RD
+        ADI 1
+        STR RD
+TU9:    SEP R5
+
+        .page
+; NEWRND: a new round: the field and both cycles in the grid and on
+; the screen, the variables from ROUND0. Uses R7-R9, RA, RC.
+NEWRND: SEP R4
+        .db HIGH(FIELD), LOW(FIELD)
+        LDI HIGH(ROUND0)        ; V_QN to V_CTRAIL
+        PHI RA
+        LDI LOW(ROUND0)
+        PLO RA
+        LDI V_QN
+        PLO RD
+NR1:    LDA RA
+        STR RD
+        INC RD
+        GLO RD
+        XRI V_CTRAIL + 1
+        BNZ NR1
+        LDI HIGH(PSTART)
+        PHI R9
+        LDI LOW(PSTART)
+        PLO R9
+        LDI PHEAD
+        STR R9
+        LDI HIGH(CSTART)
+        PHI R9
+        LDI LOW(CSTART)
+        PLO R9
+        LDI CHEAD
+        STR R9
+        SEP R4
+        .db HIGH(CLEARM), LOW(CLEARM)
+        SEP R4
+        .db HIGH(DRAWALL), LOW(DRAWALL)
+        SEP R5
+
+; CLEARM: fill layer 0's map with floor and set the blitter for
+; metacells again (CLEAR without the text). Uses RA, RF.
+CLEARM: SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        LDI HIGH(MAPCLR)
+        PHI RA
+        LDI LOW(MAPCLR)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; on past the 0xFF to CELLREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; DRAWALL: draw every cell of the grid that is not floor (the map is
+; all floor). Uses R9, RC, and what DRAWP uses.
+DRAWALL:
+        LDI HIGH(GRID)
+        PHI R9
+        LDI LOW(GRID)
+        PLO R9
+        LDI 30
+        PLO RC                  ; rows to go
+DA1:    LDN R9
+        BZ DA2
+        SEP R1
+DA2:    INC R9
+        GLO R9
+        ANI 0x3F
+        XRI 40
+        BNZ DA1
+        GLO R9                  ; past the 24 unused bytes of the row
+        ADI 24
+        PLO R9
+        GHI R9
+        ADCI 0
+        PHI R9
+        DEC RC
+        GLO RC
+        BNZ DA1
+        SEP R5
+
+; STATUS1: draw one field that has changed (V_DIRTY bit 0 your score,
+; bit 1 the 1802's, bit 2 the message), and clear its bit.
+; Uses R8, RC, RE, RF.
+STATUS1:
+        LDI V_DIRTY
+        PLO RD
+        LDN RD
+        BZ SU9
+        SHR
+        BNF SU2
+        LDN RD
+        ANI 0xFE
+        STR RD
+        LDI HIGH(S_YOU)
+        PHI R8
+        LDI LOW(S_YOU)
+        PLO R8
+        BR SU5
+SU2:    SHR
+        BNF SU3
+        LDN RD
+        ANI 0xFD
+        STR RD
+        LDI HIGH(S_CPU)
+        PHI R8
+        LDI LOW(S_CPU)
+        PLO R8
+        BR SU5
+SU3:    LDN RD
+        ANI 0xFB
+        STR RD
+        LDI V_MSG
+        PLO RD
+        LDN RD
+        PLO R8
+        LDI HIGH(M_NONE)        ; every message is in M_NONE's page
+        PHI R8
+SU5:    SEP R4
+        .db HIGH(TEXT), LOW(TEXT)
+SU9:    SEP R5
+
+; DIRTY: mark the fields in D to be redrawn
+DIRTY:  STR R2
+        LDI V_DIRTY
+        PLO RD
+        LDN RD
+        OR
+        STR RD
+        SEP R5
+
+; SETMSG: the message is the one at M_NONE's page, D; redraw it
+SETMSG: PLO RE
+        LDI V_MSG
+        PLO RD
+        GLO RE
+        STR RD
+        LDI 4
+        SEP R4
+        .db HIGH(DIRTY), LOW(DIRTY)
+        SEP R5
+
+; SHOWSC: the hex display shows the last digits of the scores
+SHOWSC: LDI HIGH(S_YOU)
+        PHI RA
+        LDI LOW(S_YOU) + 4
+        PLO RA
+        LDN RA
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        LDI HIGH(S_CPU)
+        PHI RA
+        LDI LOW(S_CPU) + 4
+        PLO RA
+        LDN RA
+        ANI 0x0F
+        OR
+        STR R2
+        OUT 4
+        DEC R2
+        SEP R5
+
+        .page
+; TEXT: write the record at R8 = [row, column, attribute, characters,
+; 0] on the text layer; R8 is left past the 0. Uses RC, RE, RF.
+TEXT:   LDA R8
+        PLO RE                  ; the row
+        LDI 0
+        PHI RC
+        PLO RC
+TX1:    GLO RE                  ; RC = row x 160
+        BZ TX2
+        GLO RC
+        ADI 160
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        DEC RE
+        BR TX1
+TX2:    LDA R8                  ; + column x 2
+        SHL
+        STR R2
+        GLO RC
+        ADD
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        LDA R8
+        PLO RE                  ; the attribute
+        LDI 0                   ; the text map is at 0x00000
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+TX3:    LDA R8
+        BZ TX4
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RE
+        STR R2
+        OUT 2
+        DEC R2
+        BR TX3
+TX4:    SEP R5
+
+; TEXTS: TEXT for each record at R8, up to a 0xFF
+TEXTS:  LDN R8
+        XRI 0xFF
+        BZ TS9
+        SEP R4
+        .db HIGH(TEXT), LOW(TEXT)
+        BR TEXTS
+TS9:    SEP R5
+
+; CLEAR: fill the text map and layer 0's map with 0, which is
+; transparent text and floor; then set the blitter for metacells.
+CLEAR:  SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        LDI HIGH(TXTCLR)
+        PHI RA
+        LDI LOW(TXTCLR)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; on past the 0xFF to MAPCLR
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(BWAIT), LOW(BWAIT)
+        INC RA                  ; and to CELLREGS
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; FIELD: the grid of a new round: row 0 the bar, a wall round rows
+; 1-29, floor inside, 0 in the unused columns 40-63. Uses R7, RA.
+FIELD:  LDI HIGH(GRID)
+        PHI RA
+        LDI LOW(GRID)
+        PLO RA
+        LDI 0
+        PHI R7                  ; R7.1 = the row
+FD1:    LDI 0
+        PLO R7                  ; R7.0 = the column
+FD2:    GLO R7
+        SMI 40
+        BDF FD5                 ; columns 40-63 are not on the screen
+        GHI R7
+        BZ FD6                  ; row 0
+        XRI 1
+        BZ FD7                  ; row 1
+        GHI R7
+        XRI 29
+        BZ FD7                  ; row 29
+        GLO R7
+        BZ FD7                  ; column 0
+        XRI 39
+        BZ FD7                  ; column 39
+FD5:    LDI FLOOR
+        BR FD8
+FD6:    LDI BAR
+        BR FD8
+FD7:    LDI WALL
+FD8:    STR RA
+        INC RA
+        INC R7
+        GLO R7
+        XRI 64
+        BNZ FD2
+        GHI R7
+        ADI 1
+        PHI R7
+        XRI 30
+        BNZ FD1
+        SEP R5
+
+        .page
+; DRAWP: draw grid cell R9 as the grid has it: DRAWG and DRAWC made
+; one routine, entered by the fast call SEP R1 and left by SEP R3 (it
+; makes no calls). Uses R7, RE, RF.
+        SEP R3
+DRAWP:  GLO R9
+        ANI 0x3F
+        PLO R7                  ; the column: the low six bits
+        GHI R9
+        SMI HIGH(GRID)
+        SHL
+        SHL
+        STR R2                  ; four rows to a page of the grid
+        GLO R9
+        SHR
+        SHR
+        SHR
+        SHR
+        SHR
+        SHR
+        OR
+        PHI R7                  ; the row
+        LDN R9
+        PLO RE                  ; the type
+        LDI HIGH(BLK + 1)
+        PHI RF
+        LDI LOW(BLK + 1)
+        PLO RF
+        GLO RE                  ; the source's low byte: 8 x type
+        SHL
+        SHL
+        SHL
+        STR RF
+        INC RF
+        INC RF
+        INC RF                  ; RF at the destination's low byte
+        GHI R7                  ; middle byte, before any carry:
+        SHR                     ; HIGH(MAP) + row + row / 4
+        SHR
+        STR R2
+        GHI R7
+        ADD
+        ADI HIGH(MAP)
+        PLO RE
+        GHI R7                  ; low byte: 64 x (row mod 4)
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; + 4 x column
+        SHL
+        SHL
+        ADD                     ; DF = the carry into the middle byte
+        STR RF
+        INC RF
+        GLO RE
+        ADCI 0
+        STR RF
+DP1:    INP 3                   ; a write while BUSY would be lost
+        ANI BUSY
+        BNZ DP1
+        LDI HIGH(BLK)
+        PHI RF
+        LDI LOW(BLK)
+        PLO RF
+        SEX RF
+        OUT 3                   ; select BLT_SRC
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2                   ; on into BLT_DST
+        OUT 2
+        OUT 2
+        OUT 3                   ; select BLT_OP
+        OUT 2                   ; 1, copy: this write starts it
+        SEX R2
+        BR DRAWP-1
+
+; ---- From snake.asm, unchanged
+; R9 = the cell next to R9 in direction D.  SEP R0, back by SEP R3; uses RB.
+        SEP R3
+NEXTP:  ANI 3
+        ADI LOW(DTAB)
+        PLO RB
+        LDI HIGH(DTAB)
+        PHI RB
+        SEX RB
+        GLO R9
+        ADD
+        PLO R9
+        INC RB
+        INC RB
+        INC RB
+        INC RB
+        GHI R9
+        ADC
+        PHI R9
+        SEX R2
+        BR NEXTP-1
+
+; Wait for the start of the next vertical blank; count frames
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        LDI V_FRAME
+        PLO RD
+        LDN RD
+        ADI 1
+        STR RD
+        SEP R5
+
+; Wait while the blitter runs
+BWAIT:  INP 3
+        ANI 0x40
+        BNZ BWAIT
+        SEP R5
+
+; Did the keypad byte change?  D = the key + 1 if so, else 0
+KEYED:  INP 4
+        PLO RE
+        LDI V_KEYB
+        PLO RD
+        LDN RD
+        STR R2
+        GLO RE
+        STR RD
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+
+; Was IN pressed since last time?  D = 1 if so
+INEDGE: LDI 0
+        B4 IE1
+        BR IE2
+IE1:    LDI 1
+IE2:    PLO RE
+        LDI V_INPRV
+        PLO RD
+        LDN RD
+        XRI 1
+        STR R2
+        GLO RE
+        STR RD
+        AND
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+; RAND: D = a random byte (xorshift16: x ^= x &lt;&lt; 7, x ^= x &gt;&gt; 9,
+; x ^= x &lt;&lt; 8), the state in the two bytes at SEED. Uses RE, RF.
+RAND:   LDI HIGH(SEED)
+        PHI RF
+        LDI LOW(SEED)
+        PLO RF
+        LDA RF
+        PHI RE
+        LDN RF
+        PLO RE
+        GHI RE                  ; high ^= (high &lt;&lt; 7 | low &gt;&gt; 1)
+        SHR
+        GLO RE
+        SHRC
+        STR R2
+        GHI RE
+        XOR
+        PHI RE
+        GLO RE                  ; low ^= low &lt;&lt; 7
+        SHR
+        LDI 0
+        SHRC
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        GHI RE                  ; low ^= high &gt;&gt; 1
+        SHR
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        STR R2                  ; high ^= low
+        GHI RE
+        XOR
+        PHI RE
+        DEC RF                  ; store the state, high byte first
+        STR RF
+        INC RF
+        GLO RE
+        STR RF
+        SEP R5
+SEED:   .db 0xAC, 0xE1
+; INCD: add one to the ASCII digit at RA, carrying left while there are
+; digits ('9' + 1 is '0' and one more to the left). RA moves left with
+; each carry. (SNAKE's INCD, unchanged.)
+INCD:   LDN RA
+        ADI 1
+        STR RA
+        XRI 0x3A
+        BNZ ID9
+        LDI 0x30
+        STR RA
+        DEC RA
+        LDN RA
+        SMI 0x30
+        BNF ID9
+        SMI 10
+        BDF ID9
+        BR INCD
+ID9:    SEP R5
+
+        .page
+DTAB:   .db 0xC0, 0x01, 0x40, 0xFF      ; grid step, low: up right down left
+        .db 0xFF, 0x00, 0x00, 0xFF      ;            high
+KEYTAB: .db 0xFF, 2, 0xFF, 0xFF, 3, 0xFF, 1, 0xFF   ; key -&gt; direction
+        .db 0xFF, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+ROUND0: .db 0, 0, 0, SPEED      ; no turns waiting; the timer
+        .db 1, HIGH(PSTART), LOW(PSTART), 0, 0, PTRAIL
+        .db 3, HIGH(CSTART), LOW(CSTART), 0, 0, CTRAIL
+BLK:    .db BLT_SRC, 0, HIGH(LIBRARY), LIBRARY &gt;&gt; 16, 0, 0, MAP &gt;&gt; 16, BLT_OP, 1
+
+INITREGS:
+        .db CTRL, 1, 0x80       ; reset the registers and palette
+        .db L0 + TYPE, 16       ; layer 0: the field
+        .db 0x07, 0x00          ; tiles at 2 bpp, scale x1
+        .db LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8)
+        .db 160, 0              ; STRIDE: 80 entries a map row
+        .db 0, 0, 0, 0          ; no scrolling
+        .db 0x40                ; PAL_OFFSET: bank b at 0x40 + 4 b
+        .db 60, 0               ; ROWS
+        .db L1 + TYPE, 1, 0x32  ; layer 1: text, 0 transparent
+        .db PAL_INDEX, 1, 0x40
+        .db PAL_DATA, 96        ; banks 0-7, four colors each
+        .db 0x06, 0x0A, 0x16, 0x26, 0x3A, 0x60, 0, 0, 0, 0, 0, 0
+        .db 0x06, 0x0A, 0x16, 0x30, 0x34, 0x40, 0x60, 0x68, 0x7C, 0xA8, 0xB0, 0xC4
+        .db 0x06, 0x0A, 0x16, 0x00, 0x38, 0x48, 0x00, 0x90, 0xB0, 0x70, 0xE8, 0xFF
+        .db 0x06, 0x0A, 0x16, 0x48, 0x1C, 0x00, 0xC0, 0x58, 0x00, 0xFF, 0xB8, 0x50
+        .db 0x06, 0x0A, 0x16, 0x00, 0x90, 0xB0, 0x90, 0xF0, 0xFF, 0xFF, 0xFF, 0xFF
+        .db 0x06, 0x0A, 0x16, 0xC0, 0x58, 0x00, 0xFF, 0xC8, 0x60, 0xFF, 0xFF, 0xFF
+        .db 0x06, 0x0A, 0x16, 0x60, 0x00, 0x00, 0xE0, 0x20, 0x20, 0xFF, 0xE0, 0x40
+        .db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        .db ADDR0, 3, LOW(TILES), HIGH(TILES), TILES &gt;&gt; 16
+        .db VDATA0, 32          ; tile 0, the floor: one dot
+        .db 0b01000000, 0b00000000
+        .db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        .db 0b00010101, 0b01010101      ; tile 1, a quarter of a block
+        .db 0b01111111, 0b11111111
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db 0b01111010, 0b10101010
+        .db ADDR0, 3, LOW(LIBRARY), HIGH(LIBRARY), LIBRARY &gt;&gt; 16
+        .db VDATA0, 64          ; the library: four map entries a type
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00  ; floor
+        .db 0x01, 0x10, 0x01, 0x14, 0x01, 0x18, 0x01, 0x1C  ; wall
+        .db 0x01, 0x20, 0x01, 0x24, 0x01, 0x28, 0x01, 0x2C  ; your trail
+        .db 0x01, 0x30, 0x01, 0x34, 0x01, 0x38, 0x01, 0x3C  ; the 1802's
+        .db 0x01, 0x40, 0x01, 0x44, 0x01, 0x48, 0x01, 0x4C  ; your head
+        .db 0x01, 0x50, 0x01, 0x54, 0x01, 0x58, 0x01, 0x5C  ; the 1802's
+        .db 0x01, 0x60, 0x01, 0x64, 0x01, 0x68, 0x01, 0x6C  ; a crash
+        .db 0x00, 0x70, 0x00, 0x70, 0x00, 0x70, 0x00, 0x70  ; the bar
+        .db BLT_SSTRIDE, 4, 4, 0, 160, 0        ; library rows 4 bytes apart
+        .db 0xFF
+TXTCLR: .db BLT_DST, 7, 0, 0, 0, 160, 0, 30, 0  ; the text map, 160 x 30
+        .db BLT_VALUE, 2, 0, 0  ; 0, and BLT_OP 0: fill
+        .db 0xFF
+MAPCLR: .db BLT_DST, 7, LOW(MAP), HIGH(MAP), MAP &gt;&gt; 16, 160, 0, 60, 0
+        .db BLT_VALUE, 2, 0, 0
+        .db 0xFF
+CELLREGS:
+        .db BLT_W, 4, 4, 0, 2, 0                ; a metacell: 4 bytes x 2 rows
+        .db 0xFF
+
+        .page
+T_BAR:  .db 0, 2, 0x0F, "YOU", 0
+        .db 0, 37, 0x0F, "TRAIL", 0
+        .db 0, 70, 0x0F, "1802", 0
+S_YOU:  .db 0, 6, 0x0E, "00", 0 ; rounds won, in ASCII digits
+S_CPU:  .db 0, 75, 0x0B, "00", 0
+        .db 0xFF
+M_NONE: .db 14, 28, 0x0F, "                        ", 0  ; all transparent
+M_START:
+        .db 14, 28, 0x4F, "    PRESS IN TO RIDE    ", 0
+M_YOU:  .db 14, 28, 0x4E, "   YOU WIN - PRESS IN   ", 0
+M_CPU:  .db 14, 28, 0x4B, "THE 1802 WINS - PRESS IN", 0
+M_DRAW: .db 14, 28, 0x4F, "   A DRAW - PRESS IN    ", 0</pre></div>
+ <p>The listing is long to type; the Copy button above it puts it on the clipboard for the emulator's editor, and Ctrl+Enter assembles and runs it from <code>0000</code>. The field appears with <code>YOU 00</code>, <code>TRAIL</code> and <code>1802 00</code> on the bar and <code>PRESS IN TO RIDE</code> in a blue box, and the display shows <code>00</code>. Press IN and both cycles set off. If you steer nothing, your cycle rides into the right-hand wall on its 34th move while the 1802's turns away from the left-hand one; the top row then reads <code>1802 01</code>, the box <code>THE 1802 WINS - PRESS IN</code>, and the display <code>01</code>. A round you win shows <code>YOU WIN - PRESS IN</code> and adds 1 to your side; if both cycles crash on the same move the box says <code>A DRAW - PRESS IN</code> and neither score moves.</p>
+ <figure>
+  <img src="img/ch17-budget/over.png" width="640" height="480" alt="The end of a round. The bar reads YOU 01 and 1802 00. A cyan trail fills most of the upper field in long loops and an orange trail most of the lower; a red crash cell sits among the orange near the bottom left, and a blue box in the middle reads YOU WIN - PRESS IN.">
+  <figcaption>The 1802 boxed itself in at the bottom left after 264 moves of the same round as the first picture.</figcaption>
+ </figure>
+</div></div></section>
+
+<section id="measure"><div class="wrap"><div class="col">
+ <h2>Measuring every frame</h2>
+ <p>The chapter's test plays TRAIL with a player of its own, a few lines of JavaScript that never reverses and, of the ways open, takes the one from which it can reach the most floor. Before each move the test reads the state from memory, works out what TRAIL's rules make of it, and after the move compares the grid, both directions, the seed and who crashed, then checks the map against the grid. Over ten rounds of 2,347 moves the test's player won nine and the 1802 one, every move followed the rules, and every frame fit with more than 750 instruction times to spare:</p>
+ <div class="bars">
+  <div class="bar"><span>A quiet frame of play</span><span class="t"><i style="width:4.9%"></i></span><span class="v"><b>92</b> 4.9%</span></div>
+  <div class="bar"><span>Taking the message away</span><span class="t"><i style="width:33.8%"></i></span><span class="v"><b>630</b> 33.8%</span></div>
+  <div class="bar"><span>A move, both straight on</span><span class="t"><i style="width:39.9%"></i></span><span class="v"><b>745</b> 39.9%</span></div>
+  <div class="bar"><span>A move with a coin toss</span><span class="t"><i style="width:54.5%"></i></span><span class="v"><b>1,018</b> 54.5%</span></div>
+  <div class="bar"><span>The worst frame in ten rounds</span><span class="t"><i style="width:59.5%"></i></span><span class="v"><b>1,109.5</b> 59.5%</span></div>
+  <div class="bar over"><span>A new field (<code>NEWRND</code>)</span><span class="t"><i style="width:100%"></i></span><span class="v"><b>56,248</b> 3014%</span></div>
+ </div>
+ <p>The parts of a move, measured with their calls, account for the 745. A quiet frame is 92. <code>MOVE</code> is 650, and three more instruction times go on reloading the timer and on the <code>BZ PLAY</code> after the call. Inside <code>MOVE</code>, <code>THINK</code> is 106 and the two <code>ADV</code>s 220 each, of which each spends 154 on its two <code>DRAWP</code>s; the remaining 104 go on <code>MOVE</code>'s own call, the queue, your step and testing the two next cells. A turn of yours costs only 13 more than a move straight on, the price of taking it off the queue. Every frame above 1,000 is one of two kinds. At 1,017 and 1,018 the 1802 turns on a coin toss, and at up to 1,109.5 a round ends, with the crash's move and <code>OVER</code> in one frame.</p>
+ <p>One bar runs off the end. <code>NEWRND</code>, which builds and draws the field for a round, costs 56,248 instruction times, 30.1 frames, and three fifths of it is <code>FIELD</code>. It runs between rounds, after you press IN and before the cycles move, so it delays the start by half a second and costs nothing during play. SNAKE draws each new level behind a closed window, the iris of chapter 16, so that nobody watches the field being built.</p>
+ <p>These are the model's figures, and the model's blitter finishes each blit at once. On the card a blit takes time the specification leaves open. <code>DRAWC</code> and <code>DRAWP</code> poll <code>BUSY</code> before writing, so they stay correct, but a draw that finds the blitter still busy waits, and those waits are not in the numbers above. How long they are is a thing to measure on the card; the worst frame here leaves 756.5 instruction times for them.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>A frame in which both cycles go straight costs 745 instruction times and a quiet frame 92. Using the measured costs above (<code>MOVE</code> 650, <code>THINK</code> 106, <code>ADV</code> 220, <code>DRAWP</code> 77), account for the difference, and say how much of it is drawing.</p>
+   <details><summary>Answer</summary><p>745 − 92 = 653: <code>MOVE</code> with its call is 650, and 3 instruction times are the move frame's extra instructions in <code>PLAY</code> (the <code>BNZ PLAY</code> not taken, <code>LDI SPEED</code>, <code>STR RD</code>, and the <code>BZ PLAY</code> after the call, against the taken <code>BNZ</code> of a quiet frame). <code>MOVE</code> = 106 for <code>THINK</code> + 2 × 220 for the two <code>ADV</code>s + 104 for the rest. The drawing is the four <code>DRAWP</code>s, 4 × 77 = 308, under half of the move.</p></details></li>
+  <li><p>Explain why TRAIL needs a queue of two turns, giving a sequence of keys that a single "wanted direction" would get wrong.</p>
+   <details><summary>Answer</summary><p>Keys are read every frame but used every sixth, so two can arrive before one move. Heading right, 9 and then 4 in the same tenth of a second mean "up one, then left". With one place, the 4 finds the place taken by the up and is lost, or, if it may replace the up, is checked against the cycle's real direction, right, and refused as a reversal; either way the cycle goes up twice. If it replaces the up unchecked, the cycle turns back into its own trail. With two places, both are kept and used on the next two moves.</p></details></li>
+  <li><p>You have won 3 rounds and the 1802 12. What do the top row and the hex display show?</p>
+   <details><summary>Answer</summary><p>The bar reads <code>YOU 03</code> and <code>1802 12</code>, and the display shows <code>32</code>: <code>SHOWSC</code> takes the last ASCII digit of each score, <code>0x33</code> and <code>0x32</code>, and keeps the low four bits of each.</p></details></li>
+  <li><p>Change TRAIL so that each round is faster than the one before: 8 frames a move in the first round, one fewer each round after, and never fewer than 3. The speed becomes a variable; decide where it is changed so that it cannot change in the middle of a round.</p>
+   <details><summary>A solution</summary>
+    <p><code>V_SPEED</code> joins the variables, <code>MAIN</code> sets it to 9, and <code>NEWRND</code>, which runs once before every round, takes one off down to 3 and loads the timer with it. The play loop reloads the timer from <code>V_SPEED</code> instead of from the constant. The rest of <code>ex4-speed.asm</code> is <code>trail.asm</code> unchanged; the test measures the frames between the first two moves of seven rounds and finds 8, 7, 6, 5, 4, 3 and 3.</p>
+    <div class="listing" data-from="ex4-speed.asm" data-cap="Exercise 17.4, a solution (excerpt from ex4-speed.asm). The end of NEWRND."><pre>        LDI V_SPEED             ; a frame faster than the last round,
+        PLO RD
+        LDN RD
+        SMI FASTEST + 1
+        BNF NR2                 ; down to FASTEST
+        LDN RD
+        SMI 1
+        STR RD
+NR2:    LDN RD
+        PLO RE
+        LDI V_TIMER
+        PLO RD
+        GLO RE
+        STR RD
+        SEP R5</pre></div>
+    <div class="listing" data-from="ex4-speed.asm" data-cap="Exercise 17.4, a solution (excerpt from ex4-speed.asm). The timer's reload in PLAY."><pre>PL2:    LDI V_TIMER
+        PLO RD
+        LDN RD
+        SMI 1
+        STR RD
+        BNZ PLAY
+        LDI V_SPEED
+        PLO RD
+        LDN RD
+        PLO RE
+        LDI V_TIMER
+        PLO RD
+        GLO RE
+        STR RD
+        SEP R4
+        .db HIGH(MOVE), LOW(MOVE)
+        BZ PLAY</pre></div>
+   </details></li>
+  <li><p>Suppose the 1802's cycle started at row 20, column 33 instead of 34. What can now happen that <code>MOVE</code> does not handle, and what does the program do when it happens? What would <code>MOVE</code> need?</p>
+   <details><summary>Answer</summary><p>The distance between the heads starts at 10 + 28 = 38, which is even, so both cycles can head into the same empty cell on one move. Each sees floor ahead and neither crashes; <code>ADV</code> makes the cell your head and then the 1802's head, so the grid and the screen show one cycle where there are two, and next move both ride on from the same cell. <code>MOVE</code> needs to compare the two next cells after testing them and, if they are equal, set both crash bits.</p></details></li>
+  <li><p>The model's blitter finishes at once. On the card, what happens to TRAIL's frame times, and to its correctness, if a blit takes a long time? Which routine is the first to wait?</p>
+   <details><summary>Answer</summary><p>Correctness is unaffected: every routine that writes blitter registers waits for <code>BUSY</code> to clear first (<code>DRAWC</code>, <code>DRAWP</code> inline, <code>CLEAR</code> and <code>CLEARM</code> through <code>BWAIT</code>). The time is added to the frame in which the wait happens. In a move, the second <code>DRAWP</code> of the first <code>ADV</code> is the first that can find the blitter busy, since it follows the first blit closely; after the last blit of a move, the next comes with the next move, six frames later.</p></details></li>
+  <li><p>Harder. Give the 1802 a better strategy: at every move it takes, of ahead, left and right, the way with the longest straight run of floor (ties go ahead, then left). Count what that costs, show that doing it inside <code>MOVE</code> could overrun the frame, and make it fit.</p>
+   <details><summary>A solution</summary>
+    <p>Counting a run with <code>NEXTP</code> costs 149 + 27 n instruction times for a run of n cells, measured, and a run along a row can be 37 cells, 1,148. Three runs from one cell can add up to 63 cells, 2,148 instruction times, more than a frame on their own, before the rest of the move. The grid changes only in <code>MOVE</code>, though, so the three runs are the same in any frame between two moves, and the play loop has five quiet frames in which to count them. <code>ex7-smart.asm</code> counts the run ahead when the timer reads 3, left at 2 and right at 1, one <code>LOOK</code> a frame into <code>V_RUN</code>, and its <code>THINK</code> only compares the three, for 168. Its worst frame in ten rounds against the test's player is 1,164, and it wins all ten.</p>
+    <div class="listing" data-from="ex7-smart.asm" data-cap="Exercise 17.7, a solution (excerpt from ex7-smart.asm). The play loop gives the three frames before a move one look each."><pre>PL2:    LDI V_TIMER
+        PLO RD
+        LDN RD
+        SMI 1
+        STR RD
+        BZ PL3
+        SMI 4
+        BDF PLAY                ; 5 and 4: nothing to do
+        LDN RD
+        SDI 3                   ; 3, 2, 1: look ahead, left, right
+        SEP R4
+        .db HIGH(LOOK), LOW(LOOK)
+        BR PLAY
+PL3:    LDI SPEED
+        STR RD
+        SEP R4
+        .db HIGH(MOVE), LOW(MOVE)
+        BZ PLAY</pre></div>
+    <div class="listing" data-from="ex7-smart.asm" data-cap="Exercise 17.7, a solution (excerpt from ex7-smart.asm). THINK compares; LOOK counts; WAYDIR turns ahead, left or right into a direction."><pre>; THINK: of ahead, left and right, the way with the longest run of
+; floor, as LOOK counted them (a tie goes ahead, then left). Sets
+; V_CDIR and V_CNEXT. Uses R8, R9, RA.
+THINK:  LDI V_RUN
+        PLO RD
+        LDA RD
+        PLO R8                  ; the longest run so far, ahead,
+        LDI 0
+        PHI R8                  ; and which way: 0 ahead, 1 left, 2 right
+        LDN RD
+        STR R2
+        GLO R8
+        SM                      ; DF = 0 if left's run is longer
+        BDF TK1
+        LDN RD
+        PLO R8
+        LDI 1
+        PHI R8
+TK1:    INC RD
+        LDN RD
+        STR R2
+        GLO R8
+        SM
+        BDF TK2
+        LDN RD
+        PLO R8
+        LDI 2
+        PHI R8
+TK2:    GHI R8
+        SEP R4
+        .db HIGH(WAYDIR), LOW(WAYDIR)
+        LDI V_CDIR
+        PLO RD
+        GLO R8
+        STR RD
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        GLO R8
+        SEP R0
+        LDI V_CNEXTH
+        PLO RD
+        GHI R9
+        STR RD
+        INC RD
+        GLO R9
+        STR RD
+        SEP R5
+
+; LOOK: count the floor cells in a straight line from the 1802's head,
+; D = 0 ahead, 1 to its left, 2 to its right; into V_RUN + D.
+; Uses R8, R9, RA, RB, RC.
+LOOK:   PLO RC
+        SEP R4
+        .db HIGH(WAYDIR), LOW(WAYDIR)
+        SEP R4
+        .db HIGH(CHEAD9), LOW(CHEAD9)
+        LDI 0
+        PHI R8                  ; the count
+LK1:    GLO R8
+        SEP R0
+        LDN R9
+        BNZ LK2
+        GHI R8
+        ADI 1
+        PHI R8
+        BR LK1
+LK2:    GLO RC
+        ADI V_RUN
+        PLO RD
+        GHI R8
+        STR RD
+        SEP R5
+
+; WAYDIR: R8.0 = the direction that is way D (0 ahead, 1 left, 2 right)
+; for the 1802's cycle. Uses RA.
+WAYDIR: ADI LOW(WAYS)
+        PLO RA
+        LDI HIGH(WAYS)
+        ADCI 0
+        PHI RA
+        LDI V_CDIR
+        PLO RD
+        LDN RD
+        STR R2
+        LDN RA
+        ADD
+        ANI 3
+        PLO R8
+        SEP R5</pre></div>
+   </details></li>
+ </ol>
+ <p>Chapter 18 reads SNAKE, which is TRAIL's structure with more in every part: the same grid at <code>0x7000</code> and variables at <code>0x7800</code>, the same <code>WAITVB</code>, <code>KEYED</code> and <code>NEXTP</code>, <code>TURN</code> with its pause key, <code>DRAWP</code> on R1 with a group number for its larger library, five dirty fields instead of three, and a demo player whose thinking is the reason its worst frame comes much closer to 1,866.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch16-blitter.html" rel="prev">← Chapter 16: The blitter and the window</a> · <a href="index.html">Contents</a> · <a href="snake.html" rel="next">Chapter 18: Inside SNAKE →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch17-budget/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

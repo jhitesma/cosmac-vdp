@@ -1,0 +1,3392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiles, maps and layers · Programming the 1802</title>
+<meta name="claude:search" content="Tiles, maps and layers · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 15 of a book on programming the RCA CDP1802 on an AVI ELF II: the COSMAC VDP's tile layers, 4 bpp tile patterns, map entries with flips and palette banks, maps that repeat, scrolling, two layers with transparency, a figure made of tiles, and text cut from the card's font.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+table.map td,table.map th{font:13px/1.4 "JetBrains Mono",monospace;text-align:center;padding:5px 6px}
+figure img.px{image-rendering:pixelated;max-width:100%;height:auto}
+details > .listing{margin-top:14px}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 15 · Part III: Video</div>
+    <h1>Tiles, maps and layers</h1>
+    <p class="stand">A tile layer builds the picture from 8 × 8 pieces and a map that says which piece goes where. The programs cover all 640 × 480 pixels with 288 bytes, recolor every shape drawn in one palette bank by rewriting 9 bytes of palette, walk a figure over a floor on a second layer and make <b>text out of the card's own font</b>.</p>
+   </div>
+   <figure class="shot">
+    <img src="img/ch15-tiles/tiletext.png" width="640" height="480" alt="Four lines of text in white, peach, lime and light grey over a floor of dark grey stones laid like bricks: TILES, MAPS AND LAYERS; EVERY LETTER IS TWO 8 X 8 TILES; CUT FROM THE CARD'S OWN FONT; GLYPHS 32 TO 95: 128 TILES.">
+    <figcaption>tiletext.asm: the floor is an 8 × 8 map on layer 0 that the card repeats; the letters are tiles on layer 1, made by the 1802 from the font in VRAM.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#pieces">Tiles</a><a href="#entry">The map entry</a><a href="#floor">A floor</a><a href="#drawing">Drawing tiles</a><a href="#drift">Scrolling</a><a href="#banks">Palette banks</a><a href="#layers">Two layers</a><a href="#text">Text from the font</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="pieces"><div class="wrap"><div class="col">
+ <h2>A screen from pieces</h2>
+ <p>Chapter 14 drew every pixel, and its arithmetic was unkind to a CPU that sends one byte per instruction. A 160 × 120 bitmap at 8 bpp is 19,200 bytes. The whole screen at 640 × 480 and 4 bpp would be 153,600, and <code>STREAM</code> from chapter 12, the fastest way the book has of moving bytes to the card, needs 13 instruction times for every 8 of them, so one picture would take 249,600 instruction times, 2.23 seconds of the 1802 doing nothing else. The pictures a game shows are rarely that varied, though. A floor is one stone drawn over and over, and a line of text is a few dozen letter shapes repeated in different orders. The card's third kind of layer is built for that. A tile layer (<code>TYPE</code> 3) divides its picture into cells of 8 × 8 pixels. The pixels of each different cell, a <em>tile</em>, are stored once in VRAM, and a <em>map</em> holds one two-byte entry per cell saying which tile goes there. The 1802 draws by writing map entries, and the card goes from entry to tile to pixels for every line of every frame.</p>
+ <p>A tile has the color depth of its layer, chosen by bits 3-2 of <code>TYPE</code> exactly as for a bitmap, so it has 1, 2, 4 or 8 bits a pixel. It is eight rows of eight pixels, top row first, each row <em>bpp</em> bytes long with the leftmost pixel in the most significant bits, the packing chapter 14's bitmaps use. So a tile is 8 × bpp bytes, and tile number <i>t</i> of a layer starts at</p>
+ <p style="text-align:center"><code>PATTERN</code> × 256 + <i>t</i> × 8 × bpp</p>
+ <p>in VRAM. <code>PATTERN</code> is the two layer registers at offsets +5 and +6, and it holds bits 8-23 of the address of tile 0, so a layer's tiles start on a 256-byte boundary. Every program here except exercise 6's keeps its tiles at <code>0x10000</code>, which makes <code>PATTERN</code> <code>0x0100</code>, written as a low byte <code>0x00</code> and a high byte <code>0x01</code>. The maps go below that, layer 1's at <code>0x04000</code> and layer 0's at <code>0x08000</code>, the same plan of VRAM as SNAKE's, and the power-on text map at <code>0x00000</code> and the two fonts at the top of VRAM are left where they are.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Depth</th><th>Bytes a row</th><th>Bytes a tile</th><th>Colors in a tile</th><th>1,024 tiles take</th></tr></thead>
+  <tbody>
+   <tr><td>1 bpp</td><td>1</td><td>8</td><td>2</td><td>8 KB</td></tr>
+   <tr><td>2 bpp</td><td>2</td><td>16</td><td>4</td><td>16 KB</td></tr>
+   <tr><td>4 bpp</td><td>4</td><td>32</td><td>16</td><td>32 KB</td></tr>
+   <tr><td>8 bpp</td><td>8</td><td>64</td><td>256</td><td>64 KB</td></tr>
+  </tbody>
+ </table></div>
+ <p>The programs work at 4 bpp, as SNAKE does. Sixteen colors a tile is enough for shading, and at that depth a tile can be read straight off a listing, because a byte holds two pixels and each hex digit of the byte is one of them. A row of a tile is four bytes, eight hex digits, eight pixels. Figure 15.1 is tile 1 of the floor built below, the top left corner of a stone, with the digit of each pixel drawn inside it and the bytes of each row beside it.</p>
+ <figure>
+  <svg viewBox="0 0 640 300" role="img" aria-label="Tile 1 of the floor, a stone's corner, as 8 by 8 pixels drawn in their grey levels with the hex digit of each pixel inside it. Beside each row are its four bytes: 00 00 00 00, then 0A AA AA AA, 0A 66 66 66, 0A 65 55 55, and 0A 65 44 44 four times. Each hex digit of a byte is one pixel.">
+<rect x="40" y="16" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="56.5" y="38" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="73" y="16" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="89.5" y="38" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="106" y="16" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="122.5" y="38" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="139" y="16" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="155.5" y="38" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="172" y="16" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="188.5" y="38" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="205" y="16" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="221.5" y="38" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="238" y="16" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="254.5" y="38" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="271" y="16" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="287.5" y="38" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<text x="330" y="38" font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor">00 00 00 00</text>
+<rect x="40" y="49" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="56.5" y="71" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="73" y="49" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="89.5" y="71" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="106" y="49" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="122.5" y="71" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="139" y="49" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="155.5" y="71" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="172" y="49" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="188.5" y="71" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="205" y="49" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="221.5" y="71" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="238" y="49" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="254.5" y="71" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="271" y="49" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="287.5" y="71" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<text x="330" y="71" font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor">0A AA AA AA</text>
+<rect x="40" y="82" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="56.5" y="104" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="73" y="82" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="89.5" y="104" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="106" y="82" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="122.5" y="104" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="139" y="82" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="155.5" y="104" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="172" y="82" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="188.5" y="104" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="205" y="82" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="221.5" y="104" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="238" y="82" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="254.5" y="104" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="271" y="82" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="287.5" y="104" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<text x="330" y="104" font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor">0A 66 66 66</text>
+<rect x="40" y="115" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="56.5" y="137" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="73" y="115" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="89.5" y="137" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="106" y="115" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="122.5" y="137" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="139" y="115" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="155.5" y="137" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<rect x="172" y="115" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="188.5" y="137" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<rect x="205" y="115" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="221.5" y="137" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<rect x="238" y="115" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="254.5" y="137" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<rect x="271" y="115" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="287.5" y="137" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<text x="330" y="137" font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor">0A 65 55 55</text>
+<rect x="40" y="148" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="56.5" y="170" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="73" y="148" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="89.5" y="170" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="106" y="148" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="122.5" y="170" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="139" y="148" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="155.5" y="170" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<rect x="172" y="148" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="188.5" y="170" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="205" y="148" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="221.5" y="170" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="238" y="148" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="254.5" y="170" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="271" y="148" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="287.5" y="170" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<text x="330" y="170" font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor">0A 65 44 44</text>
+<rect x="40" y="181" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="56.5" y="203" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="73" y="181" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="89.5" y="203" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="106" y="181" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="122.5" y="203" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="139" y="181" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="155.5" y="203" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<rect x="172" y="181" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="188.5" y="203" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="205" y="181" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="221.5" y="203" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="238" y="181" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="254.5" y="203" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="271" y="181" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="287.5" y="203" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<text x="330" y="203" font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor">0A 65 44 44</text>
+<rect x="40" y="214" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="56.5" y="236" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="73" y="214" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="89.5" y="236" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="106" y="214" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="122.5" y="236" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="139" y="214" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="155.5" y="236" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<rect x="172" y="214" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="188.5" y="236" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="205" y="214" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="221.5" y="236" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="238" y="214" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="254.5" y="236" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="271" y="214" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="287.5" y="236" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<text x="330" y="236" font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor">0A 65 44 44</text>
+<rect x="40" y="247" width="33" height="33" fill="rgb(8,8,8)" stroke="#888" stroke-width=".5"/>
+<text x="56.5" y="269" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">0</text>
+<rect x="73" y="247" width="33" height="33" fill="rgb(108,108,108)" stroke="#888" stroke-width=".5"/>
+<text x="89.5" y="269" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">A</text>
+<rect x="106" y="247" width="33" height="33" fill="rgb(68,68,68)" stroke="#888" stroke-width=".5"/>
+<text x="122.5" y="269" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">6</text>
+<rect x="139" y="247" width="33" height="33" fill="rgb(58,58,58)" stroke="#888" stroke-width=".5"/>
+<text x="155.5" y="269" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">5</text>
+<rect x="172" y="247" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="188.5" y="269" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="205" y="247" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="221.5" y="269" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="238" y="247" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="254.5" y="269" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<rect x="271" y="247" width="33" height="33" fill="rgb(48,48,48)" stroke="#888" stroke-width=".5"/>
+<text x="287.5" y="269" font-family="JetBrains Mono, monospace" font-size="14" fill="#fff" text-anchor="middle">4</text>
+<text x="330" y="269" font-family="JetBrains Mono, monospace" font-size="16" fill="currentColor">0A 65 44 44</text>
+<path d="M40 294 h66" stroke="#3aa655" stroke-width="2"/>
+<text x="40" y="312" font-family="Literata, serif" font-size="13" fill="currentColor">one byte: two pixels</text>
+<text x="470" y="38" font-family="Literata, serif" font-size="13" fill="currentColor" opacity=".8">row 0, mortar</text>
+<text x="470" y="170" font-family="Literata, serif" font-size="13" fill="currentColor" opacity=".8">4 bytes a row,</text>
+<text x="470" y="203" font-family="Literata, serif" font-size="13" fill="currentColor" opacity=".8">32 a tile</text>
+</svg>
+  <figcaption>Figure 15.1. A 4 bpp tile is 32 bytes, four to a row. Each hex digit is one pixel's value; here 0 is the mortar, A the stone's lit edge and 4 its face.</figcaption>
+ </figure>
+ <p>A tile's pixel values are not colors yet. What a value becomes depends on the map entry that uses the tile and on the layer's <code>PAL_OFFSET</code>, which is the subject of the next section, and it is the reason one tile can appear in many colors on the same screen.</p>
+</div></div></section>
+
+<section id="entry"><div class="wrap"><div class="col">
+ <h2>The map entry</h2>
+ <p>A map is a rectangle of entries, two bytes each, stored a row at a time from the layer's <code>BASE</code>. Each entry is a 16-bit number stored low byte first, which is the order the card reads two-byte values in everywhere, and the opposite of the order the 1802's own <code>.db HIGH(x), LOW(x)</code> address pairs use. A text map's two bytes are a character and an attribute, read separately. A tile map's two bytes make one number, laid out as figure 15.2 shows.</p>
+ <figure>
+  <svg viewBox="0 0 640 210" role="img" aria-label="A map entry is 16 bits: bits 15 to 12 the palette bank, bit 11 vertical flip, bit 10 horizontal flip, bits 9 to 0 the tile number. The example 0x1405 is bank 1, horizontal flip, tile 5; in VRAM its low byte 05 comes first, then 14.">
+<path d="M26 30 H170" stroke="#3aa655" stroke-width="3"/>
+<text x="98.0" y="22" font-family="Literata, serif" font-size="15" fill="currentColor" text-anchor="middle">bank</text>
+<path d="M174 30 H207" stroke="#3aa655" stroke-width="3"/>
+<text x="190.5" y="22" font-family="Literata, serif" font-size="15" fill="currentColor" text-anchor="middle">V</text>
+<path d="M211 30 H244" stroke="#3aa655" stroke-width="3"/>
+<text x="227.5" y="22" font-family="Literata, serif" font-size="15" fill="currentColor" text-anchor="middle">H</text>
+<path d="M248 30 H614" stroke="#3aa655" stroke-width="3"/>
+<text x="431.0" y="22" font-family="Literata, serif" font-size="15" fill="currentColor" text-anchor="middle">tile</text>
+<rect x="24" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="42.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="42.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">15</text>
+<rect x="61" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="79.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="79.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">14</text>
+<rect x="98" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="116.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="116.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">13</text>
+<rect x="135" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="153.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">1</text>
+<text x="153.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">12</text>
+<rect x="172" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="190.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="190.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">11</text>
+<rect x="209" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="227.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">1</text>
+<text x="227.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">10</text>
+<rect x="246" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="264.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="264.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">9</text>
+<rect x="283" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="301.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="301.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">8</text>
+<rect x="320" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="338.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="338.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">7</text>
+<rect x="357" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="375.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="375.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">6</text>
+<rect x="394" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="412.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="412.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">5</text>
+<rect x="431" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="449.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="449.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">4</text>
+<rect x="468" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="486.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="486.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">3</text>
+<rect x="505" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="523.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">1</text>
+<text x="523.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">2</text>
+<rect x="542" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="560.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">0</text>
+<text x="560.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">1</text>
+<rect x="579" y="40" width="37" height="40" fill="none" stroke="currentColor" stroke-width="1"/>
+<text x="597.5" y="67" font-family="JetBrains Mono, monospace" font-size="17" fill="currentColor" text-anchor="middle">1</text>
+<text x="597.5" y="98" font-family="JetBrains Mono, monospace" font-size="11" fill="currentColor" text-anchor="middle" opacity=".65">0</text>
+<path d="M320 36 V112" stroke="currentColor" stroke-dasharray="4 4" opacity=".6"/>
+<text x="172" y="132" font-family="JetBrains Mono, monospace" font-size="15" fill="currentColor" text-anchor="middle">high byte 0x14</text>
+<text x="468" y="132" font-family="JetBrains Mono, monospace" font-size="15" fill="currentColor" text-anchor="middle">low byte 0x05</text>
+<text x="320" y="170" font-family="Literata, serif" font-size="15" fill="currentColor" text-anchor="middle">0x1405: tile 5, flipped left for right, in bank 1.</text>
+<text x="320" y="194" font-family="Literata, serif" font-size="15" fill="currentColor" text-anchor="middle">In VRAM the low byte comes first: <tspan font-family="JetBrains Mono, monospace">05 14</tspan>.</text>
+</svg>
+  <figcaption>Figure 15.2. A tile map entry (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">SPEC</a> 2.2). The ten tile bits reach tiles 0-1023; the high byte also carries the flips and the bank.</figcaption>
+ </figure>
+ <p>The tile number has ten bits, so one layer can use up to 1,024 different tiles, 32 KB of patterns at 4 bpp. The two flip bits reverse the tile as it is drawn. Bit 10 swaps left and right, bit 11 top and bottom, and both together turn the tile half a revolution. A corner that faces four ways therefore needs only one tile. There is no quarter turn, though, so an arrow that points four ways needs two, one pointing across and one pointing down. Flipping costs the card nothing and costs VRAM nothing, which makes symmetry the first thing to look for when a picture is cut into tiles.</p>
+ <p>The top four bits are the <em>palette bank</em>. At 4 bpp the card adds 16 × bank to the pixel's value, then the layer's <code>PAL_OFFSET</code>, and takes the result modulo 256 as the palette entry. A pixel of value <i>v</i> in an entry of bank <i>b</i>, on a layer with offset <i>o</i>, shows</p>
+ <p style="text-align:center">palette entry (<i>o</i> + 16 <i>b</i> + <i>v</i>) mod 256</p>
+ <p>At 2 bpp the bank is worth 4 entries and at 1 bpp 2, so that each bank there is as wide as a tile's own range of values. At 8 bpp the pixel already names an entry and the bank is ignored. A bank at 4 bpp is sixteen consecutive palette entries, bank 0 is entries 0-15, bank 1 is 16-31 and bank 15 is 240-255, and the sixteen banks together are the whole palette. When the layer's <code>TYPE</code> has bit 5 set, a pixel whose raw value is 0 is transparent. The card tests <i>v</i> before the bank and the offset are added, so value 0 is transparent in every bank.</p>
+ <p>From the 1802 an entry is two <code>OUT 2</code>s to <code>VDATA0</code>, the low byte and then the high. In practice the high byte is nearly always a constant of the program. Tile 5 in bank 1 flipped left for right is <code>0x1405</code>, written as <code>0x05</code> then <code>0x14</code>, and a program that keeps 16 × bank + 4 × H + 8 × V in a register half never shifts anything at run time. The tile number rarely needs its two high bits either, because a small program uses fewer than 256 tiles.</p>
+ <p>How much map there is comes from two layer registers that chapter 14 used for bitmaps. <code>STRIDE</code> is the length of a map row in bytes, so the map is <code>STRIDE</code> / 2 entries wide, and <code>ROWS</code> is its height in entries. Zero in either means the natural size, enough to cover the window; for a tile layer at ×1 that is 80 entries across (<code>STRIDE</code> 160) and 60 down. The card does not stop at the edge of a smaller map. It takes the layer's pixel coordinates modulo the map's width and height in pixels, so a map that is smaller than the window repeats across it and down it, and <code>SCROLL_X</code> and <code>SCROLL_Y</code> move that pattern under the window with the same wrap.</p>
+</div></div></section>
+
+<section id="floor"><div class="wrap"><div class="col">
+ <h2>A floor that repeats</h2>
+ <p>The floor of SNAKE is an 8 × 8 map, 128 bytes, on layer 0, and the card repeats it over the whole screen. <code>floor.asm</code> builds one of its own. A stone is 32 × 32 pixels, four tiles by four, and is made of only four different tiles, which are a corner, a top edge, a left edge and the inside. The other corners and edges are the same tiles flipped. Below the stones' first row the next row is moved over by half a stone, as bricks are laid, so the pattern repeats only after two rows of stones and the map has to be two stones high. It is two stones wide as well, 8 × 8 entries and 64 × 64 pixels, the size of SNAKE's floor map; a map one stone wide, 4 × 8 entries, would draw the same floor in 64 bytes.</p>
+ <div class="listing" data-file="floor.asm" data-cap="Listing 15.1, floor.asm. Five tiles (tile 0 blank) and an 8 × 8 map make a floor that covers the screen; the program stops at IDL once it is loaded."><pre>; floor.asm (chapter 15): a stone floor from four 4 bpp tiles and an
+; 8 x 8 map on layer 0, which the card repeats over the whole screen:
+; 160 bytes of tiles and 128 bytes of map make 640 x 480 pixels.
+
+TILES   = 0x10000               ; tile patterns, 32 bytes each
+NTILES  = 5                     ; tile 0 blank, 1-4 the floor
+L0MAP   = 0x08000               ; layer 0's map
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)         ; the registers first: the reset
+        PHI RA                  ; also restores the palette
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(TILES)         ; the tiles into VRAM
+        PHI RC
+        LDI LOW(TILES)
+        PLO RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORT)
+        PHI RA
+        LDI LOW(FLOORT)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI NTILES * 32 / 8     ; 32 bytes a tile
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L0MAP)         ; the map
+        PHI RC
+        LDI LOW(L0MAP)
+        PLO RC
+        LDI L0MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORM)
+        PHI RA
+        LDI LOW(FLOORM)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 128 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+DONE:   IDL
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; Tile patterns, 4 bpp: a row is 4 bytes and each hex digit is a pixel
+FLOORT: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; tile 0: blank
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 1: a stone's corner
+        .db 0x0A, 0xAA, 0xAA, 0xAA
+        .db 0x0A, 0x66, 0x66, 0x66
+        .db 0x0A, 0x65, 0x55, 0x55
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 2: its top edge
+        .db 0xAA, 0xAA, 0xAA, 0xAA
+        .db 0x66, 0x66, 0x66, 0x66
+        .db 0x55, 0x55, 0x55, 0x55
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44 ; tile 3: its left edge
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44 ; tile 4: inside
+        .db 0x44, 0x34, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x54
+        .db 0x45, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x34, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x34, 0x44, 0x45, 0x44
+        .db 0x44, 0x44, 0x44, 0x43
+; The map, 8 x 8 entries of 2 bytes, low byte first: the tile, then
+; 0x04 for a horizontal flip, 0x08 vertical, 0x0C both. Rows 4-7 are
+; rows 0-3 moved two columns, so the stones are laid like bricks.
+FLOORM: .db 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C
+        .db 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08
+
+SETUP:  .db CTRL, 1, 0x80       ; reset the card's registers
+        .db L0, 16              ; layer 0, all 16 registers:
+        .db 0x0B, 0x00          ; TYPE tile, 4 bpp; SCALE x1
+        .db LOW(L0MAP), HIGH(L0MAP), L0MAP &gt;&gt; 16 ; BASE: the map
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN: address bits 8-23
+        .db 16, 0               ; STRIDE: 8 entries a row
+        .db 0, 0, 0, 0          ; SCROLL_X, SCROLL_Y
+        .db 232                 ; PAL_OFFSET: the grey ramp
+        .db 8, 0                ; ROWS: 8, then the map repeats
+        .db L1 + TYPE, 1, 0     ; layer 1, the text screen, off
+        .db 0xFF</pre></div>
+ <p>Type it in, or paste it, and press Ctrl+Enter. The text screen disappears and the card shows grey stones laid like bricks, 20 across and 15 down, and the 1802 stops at <code>IDL</code>. The program and its data come to 496 bytes, and the floor itself is 288 of them, the 160 bytes of tiles at <code>FLOORT</code> and the 128 of map at <code>FLOORM</code>.</p>
+ <p><code>MAIN</code> writes the register table first because its first entry writes <code>CTRL</code> with bit 7 set, which restores every register of the card to its power-on value (SPEC 5), palette included, so a program that changes the palette, as the later ones here do, has to make its changes after the reset. The reset also turns the power-on text screen on again on layer 1, and the table's last entry turns it off. The layer registers are shadowed, so the new layer 0 appears at the next vertical blank, and <code>SETADDR</code> and <code>STREAM</code> then load the tiles and the map. Everything from <code>MAIN</code> to <code>IDL</code> takes 807 instruction times, less than half a frame.</p>
+ <p>Layer 0's sixteen registers are one entry of the table. <code>TYPE</code> <code>0x0B</code> is binary <code>0000 1011</code>, which is 3 in bits 1-0 for a tile layer, 2 in bits 3-2 for 4 bpp, and bit 5 clear, because nothing lies under layer 0 for a transparent pixel to show. <code>SCALE</code> 0 is ×1 both ways, so a tile is 8 × 8 screen pixels. <code>BASE</code> is the map's address in three bytes, low first, and <code>PATTERN</code> is <code>LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8)</code>, the assembler's way of writing bits 8-23 of <code>0x10000</code>. <code>STRIDE</code> 16 makes the map 8 entries wide and <code>ROWS</code> 8 makes it 8 high. The table below is the map as the stones see it, each entry's tile number with H and V for its flips.</p>
+ <div class="scroll"><table class="map">
+  <thead>
+   <tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
+  </thead>
+  <tbody>
+   <tr><th>0</th><td>1</td><td>2</td><td>2</td><td>1H</td><td>1</td><td>2</td><td>2</td><td>1H</td></tr>
+   <tr><th>1</th><td>3</td><td>4</td><td>4</td><td>3H</td><td>3</td><td>4</td><td>4</td><td>3H</td></tr>
+   <tr><th>2</th><td>3</td><td>4</td><td>4</td><td>3H</td><td>3</td><td>4</td><td>4</td><td>3H</td></tr>
+   <tr><th>3</th><td>1V</td><td>2V</td><td>2V</td><td>1HV</td><td>1V</td><td>2V</td><td>2V</td><td>1HV</td></tr>
+   <tr><th>4</th><td>2</td><td>1H</td><td>1</td><td>2</td><td>2</td><td>1H</td><td>1</td><td>2</td></tr>
+   <tr><th>5</th><td>4</td><td>3H</td><td>3</td><td>4</td><td>4</td><td>3H</td><td>3</td><td>4</td></tr>
+   <tr><th>6</th><td>4</td><td>3H</td><td>3</td><td>4</td><td>4</td><td>3H</td><td>3</td><td>4</td></tr>
+   <tr><th>7</th><td>2V</td><td>1HV</td><td>1V</td><td>2V</td><td>2V</td><td>1HV</td><td>1V</td><td>2V</td></tr>
+  </tbody>
+ </table></div>
+ <p>Rows 0-3 hold two whole stones side by side. Row 0 is corner, edge, edge, corner flipped H, so the right-hand corner is the left-hand one mirrored, and row 3 is row 0 flipped V. Rows 4-7 are the same stones started two columns later, so columns 0 and 1 hold the right half of a stone whose left half is in columns 6 and 7. The stone that starts in column 6 runs off the map's right edge and finishes at its left edge, and since the card repeats the map, the screen shows it whole. Figure 15.3 is the top left 64 × 64 pixels of the screen, one copy of the map, enlarged five times.</p>
+ <figure>
+  <img class="px" src="img/ch15-tiles/unit.png" width="320" height="320" alt="One copy of the floor's 8 by 8 map, enlarged: two whole stones side by side in the top half, and in the bottom half a whole stone between two halves, each stone with a dark mortar line, a lit edge and a speckled face.">
+  <figcaption>Figure 15.3. One copy of the map, 64 × 64 pixels, five times enlarged. The screen shows it ten times across and seven and a half times down.</figcaption>
+ </figure>
+ <p>The colors come from <code>PAL_OFFSET</code>. Every entry of the floor is in bank 0, so pixel value <i>v</i> shows entry 232 + <i>v</i>, and entries 232-255 of the power-on palette are xterm's ramp of 24 greys, grey level 8 + 10 <i>i</i> for entry 232 + <i>i</i> (SPEC 5). The mortar, value 0, is grey 8, nearly black; the face of a stone, value 4, is grey 48; the lit edge, value <code>A</code>, is grey 108. The program never writes the palette at all. A different <code>PAL_OFFSET</code>, or a different bank in the map entries, would show the same tiles in another sixteen entries.</p>
+ <p>Tile 0 is all zeros and the floor never uses it. It is there because VRAM that has never been written reads 0, and a map full of zero bytes is a map full of tile 0 in bank 0 with no flips. If tile 0 is blank, a cleared map shows nothing, and on a transparent layer it shows whatever is underneath. Every tile set in this book keeps tile 0 blank for that reason, SNAKE's included, and the walker below depends on it.</p>
+ <figure>
+  <img src="img/ch15-tiles/floor.png" width="640" height="480" alt="The whole screen covered with dark grey stones, each with a lighter bevelled edge, in rows offset by half a stone like brickwork.">
+  <figcaption>Figure 15.4. floor.asm on the card: 288 bytes of VRAM drawing 307,200 pixels.</figcaption>
+ </figure>
+</div></div></section>
+
+<section id="drawing"><div class="wrap"><div class="col">
+ <h2>Drawing tiles on a PC</h2>
+ <p>The floor's tiles were drawn by hand in the source, one <code>.db</code> line per row of pixels, which is practical at 4 bpp for shapes made of straight lines and a few levels of grey. A figure with seven colors and a face is harder to draw in hex digits, and much easier as a picture made of letters, one letter per pixel, cut into tiles by a program on a PC. The output of that program is pasted into the source, so the ELF II never sees anything but <code>.db</code> lines and the program needs nothing beyond Python itself.</p>
+ <div class="listing" data-kind="other" data-cap="tiles.py, a Python 3 script (not a 1802 program). Run python3 tiles.py and paste what it prints into the source."><pre># tiles.py: cut a 16 x 16 picture into four 8 x 8 tiles of 4 bpp and
+# print them as .db lines, in the order top left, top right, bottom
+# left, bottom right. One character a pixel; KEY gives its value.
+KEY = {'.': 0, 'k': 1, 'h': 2, 's': 3, 'r': 5, 'b': 6, 'o': 7, 'y': 8}
+PIC = """
+......kkkkk.....
+.....khhhhhk....
+.....kyyyyyk....
+...kkkkkkkkkkk..
+.....ksssskks...
+.....kssssssk...
+......ksssk.....
+.....kkrrrrkk...
+....krrrrrrrrk..
+...ksrkrrrrkrsk.
+...kskrrrrrrksk.
+....kkbbbbbbkk..
+.....kbbbkbbk...
+.....kbbk.kbbk..
+....kooook.koook
+....kkkkk..kkkkk
+""".split()
+
+for n, (ty, tx) in enumerate([(0, 0), (0, 1), (1, 0), (1, 1)]):
+    for y in range(8):
+        v = [KEY[c] for c in PIC[ty * 8 + y][tx * 8:tx * 8 + 8]]
+        row = ', '.join('0x%X%X' % (v[i], v[i + 1]) for i in range(0, 8, 2))
+        print('        .db ' + row + (' ; tile %d' % (5 + n) if y == 0 else ''))</pre></div>
+ <p>The picture is 16 × 16, a little explorer in a hat facing right, and <code>KEY</code> maps each letter to a pixel value, so that <code>k</code> for the outline is 1, <code>h</code> for the hat is 2, <code>s</code> for skin 3, and so on, with <code>.</code> as 0, which will be transparent. The values are not colors. They become palette entries 16 × bank + value when the figure's map entries choose a bank, and the walker program will put the colors themselves into bank 1. The loop cuts the picture into four tiles in the order top left, top right, bottom left, bottom right, and for each row of a tile it pairs the pixel values into bytes, the left pixel in the high nibble, which is the packing of figure 15.1. It labels the first row of each tile with the tile number it will have in the walker's tile set, 5 to 8, after the blank tile 0 and the four floor tiles.</p>
+ <p>The same loop could read its pixels from an image file instead of a string of letters. SNAKE's tiles come from a larger script, <code>tools/snake.py</code> in the repository, which computes them: the snake's pieces are shaded as a tube lit from the top left, and its font is the card's unscii-16 with shading added. The script writes everything below a marker line in <code>snake.asm</code>, so the tiles and the program cannot drift apart. Whatever the source, the listing ends up with the same thing, 32 bytes a tile in the order the card reads them.</p>
+</div></div></section>
+
+<section id="drift"><div class="wrap"><div class="col">
+ <h2>Scrolling for four bytes</h2>
+ <p>A map that repeats can be moved without moving anything in VRAM. <code>SCROLL_X</code> and <code>SCROLL_Y</code>, two bytes each at offsets +9 to +C, are added to the layer's pixel coordinates before the card looks up the map, and the result wraps at the map's size. <code>drift.asm</code> is <code>floor.asm</code> with the <code>IDL</code> replaced by a loop that writes both once a frame, and <code>WAITVB</code> from chapter 13 added to the shared routines, so the excerpt below is the only new code.</p>
+ <div class="listing" data-from="drift.asm" data-cap="Excerpt from drift.asm. After loading the floor, once a frame: SCROLL_X = a frame count, SCROLL_Y = half of it."><pre>        LDI 0                   ; R7.0 counts frames
+        PLO R7
+DR1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        INC R7
+        LDI L0 + SCROLL_X       ; select SCROLL_X: the selection
+        STR R2                  ; moves on into SCROLL_Y
+        OUT 3
+        DEC R2
+        GLO R7                  ; SCROLL_X = the count
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        GLO R7                  ; SCROLL_Y = half the count
+        SHR
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        BR DR1</pre></div>
+ <p>Press Ctrl+Enter and the floor slides steadily up and to the left, a pixel a frame sideways and half a pixel upward. Nothing in VRAM changes. Because the four scroll registers are consecutive, one select of <code>L0 + SCROLL_X</code> and four <code>OUT 2</code>s write them all, the selection moving on by one after each. The high bytes are always 0 here, but the program writes them anyway. To reach <code>SCROLL_Y</code>'s low byte the selection has to pass <code>SCROLL_X</code>'s high byte, and writing a 0 there costs the same four instructions, <code>LDI</code>, <code>STR</code>, <code>OUT</code> and <code>DEC</code>, that selecting <code>SCROLL_Y</code> again would.</p>
+ <p>Measured with the harness's <code>work()</code>, which counts the instruction times of each frame outside <code>WAITVB</code>'s wait, the loop costs 55 instruction times a frame, every frame, 2.9 % of the 1,866 a frame has. Of those, 23 are the loop from <code>INC R7</code> to <code>BR DR1</code>. The other 32 are SCRT's call of <code>WAITVB</code> and the return from it, which chapter 8 put at 33 instruction times; the measurement counts the <code>SEP R5</code> at the end of <code>WAITVB</code> as part of the wait, and that is the missing one.</p>
+ <p>The frame count in <code>R7.0</code> is 8 bits and wraps from 255 to 0, and nothing on the screen jumps when it does. The map is 64 pixels wide, so the card uses <code>SCROLL_X</code> modulo 64, and 256 is four times 64, so as the count goes from 255 to 0 the effective scroll goes from 63 to 0, which is the next step of the same motion. <code>SCROLL_Y</code> is half the count, 127 at most, and 128 is also a multiple of 64. A map whose width does not divide 256 would need a 16-bit count, or a count that wraps at the map's width, which exercise 3 asks about.</p>
+ <p>The scroll registers are shadowed, like all the layer registers. <code>WAITVB</code> returns as soon as a vertical blank has started, so the bytes the loop writes then go on screen at the next blank, a frame later. Every write is late by the same one frame, so the motion is even. SNAKE's title page drifts its floor in exactly this way.</p>
+ <div class="listing" data-file="drift.asm" data-cap="Listing 15.2, drift.asm. floor.asm's floor drifting diagonally, for 55 instruction times a frame."><pre>; drift.asm (chapter 15): floor.asm's floor drifting up and to the
+; left, a pixel a frame across and half a pixel up, for four register
+; bytes a frame. The tiles and the map never change.
+
+TILES   = 0x10000               ; tile patterns, 32 bytes each
+NTILES  = 5                     ; tile 0 blank, 1-4 the floor
+L0MAP   = 0x08000               ; layer 0's map
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)         ; the registers first: the reset
+        PHI RA                  ; also restores the palette
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(TILES)         ; the tiles into VRAM
+        PHI RC
+        LDI LOW(TILES)
+        PLO RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORT)
+        PHI RA
+        LDI LOW(FLOORT)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI NTILES * 32 / 8     ; 32 bytes a tile
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L0MAP)         ; the map
+        PHI RC
+        LDI LOW(L0MAP)
+        PLO RC
+        LDI L0MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORM)
+        PHI RA
+        LDI LOW(FLOORM)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 128 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI 0                   ; R7.0 counts frames
+        PLO R7
+DR1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        INC R7
+        LDI L0 + SCROLL_X       ; select SCROLL_X: the selection
+        STR R2                  ; moves on into SCROLL_Y
+        OUT 3
+        DEC R2
+        GLO R7                  ; SCROLL_X = the count
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        GLO R7                  ; SCROLL_Y = half the count
+        SHR
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        BR DR1
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; Tile patterns, 4 bpp: a row is 4 bytes and each hex digit is a pixel
+FLOORT: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; tile 0: blank
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 1: a stone's corner
+        .db 0x0A, 0xAA, 0xAA, 0xAA
+        .db 0x0A, 0x66, 0x66, 0x66
+        .db 0x0A, 0x65, 0x55, 0x55
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 2: its top edge
+        .db 0xAA, 0xAA, 0xAA, 0xAA
+        .db 0x66, 0x66, 0x66, 0x66
+        .db 0x55, 0x55, 0x55, 0x55
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44 ; tile 3: its left edge
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44 ; tile 4: inside
+        .db 0x44, 0x34, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x54
+        .db 0x45, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x34, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x34, 0x44, 0x45, 0x44
+        .db 0x44, 0x44, 0x44, 0x43
+; The map, 8 x 8 entries of 2 bytes, low byte first: the tile, then
+; 0x04 for a horizontal flip, 0x08 vertical, 0x0C both. Rows 4-7 are
+; rows 0-3 moved two columns, so the stones are laid like bricks.
+FLOORM: .db 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C
+        .db 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08
+
+SETUP:  .db CTRL, 1, 0x80       ; reset the card's registers
+        .db L0, 16              ; layer 0, all 16 registers:
+        .db 0x0B, 0x00          ; TYPE tile, 4 bpp; SCALE x1
+        .db LOW(L0MAP), HIGH(L0MAP), L0MAP &gt;&gt; 16 ; BASE: the map
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN: address bits 8-23
+        .db 16, 0               ; STRIDE: 8 entries a row
+        .db 0, 0, 0, 0          ; SCROLL_X, SCROLL_Y
+        .db 232                 ; PAL_OFFSET: the grey ramp
+        .db 8, 0                ; ROWS: 8, then the map repeats
+        .db L1 + TYPE, 1, 0     ; layer 1, the text screen, off
+        .db 0xFF</pre></div>
+</div></div></section>
+
+<section id="banks"><div class="wrap"><div class="col">
+ <h2>Palette banks</h2>
+ <p>The bank bits change a tile's colors without changing its pattern, and the palette entries of a bank change every tile drawn in that bank. <code>banks.asm</code> shows both. It fills the screen with one tile, a shaded ball, 300 times, in diagonal stripes of the sixteen banks, and gives each bank colors of its own. A key then rewrites one bank, nine bytes of palette, and every ball in that bank changes color while the map and the tile stay as they were.</p>
+ <div class="listing" data-file="banks.asm" data-cap="Listing 15.3, banks.asm. One tile in 16 banks; key k gives bank k a new hue."><pre>; banks.asm (chapter 15): one ball tile, 300 times, at x4 on layer 0,
+; in diagonal stripes of the 16 palette banks. Press key k and bank k
+; takes the hue seven on from its last, of 16: every ball in that
+; bank changes color, and no map entry or tile is rewritten.
+
+TILES   = 0x10000
+L0MAP   = 0x08000
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)         ; the registers first: the reset
+        PHI RA                  ; also restores the palette
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(TILES)         ; the two tiles
+        PHI RC
+        LDI LOW(TILES)
+        PLO RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(BALLT)
+        PHI RA
+        LDI LOW(BALLT)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 64 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L0MAP)         ; the map: 15 rows of 20
+        PHI RC
+        LDI LOW(L0MAP)
+        PLO RC
+        LDI L0MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI 0                   ; R8.0 = the row
+        PLO R8
+BK1:    GLO R8                  ; R9.0 = row + column
+        PLO R9
+        LDI 20
+        PLO R7
+BK2:    LDI 1                   ; tile 1
+        STR R2
+        OUT 2
+        DEC R2
+        GLO R9                  ; bank (row + column) mod 16
+        ANI 15
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        OUT 2
+        DEC R2
+        INC R9
+        DEC R7
+        GLO R7
+        BNZ BK2
+        INC R8
+        GLO R8
+        XRI 15
+        BNZ BK1
+        LDI 0                   ; every bank its first hue
+        PLO R8
+BK3:    GLO R8
+        SEP R4
+        .db HIGH(SETBANK), LOW(SETBANK)
+        INC R8
+        GLO R8
+        XRI 16
+        BNZ BK3
+BK4:    SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ BK4
+        SMI 1                   ; R8.0 = the key, 0-15
+        PLO R8
+        LDI HIGH(HUEOF)
+        PHI RA
+        GLO R8
+        ADI LOW(HUEOF)
+        PLO RA
+        LDN RA                  ; seven hues on: 63 bytes,
+        ADI 63                  ; less 144 if that passes the end
+        SMI 144
+        BDF BK5                 ; DF = 1: no borrow, it did
+        ADI 144
+BK5:    STR RA
+        GLO R8
+        SEP R4
+        .db HIGH(SETBANK), LOW(SETBANK)
+        BR BK4
+
+; SETBANK: palette entries 1-3 of bank D (0-15), which are 16 D + 1 to
+; 16 D + 3, from the 9 bytes at HUES + HUEOF[D]. Uses RA, RB.
+SETBANK:
+        PLO RB
+        LDI HIGH(HUEOF)
+        PHI RA
+        GLO RB
+        ADI LOW(HUEOF)
+        PLO RA
+        LDN RA                  ; this bank's offset into HUES
+        ADI LOW(HUES)
+        PLO RA                  ; RA -&gt; its colors, in the same page
+        LDI PAL_INDEX
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RB                  ; the index, 16 D + 1
+        SHL
+        SHL
+        SHL
+        SHL
+        ORI 1
+        STR R2
+        OUT 2                   ; the selection moves on to PAL_DATA
+        DEC R2
+        LDI 9
+        PLO RB
+        SEX RA
+SB1:    OUT 2                   ; R, G, B, three times
+        DEC RB
+        GLO RB
+        BNZ SB1
+        SEX R2
+        SEP R5
+
+        .page                   ; WREGS would cross a page here
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+BALLT:  .db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ; tile 0: blank
+        .db 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        .db 0x00, 0x22, 0x22, 0x00 ; tile 1: a ball in colors 1-3,
+        .db 0x02, 0x33, 0x22, 0x10 ; lit from the top left
+        .db 0x23, 0x32, 0x22, 0x11
+        .db 0x23, 0x22, 0x22, 0x11
+        .db 0x22, 0x22, 0x21, 0x11
+        .db 0x22, 0x22, 0x11, 0x11
+        .db 0x01, 0x11, 0x11, 0x10
+        .db 0x00, 0x11, 0x11, 0x00
+
+SETUP:  .db CTRL, 1, 0x80       ; reset the card's registers
+        .db BACKDROP, 1, 0      ; black, behind the balls
+        .db L0, 16
+        .db 0x2B, 0x22          ; TYPE tile, 4 bpp, 0 transparent; x4
+        .db LOW(L0MAP), HIGH(L0MAP), L0MAP &gt;&gt; 16
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8)
+        .db 40, 0               ; STRIDE: 20 entries a row
+        .db 0, 0, 0, 0
+        .db 0                   ; PAL_OFFSET
+        .db 15, 0               ; ROWS
+        .db L1 + TYPE, 1, 0
+        .db 0xFF
+
+        .page
+HUES:   .db 0x73, 0x11, 0x11, 0xBF, 0x26, 0x26, 0xFF, 0x8C, 0x8C ; hue 0: dark, middle, light
+        .db 0x73, 0x36, 0x11, 0xBF, 0x60, 0x26, 0xFF, 0xB7, 0x8C ; hue 1: dark, middle, light
+        .db 0x73, 0x5A, 0x11, 0xBF, 0x99, 0x26, 0xFF, 0xE2, 0x8C ; hue 2: dark, middle, light
+        .db 0x67, 0x73, 0x11, 0xAC, 0xBF, 0x26, 0xF1, 0xFF, 0x8C ; hue 3: dark, middle, light
+        .db 0x42, 0x73, 0x11, 0x73, 0xBF, 0x26, 0xC6, 0xFF, 0x8C ; hue 4: dark, middle, light
+        .db 0x1D, 0x73, 0x11, 0x39, 0xBF, 0x26, 0x9B, 0xFF, 0x8C ; hue 5: dark, middle, light
+        .db 0x11, 0x73, 0x2A, 0x26, 0xBF, 0x4C, 0x8C, 0xFF, 0xA9 ; hue 6: dark, middle, light
+        .db 0x11, 0x73, 0x4E, 0x26, 0xBF, 0x86, 0x8C, 0xFF, 0xD4 ; hue 7: dark, middle, light
+        .db 0x11, 0x73, 0x73, 0x26, 0xBF, 0xBF, 0x8C, 0xFF, 0xFF ; hue 8: dark, middle, light
+        .db 0x11, 0x4E, 0x73, 0x26, 0x86, 0xBF, 0x8C, 0xD4, 0xFF ; hue 9: dark, middle, light
+        .db 0x11, 0x2A, 0x73, 0x26, 0x4C, 0xBF, 0x8C, 0xA9, 0xFF ; hue 10: dark, middle, light
+        .db 0x1D, 0x11, 0x73, 0x39, 0x26, 0xBF, 0x9B, 0x8C, 0xFF ; hue 11: dark, middle, light
+        .db 0x42, 0x11, 0x73, 0x73, 0x26, 0xBF, 0xC6, 0x8C, 0xFF ; hue 12: dark, middle, light
+        .db 0x67, 0x11, 0x73, 0xAC, 0x26, 0xBF, 0xF1, 0x8C, 0xFF ; hue 13: dark, middle, light
+        .db 0x73, 0x11, 0x5A, 0xBF, 0x26, 0x99, 0xFF, 0x8C, 0xE2 ; hue 14: dark, middle, light
+        .db 0x73, 0x11, 0x36, 0xBF, 0x26, 0x60, 0xFF, 0x8C, 0xB7 ; hue 15: dark, middle, light
+HUEOF:  .db 0, 9, 18, 27, 36, 45, 54, 63, 72, 81, 90, 99, 108, 117, 126, 135 ; bank k's hue, 9 x hue</pre></div>
+ <p>Run it and the screen fills with balls in a rainbow of diagonals, one hue to each diagonal. Press 3, and the balls of bank 3 turn a hue seven steps further round, and nothing else changes. They lie on two diagonals, where row + column is 3 or 19, one beginning at the fourth ball of the top row and one at its last ball. Press 9 and the two diagonals of bank 9 change as well. A key pressed twice running changes its bank twice, and a third press in a row does nothing, because the keypad byte does not change (chapter 6); for the same reason, 0 as the very first key does nothing, since the byte is already <code>0x00</code>.</p>
+ <figure>
+  <img src="img/ch15-tiles/banks.png" width="640" height="480" alt="A screen of shaded balls in diagonal stripes of 16 hues on black. Four diagonals, two for each of banks 3 and 9, are in hues that break the gradual rainbow of their neighbors.">
+  <figcaption>Figure 15.5. banks.asm after keys 3 and 9. The four diagonals of banks 3 and 9 have new colors; no map entry was written.</figcaption>
+ </figure>
+ <p>The layer is at ×4 (<code>SCALE</code> <code>0x22</code>), so its picture is 160 × 120 layer pixels, 20 × 15 tiles of 32 × 32 screen pixels, and the map is <code>STRIDE</code> 40 by <code>ROWS</code> 15. The loop at <code>BK1</code> writes it in one stream, tile 1 in every entry and bank (row + column) mod 16 in the high nibble of the high byte. <code>TYPE</code> is <code>0x2B</code>, the floor's <code>0x0B</code> with bit 5 set, so the pixels of value 0 around each ball are transparent. With nothing on layer 1, the backdrop shows through them, and the table sets <code>BACKDROP</code> to entry 0, black.</p>
+ <p>The ball uses values 1 to 3, dark to light, so each bank needs only entries 16 <i>k</i> + 1 to 16 <i>k</i> + 3. <code>SETBANK</code> writes them. It selects <code>PAL_INDEX</code>, sends the index, and sends the nine bytes of red, green and blue without selecting <code>PAL_DATA</code>, because the selection moves from <code>0x20</code> to <code>0x21</code> by itself after the index is written, the same economy chapter 14's <code>cycle.asm</code> used. Nine bytes is not a multiple of 8, so <code>STREAM</code> does not fit and a counted loop of <code>OUT 2</code> does the work, with X pointing into the color table for its length. The palette is not shadowed, so the new colors appear in the frame being drawn. One key, from the call of <code>SETBANK</code> to the return to the key loop, costs 96 instruction times.</p>
+ <p>The colors live in <code>HUES</code>, sixteen hues of nine bytes each, and <code>HUEOF</code> holds each bank's current hue as its offset into <code>HUES</code>, 9 × hue, so that <code>SETBANK</code> never multiplies. A key adds 7 hues, 63 bytes, to its bank's offset, and wraps past the end of the table with the comparison-by-subtraction of chapter 5. <code>SMI 144</code> takes the table's length away; if DF is 1 there was no borrow, so the sum had passed the end and the difference is the wrapped offset, and if DF is 0 the sum was inside the table and <code>ADI 144</code> puts it back. Seven was chosen because it shares no factor with 16, so sixteen presses of one key visit all sixteen hues before the first comes round again. Both tables sit in one page after a <code>.page</code>, so every address the program computes in them is a low byte added to a fixed high byte, with no carry to handle.</p>
+ <p>A palette bank is how SNAKE lights its snake. The segments are drawn in banks 1-4 in turn as they are born, and once a move the program rewrites those four banks with the next phase of a highlight, so a light appears to run along the body while not one map entry changes. The cost of that effect is a fixed number of palette bytes, 48 for each of the four banks, and it does not grow with the length of the snake.</p>
+</div></div></section>
+
+<section id="layers"><div class="wrap"><div class="col">
+ <h2>A figure on a second layer</h2>
+ <p>The card has two layers, and layer 1 is drawn over layer 0. Where layer 1 is off, or its pixel is transparent, layer 0 shows, and where both are, the backdrop. <code>walker.asm</code> keeps floor.asm's floor on layer 0 and puts a full-screen tile map on layer 1, 80 × 60 entries, with bit 5 of <code>TYPE</code> set. The map is all tile 0 except for four entries, a figure of 2 × 2 tiles that 9 4 6 1 move a tile at a time. The two layers share the same <code>PATTERN</code>, so one tile set holds the floor and the figure. Each layer has its own <code>PAL_OFFSET</code>, which leaves the floor on the grey ramp (offset 232) while the figure, on a layer with offset 0, takes its colors from bank 1, entries 16-31, which the program writes from <code>FIGPAL</code>.</p>
+ <div class="listing" data-file="walker.asm" data-cap="Listing 15.4, walker.asm. A 2 × 2-tile figure on layer 1 over the floor on layer 0; 9 4 6 1 move it, 5 repeats the last step."><pre>; walker.asm (chapter 15): a figure of 2 x 2 tiles on layer 1, an
+; 80 x 60 map with color 0 transparent, over floor.asm's floor on
+; layer 0. 9 4 6 1 move it a tile; 5 takes the last step again, since
+; a third press of one key is invisible. 4 and 6 also turn it to face
+; left or right, by flipping its tiles.
+
+TILES   = 0x10000
+NTILES  = 9                     ; 0 blank, 1-4 floor, 5-8 figure
+L0MAP   = 0x08000
+L1MAP   = 0x04000               ; layer 1's map, 80 x 60 entries
+START_R = 28                    ; where the figure's top left tile
+START_C = 38                    ; starts, row and column
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(INIT), LOW(INIT)
+        LDI START_R             ; R7.1 = row, R7.0 = column
+        PHI R7
+        LDI START_C
+        PLO R7
+        LDI HIGH(L1MAP + 160 * START_R + 2 * START_C) ; R8 = the
+        PHI R8                  ; map address of its entry
+        LDI LOW(L1MAP + 160 * START_R + 2 * START_C)
+        PLO R8
+        LDI 0                   ; R9.0 = 0: facing right
+        PLO R9
+        LDI 7                   ; R9.1 = the last step's key + 1
+        PHI R9
+WK1:    SEP R4
+        .db HIGH(DRAW), LOW(DRAW)
+WK2:    SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ WK2
+        XRI 6                   ; 5 (+ 1): the last step again
+        BZ WK3
+        XRI 6
+        PHI R9
+WK3:    SEP R4
+        .db HIGH(ERASE), LOW(ERASE)
+        GHI R9
+        XRI 10                  ; 9: up a row
+        BNZ WK4
+        GHI R7
+        BZ WK1
+        SMI 1
+        PHI R7
+        GLO R8
+        SMI 160
+        PLO R8
+        GHI R8
+        SMBI 0
+        PHI R8
+        BR WK1
+WK4:    GHI R9
+        XRI 2                   ; 1: down a row
+        BNZ WK5
+        GHI R7
+        XRI 58
+        BZ WK1
+        GHI R7
+        ADI 1
+        PHI R7
+        GLO R8
+        ADI 160
+        PLO R8
+        GHI R8
+        ADCI 0
+        PHI R8
+        BR WK1
+WK5:    GHI R9
+        XRI 5                   ; 4: face left, a column left
+        BNZ WK6
+        LDI 1
+        PLO R9
+        GLO R7                  ; at column 0 it only turns
+        BZ WK1
+        DEC R7
+        DEC R8
+        DEC R8
+        BR WK1
+WK6:    GHI R9
+        XRI 7                   ; 6: face right, a column right
+        BNZ WK1
+        PLO R9                  ; D is 0 here
+        GLO R7
+        XRI 78
+        BZ WK1
+        INC R7
+        INC R8
+        INC R8
+        BR WK1
+
+; DRAW: the figure at map address R8, facing R9.0 (0 right, 1 left).
+; ERASE: blank tiles there. Both use RA, RC, RF.
+DRAW:   LDI HIGH(FACER)
+        PHI RA
+        LDI LOW(FACER)
+        PLO RA
+        GLO R9
+        BZ FIGURE
+        LDI HIGH(FACEL)
+        PHI RA
+        LDI LOW(FACEL)
+        PLO RA
+        BR FIGURE
+ERASE:  LDI HIGH(BLANK)
+        PHI RA
+        LDI LOW(BLANK)
+        PLO RA
+; FIGURE: 2 x 2 map entries from RA (8 bytes) at R8 and a row below
+FIGURE: GLO R8
+        PLO RC
+        GHI R8
+        PHI RC
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        SEX RA                  ; the top two entries
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        SEX R2
+        GLO RC                  ; 160 bytes on: the next map row
+        ADI 160
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        SEX RA                  ; the bottom two
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        SEX R2
+        SEP R5
+
+; INIT: the registers (layer 1 off), tiles, floor map, the figure's
+; palette bank, layer 1's map cleared, and then layer 1 on
+INIT:   LDI HIGH(SETUP)         ; the registers first: the reset
+        PHI RA                  ; also restores the palette
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(TILES)         ; the tiles into VRAM
+        PHI RC
+        LDI LOW(TILES)
+        PLO RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORT)
+        PHI RA
+        LDI LOW(FLOORT)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI NTILES * 32 / 8     ; 32 bytes a tile
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L0MAP)         ; the map
+        PHI RC
+        LDI LOW(L0MAP)
+        PLO RC
+        LDI L0MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORM)
+        PHI RA
+        LDI LOW(FLOORM)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 128 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI PAL_INDEX           ; bank 1: the figure's colors
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 16
+        STR R2
+        OUT 2                   ; on to PAL_DATA
+        DEC R2
+        LDI HIGH(FIGPAL)
+        PHI RA
+        LDI LOW(FIGPAL)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 48 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        SEP R4
+        .db HIGH(CLEARL1), LOW(CLEARL1)
+        LDI HIGH(L1ON)
+        PHI RA
+        LDI LOW(L1ON)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R5
+
+; CLEARL1: layer 1's map, 80 x 60 entries at L1MAP, all 0 (tile 0,
+; blank, bank 0): 9,600 bytes by OUT 2. Uses RB, RC, RF.
+CLEARL1:
+        LDI HIGH(L1MAP)
+        PHI RC
+        LDI LOW(L1MAP)
+        PLO RC
+        LDI L1MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(2400)          ; 2,400 turns of four bytes
+        PHI RB
+        LDI LOW(2400)
+        PLO RB
+        LDI 0
+        STR R2
+CL1:    OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        DEC RB
+        GLO RB
+        BNZ CL1
+        GHI RB
+        BNZ CL1
+        SEP R5
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; Tile patterns, 4 bpp: a row is 4 bytes and each hex digit is a pixel
+FLOORT: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; tile 0: blank
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 1: a stone's corner
+        .db 0x0A, 0xAA, 0xAA, 0xAA
+        .db 0x0A, 0x66, 0x66, 0x66
+        .db 0x0A, 0x65, 0x55, 0x55
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 2: its top edge
+        .db 0xAA, 0xAA, 0xAA, 0xAA
+        .db 0x66, 0x66, 0x66, 0x66
+        .db 0x55, 0x55, 0x55, 0x55
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44 ; tile 3: its left edge
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44 ; tile 4: inside
+        .db 0x44, 0x34, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x54
+        .db 0x45, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x34, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x34, 0x44, 0x45, 0x44
+        .db 0x44, 0x44, 0x44, 0x43
+; tiles 5-8: the figure facing right, as tiles.py prints them
+        .db 0x00, 0x00, 0x00, 0x11 ; tile 5
+        .db 0x00, 0x00, 0x01, 0x22
+        .db 0x00, 0x00, 0x01, 0x88
+        .db 0x00, 0x01, 0x11, 0x11
+        .db 0x00, 0x00, 0x01, 0x33
+        .db 0x00, 0x00, 0x01, 0x33
+        .db 0x00, 0x00, 0x00, 0x13
+        .db 0x00, 0x00, 0x01, 0x15
+        .db 0x11, 0x10, 0x00, 0x00 ; tile 6
+        .db 0x22, 0x21, 0x00, 0x00
+        .db 0x88, 0x81, 0x00, 0x00
+        .db 0x11, 0x11, 0x11, 0x00
+        .db 0x33, 0x11, 0x30, 0x00
+        .db 0x33, 0x33, 0x10, 0x00
+        .db 0x33, 0x10, 0x00, 0x00
+        .db 0x55, 0x51, 0x10, 0x00
+        .db 0x00, 0x00, 0x15, 0x55 ; tile 7
+        .db 0x00, 0x01, 0x35, 0x15
+        .db 0x00, 0x01, 0x31, 0x55
+        .db 0x00, 0x00, 0x11, 0x66
+        .db 0x00, 0x00, 0x01, 0x66
+        .db 0x00, 0x00, 0x01, 0x66
+        .db 0x00, 0x00, 0x17, 0x77
+        .db 0x00, 0x00, 0x11, 0x11
+        .db 0x55, 0x55, 0x51, 0x00 ; tile 8
+        .db 0x55, 0x51, 0x53, 0x10
+        .db 0x55, 0x55, 0x13, 0x10
+        .db 0x66, 0x66, 0x11, 0x00
+        .db 0x61, 0x66, 0x10, 0x00
+        .db 0x10, 0x16, 0x61, 0x00
+        .db 0x71, 0x01, 0x77, 0x71
+        .db 0x10, 0x01, 0x11, 0x11
+; The map, 8 x 8 entries of 2 bytes, low byte first: the tile, then
+; 0x04 for a horizontal flip, 0x08 vertical, 0x0C both. Rows 4-7 are
+; rows 0-3 moved two columns, so the stones are laid like bricks.
+FLOORM: .db 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C
+        .db 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08
+
+; The figure as map entries: top left, top right, bottom left, bottom
+; right, in bank 1 (0x10). Facing left, each tile is flipped (0x04)
+; and the two columns are swapped.
+FACER:  .db 0x05, 0x10, 0x06, 0x10, 0x07, 0x10, 0x08, 0x10
+FACEL:  .db 0x06, 0x14, 0x05, 0x14, 0x08, 0x14, 0x07, 0x14
+BLANK:  .db 0, 0, 0, 0, 0, 0, 0, 0
+
+; Bank 1, entries 16-31, R G B: 0 is transparent and never shows,
+; then outline, hat, skin, (unused), shirt, trousers, boots, hat band
+FIGPAL: .db 0x00, 0x00, 0x00, 0x14, 0x10, 0x18, 0x8A, 0x5A, 0x2B, 0xF0, 0xC0, 0x90
+        .db 0x00, 0x00, 0x00, 0xC0, 0x30, 0x30, 0x30, 0x50, 0xB0, 0x50, 0x30, 0x18
+        .db 0xF0, 0xD0, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+
+SETUP:  .db CTRL, 1, 0x80       ; reset the card's registers
+        .db L0, 16              ; layer 0, all 16 registers:
+        .db 0x0B, 0x00          ; TYPE tile, 4 bpp; SCALE x1
+        .db LOW(L0MAP), HIGH(L0MAP), L0MAP &gt;&gt; 16 ; BASE: the map
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN: address bits 8-23
+        .db 16, 0               ; STRIDE: 8 entries a row
+        .db 0, 0, 0, 0          ; SCROLL_X, SCROLL_Y
+        .db 232                 ; PAL_OFFSET: the grey ramp
+        .db 8, 0                ; ROWS: 8, then the map repeats
+        .db L1 + TYPE, 1, 0     ; layer 1, the text screen, off
+        .db 0xFF
+L1ON:   .db L1, 16              ; layer 1, over the floor:
+        .db 0x2B, 0x00          ; TYPE tile, 4 bpp, 0 transparent; x1
+        .db LOW(L1MAP), HIGH(L1MAP), L1MAP &gt;&gt; 16
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; the same tiles
+        .db 160, 0              ; STRIDE: 80 entries a row
+        .db 0, 0, 0, 0
+        .db 0                   ; PAL_OFFSET
+        .db 60, 0               ; ROWS
+        .db 0xFF</pre></div>
+ <p>Run it and the explorer stands near the middle of the floor, facing right. Press 6 and it steps right by one tile, 8 pixels. Press 4 and it turns to face left and steps left. Press 9 and it steps up a row, and pressing 9 again takes another step; a third 9 would not show, so press 5 instead, which takes the last step again, and then 9 and 5 in turn walk it as far as you like. It stops at the edges of the screen. In the emulator the arrow keys are 9 4 6 1, so the arrows and 5 are all it needs.</p>
+ <figure>
+  <img class="px" src="img/ch15-tiles/walker.png" width="408" height="192" alt="The explorer, enlarged six times, standing on the stone floor: on the left facing right, on the right facing left. The floor shows through all around the figure's outline.">
+  <figcaption>Figure 15.6. The figure facing right, then after a press of 4 facing left. Its transparent pixels show layer 0's floor.</figcaption>
+ </figure>
+ <p><code>INIT</code> runs the register table first, which resets the card and turns on layer 0 with layer 1 off, then loads nine tiles, the floor's map and bank 1's colors, clears layer 1's map and only then turns layer 1 on with a second table, <code>L1ON</code>. On a real ELF II that order is needed, because VRAM is written only at power-on (SPEC 5), and neither the card's reset nor the ELF II's touches it, so the 9,600 bytes at <code>0x04000</code> hold whatever the last program put there, and SNAKE puts a map of its own there. The emulator starts every run with fresh VRAM and would not show the difference. <code>CLEARL1</code> writes the zeros with <code>OUT 2</code> four at a time, keeping a 0 at M(R2) and stepping R2 back after each <code>OUT</code>; it takes 26,500 instruction times, 0.24 s, the longest step of the program's start. Chapter 16 clears the same map with one blitter fill.</p>
+ <p>The figure is four map entries in bank 1, kept as two tables of eight bytes. <code>FACER</code> is tiles 5, 6, 7 and 8 in their places, high byte <code>0x10</code>. To face left, the whole figure has to be mirrored, and setting the horizontal flip on each tile mirrors each quarter of it in its own cell, which is not the same thing. The left half of a mirrored figure is the mirror of the right half, so <code>FACEL</code> swaps the two columns as well as setting the flip. It puts tile 6 flipped on the left and tile 5 flipped on the right, high byte <code>0x14</code>, and the same below. Any figure more than one tile wide that faces two ways needs both the flips and the swap, and exercise 4 asks what the figure looks like with the flips alone.</p>
+ <p>The program keeps the figure's position twice, as a row and column in <code>R7.1</code> and <code>R7.0</code>, for the edges, and as the map address of its top left entry in R8, for drawing. A step never multiplies. Left and right are <code>DEC R8</code> twice or <code>INC R8</code> twice, two bytes an entry, and up and down subtract or add 160, a row of the map, with the borrow or carry taken into <code>R8.1</code> by <code>SMBI 0</code> or <code>ADCI 0</code>. Columns stay within 0-78 and rows within 0-58, since the figure is two tiles wide and two high, which is also why <code>INC R7</code> and <code>DEC R7</code> can change the column alone. <code>R7.0</code> never passes 0 or 255, so the 16-bit count never reaches <code>R7.1</code>. The starting address is worked out by the assembler, <code>L1MAP + 160 * START_R + 2 * START_C</code>, which is <code>0x51CC</code> for row 28 and column 38, so the 1802 never multiplies at run time either.</p>
+ <p>A step is <code>ERASE</code>, which writes the blank entries of <code>BLANK</code> over the figure, then the move, then <code>DRAW</code>. Both end in <code>FIGURE</code>, which writes two entries at R8 and two more 160 bytes on, with a <code>SETADDR</code> for each row of the figure. A step to the right costs 360 instruction times, about a fifth of a frame. A step sends 36 bytes to the card, 20 of them selects and addresses, whatever the figure looks like. On a 4 bpp bitmap the figure alone would be 128 bytes, and the floor behind it would have to be put back each time it moved.</p>
+ <p>Because the keypad gives no signal while a key is held, and the third press of one key is invisible, a figure that is meant to walk in a straight line needs a second key. <code>walker.asm</code> keeps the last key in <code>R9.1</code>, plus one as <code>KEYED</code> returns it, and makes 5 repeat it; whatever key came last, a direction or not, is what 5 repeats. VAULTS, in the repository's examples, solves the same problem the same way.</p>
+</div></div></section>
+
+<section id="text"><div class="wrap"><div class="col">
+ <h2>Text cut from the font</h2>
+ <p>A tile layer has no characters, but the card has a font, two of them, kept at the top of VRAM since power-on (SPEC 5). The 8 × 16 font is at <code>0x3F000</code>, <code>VRAM_SIZE</code> less 4 KB, sixteen bytes a glyph at 1 bpp, and glyph <i>c</i> starts at <code>0x3F000</code> + 16 <i>c</i>. Sixteen rows of eight pixels are exactly two 8 × 8 tiles stacked, so a character on a tile layer is two map entries, one above the other. <code>tiletext.asm</code> makes the tiles itself. It reads the glyphs of codes 32 to 95, the space to the underscore with the capitals and digits between, out of VRAM into RAM, widens each from 1 bpp to 4 bpp and writes the result as tiles, glyph <i>c</i> becoming tile 2<i>c</i> for its top half and 2<i>c</i> + 1 for its bottom.</p>
+ <div class="listing" data-file="tiletext.asm" data-cap="Listing 15.5, tiletext.asm. Tiles made from the card's 8 × 16 font, and four lines of text in four banks over the floor."><pre>; tiletext.asm (chapter 15): text on layer 1 drawn with tiles made
+; from the card's own 8 x 16 font. The 1802 reads glyphs 32-95 out of
+; VRAM, turns each into two 4 bpp tiles (character c is tile 2c over
+; tile 2c + 1), and writes four lines over floor.asm's floor.
+
+TILES   = 0x10000
+NTILES  = 5                     ; tile 0 blank, 1-4 the floor
+L0MAP   = 0x08000
+L1MAP   = 0x04000               ; layer 1's map, 80 x 60 entries
+FONT16  = 0x3F000               ; the 8 x 16 font, 16 bytes a glyph
+FIRST   = 32                    ; the glyphs taken: 32-95, the space
+COUNT   = 64                    ; to the underscore
+BUF     = 0x7000                ; 1 KB of RAM above the program
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)         ; the registers first: the reset
+        PHI RA                  ; also restores the palette
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(TILES)         ; the tiles into VRAM
+        PHI RC
+        LDI LOW(TILES)
+        PLO RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORT)
+        PHI RA
+        LDI LOW(FLOORT)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI NTILES * 32 / 8     ; 32 bytes a tile
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L0MAP)         ; the map
+        PHI RC
+        LDI LOW(L0MAP)
+        PLO RC
+        LDI L0MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORM)
+        PHI RA
+        LDI LOW(FLOORM)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 128 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(FONT16 + 16 * FIRST) ; VDATA0 reads the font
+        PHI RC
+        LDI LOW(FONT16 + 16 * FIRST)
+        PLO RC
+        LDI (FONT16 + 16 * FIRST) &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+GLYPHS: LDI HIGH(BUF)           ; INP 2 puts each byte at M(R(X)),
+        PHI R9                  ; so X walks the buffer
+        LDI LOW(BUF)
+        PLO R9
+        LDI HIGH(16 * COUNT)
+        PHI RB
+        LDI LOW(16 * COUNT)
+        PLO RB
+        SEX R9
+TT1:    INP 2
+        INC R9
+        DEC RB
+        GLO RB
+        BNZ TT1
+        GHI RB
+        BNZ TT1
+        SEX R2
+        LDI HIGH(TILES + 64 * FIRST) ; tile 2c is 64 c bytes on
+        PHI RC
+        LDI LOW(TILES + 64 * FIRST)
+        PLO RC
+        LDI (TILES + 64 * FIRST) &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+WIDEN:  LDI HIGH(BUF)
+        PHI R9
+        LDI LOW(BUF)
+        PLO R9
+        LDI HIGH(16 * COUNT)
+        PHI RB
+        LDI LOW(16 * COUNT)
+        PLO RB
+        LDI HIGH(EXPAND)
+        PHI RA
+TT2:    LDA R9                  ; a row of a glyph, 8 pixels
+        PLO R8
+        SHR                     ; the high nibble, times 2
+        SHR
+        SHR
+        ANI 0x1E
+        PLO RA
+        SEX RA                  ; X at the table for 4 OUTs
+        OUT 2
+        OUT 2
+        GLO R8                  ; the low nibble, times 2
+        SHL
+        ANI 0x1E
+        PLO RA
+        OUT 2
+        OUT 2
+        SEX R2
+        DEC RB
+        GLO RB
+        BNZ TT2
+        GHI RB
+        BNZ TT2
+        SEP R4
+        .db HIGH(CLEARL1), LOW(CLEARL1)
+        LDI HIGH(LINES)
+        PHI R8
+        LDI LOW(LINES)
+        PLO R8
+        SEP R4
+        .db HIGH(TEXTS), LOW(TEXTS)
+        LDI HIGH(L1ON)          ; and layer 1 on
+        PHI RA
+        LDI LOW(L1ON)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+DONE:   IDL
+
+        .page                   ; so TEXTS's short branches reach
+; TEXTS: lines of 8 x 16 text on layer 1, from a table at R8:
+; [map address high, low, bank x 16, characters, 0]..., 0xFF.
+; Character c is tile 2c, with tile 2c + 1 a map row below.
+; Uses RA, RB, RC, RF; leaves R8 past the 0xFF.
+TEXTS:  LDA R8
+        XRI 0xFF
+        BZ TX9
+        XRI 0xFF
+        PHI RC
+        LDA R8
+        PLO RC
+        LDA R8                  ; the high byte of every entry
+        PHI RB
+        GLO R8                  ; RA keeps the start, for the
+        PLO RA                  ; bottom halves
+        GHI R8
+        PHI RA
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+TX1:    LDA R8                  ; top halves: tile 2c
+        BZ TX2
+        SHL
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RB
+        STR R2
+        OUT 2
+        DEC R2
+        BR TX1
+TX2:    GLO RC                  ; a map row, 160 bytes, down
+        ADI 160
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+TX3:    LDA RA                  ; bottom halves: tile 2c + 1
+        BZ TEXTS
+        SHL
+        ORI 1
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RB
+        STR R2
+        OUT 2
+        DEC R2
+        BR TX3
+TX9:    SEP R5
+
+; CLEARL1: layer 1's map, 80 x 60 entries at L1MAP, all 0 (tile 0,
+; blank, bank 0): 9,600 bytes by OUT 2. Uses RB, RC, RF.
+CLEARL1:
+        LDI HIGH(L1MAP)
+        PHI RC
+        LDI LOW(L1MAP)
+        PLO RC
+        LDI L1MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(2400)          ; 2,400 turns of four bytes
+        PHI RB
+        LDI LOW(2400)
+        PLO RB
+        LDI 0
+        STR R2
+CL1:    OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        DEC RB
+        GLO RB
+        BNZ CL1
+        GHI RB
+        BNZ CL1
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; Tile patterns, 4 bpp: a row is 4 bytes and each hex digit is a pixel
+FLOORT: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; tile 0: blank
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 1: a stone's corner
+        .db 0x0A, 0xAA, 0xAA, 0xAA
+        .db 0x0A, 0x66, 0x66, 0x66
+        .db 0x0A, 0x65, 0x55, 0x55
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 2: its top edge
+        .db 0xAA, 0xAA, 0xAA, 0xAA
+        .db 0x66, 0x66, 0x66, 0x66
+        .db 0x55, 0x55, 0x55, 0x55
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44 ; tile 3: its left edge
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44 ; tile 4: inside
+        .db 0x44, 0x34, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x54
+        .db 0x45, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x34, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x34, 0x44, 0x45, 0x44
+        .db 0x44, 0x44, 0x44, 0x43
+; The map, 8 x 8 entries of 2 bytes, low byte first: the tile, then
+; 0x04 for a horizontal flip, 0x08 vertical, 0x0C both. Rows 4-7 are
+; rows 0-3 moved two columns, so the stones are laid like bricks.
+FLOORM: .db 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C
+        .db 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08
+
+; Text: the map address of the line's top left (row r, column c is
+; L1MAP + 160 r + 2 c), the bank times 16, the characters, 0
+LINES:  .db HIGH(L1MAP + 160 * 8 + 2 * 29), LOW(L1MAP + 160 * 8 + 2 * 29), 0x00
+        .db "TILES, MAPS AND LAYERS", 0
+        .db HIGH(L1MAP + 160 * 24 + 2 * 24), LOW(L1MAP + 160 * 24 + 2 * 24), 0xD0
+        .db "EVERY LETTER IS TWO 8 X 8 TILES", 0
+        .db HIGH(L1MAP + 160 * 28 + 2 * 26), LOW(L1MAP + 160 * 28 + 2 * 26), 0xB0
+        .db "CUT FROM THE CARD'S OWN FONT", 0
+        .db HIGH(L1MAP + 160 * 48 + 2 * 28), LOW(L1MAP + 160 * 48 + 2 * 28), 0xF0
+        .db "GLYPHS 32 TO 95: 128 TILES", 0
+        .db 0xFF
+
+        .page
+; A nibble of font (4 pixels, 1 bpp) as two bytes of 4 bpp: a set bit
+; becomes pixel value 15, which is entry 16 b + 15 in bank b
+EXPAND: .db 0x00, 0x00, 0x00, 0x0F, 0x00, 0xF0, 0x00, 0xFF ; nibbles 0-3
+        .db 0x0F, 0x00, 0x0F, 0x0F, 0x0F, 0xF0, 0x0F, 0xFF ; nibbles 4-7
+        .db 0xF0, 0x00, 0xF0, 0x0F, 0xF0, 0xF0, 0xF0, 0xFF ; nibbles 8-B
+        .db 0xFF, 0x00, 0xFF, 0x0F, 0xFF, 0xF0, 0xFF, 0xFF ; nibbles C-F
+
+SETUP:  .db CTRL, 1, 0x80       ; reset the card's registers
+        .db L0, 16              ; layer 0, all 16 registers:
+        .db 0x0B, 0x00          ; TYPE tile, 4 bpp; SCALE x1
+        .db LOW(L0MAP), HIGH(L0MAP), L0MAP &gt;&gt; 16 ; BASE: the map
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN: address bits 8-23
+        .db 16, 0               ; STRIDE: 8 entries a row
+        .db 0, 0, 0, 0          ; SCROLL_X, SCROLL_Y
+        .db 232                 ; PAL_OFFSET: the grey ramp
+        .db 8, 0                ; ROWS: 8, then the map repeats
+        .db L1 + TYPE, 1, 0     ; layer 1, the text screen, off
+        .db 0xFF
+L1ON:   .db L1, 16              ; layer 1, over the floor:
+        .db 0x2B, 0x00          ; TYPE tile, 4 bpp, 0 transparent; x1
+        .db LOW(L1MAP), HIGH(L1MAP), L1MAP &gt;&gt; 16
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; the same tiles
+        .db 160, 0              ; STRIDE: 80 entries a row
+        .db 0, 0, 0, 0
+        .db 0                   ; PAL_OFFSET
+        .db 60, 0               ; ROWS
+        .db 0xFF</pre></div>
+ <p>When it runs, the floor appears at once and the text half a second later, four centered lines in white, peach, lime and light grey. The whole program, from <code>MAIN</code> to <code>IDL</code>, takes 56,225 instruction times, 0.50 s, about 30 frames, and the next three paragraphs take that time apart.</p>
+ <p>Reading the font is the loop at <code>TT1</code>. <code>SETADDR</code> points <code>ADDR0</code> at glyph 32 and selects <code>VDATA0</code>, and from then on each <code>INP 2</code> returns the next byte, the card having fetched the first one when <code>ADDR0</code> was written (SPEC 4.3; chapter 12 explained the prefetch). The 1802's <code>INP</code> stores the byte at M(R(X)) as well as in D, the side effect chapter 6 warned about, and this loop is built on it. With X set to R9, the buffer's pointer, <code>INP 2</code> then <code>INC R9</code> copies a byte from VRAM to RAM in two instructions. The 1,024 bytes take 5,197 instruction times, 5.1 a byte, into a buffer at <code>0x7000</code>, RAM the program does not occupy.</p>
+ <p>Widening is the loop at <code>TT2</code>, and it is where the time goes, 20,498 instruction times or 20.0 a font byte. A font byte is eight pixels of 1 bpp, and at 4 bpp those pixels are four bytes. Each nibble of the font byte, four pixels, becomes two bytes, and the program looks them up instead of computing them. <code>EXPAND</code> is 32 bytes, two for each of the sixteen values of a nibble, with a set bit becoming pixel value 15 and a clear bit 0. The high nibble's offset in the table is the nibble times 2, which is the byte shifted right three times with <code>ANI 0x1E</code> keeping bits 4-1; the low nibble's is the byte shifted left once with the same mask. The table sits at the start of a page, so the offset is the whole low byte of RA. For the four <code>OUT 2</code>s that send each looked-up pair to <code>VDATA0</code>, X points at the table, and the loop sets X back to 2 before its count; that is one of the short, marked stretches with X off R2 that the book allows.</p>
+ <p>Ink is pixel value 15, so a character's color is whatever entry 16 × bank + 15 holds. The program writes no palette at all, and picks banks whose entry 15 is a color it likes in the power-on palette. Bank 0 gives entry 15, white; bank 13 gives entry 223, peach (<code>ffd7af</code>); bank 11 gives entry 191, lime (<code>d7ff5f</code>); bank 15 gives 255, the lightest grey. Every map entry of a line has the same high byte, the bank times 16, so <code>LINES</code> gives it once per line, after the line's map address and before its characters. The addresses are computed by the assembler from a row and a column, <code>L1MAP + 160 * r + 2 * c</code>, because they are fixed when the program is written.</p>
+ <p><code>TEXTS</code> writes a line in two passes, the top halves along one map row and the bottom halves along the next. The tile number of a character's top half is the character code shifted left once, <code>SHL</code>, and the bottom half's is that plus one, <code>SHL</code> then <code>ORI 1</code>. Numbering the tiles 2<i>c</i> and 2<i>c</i> + 1 is what makes that possible, at the price of tiles 0-63 going unused by the text; the floor's tiles sit in 0-4, inside that gap. The four lines take 3,011 instruction times.</p>
+ <p>Sixty-four glyphs become 128 tiles, 4,096 bytes of VRAM at <code>0x10800</code> to <code>0x117FF</code>. The whole font would be 256 glyphs, 512 tiles and 16 KB at 4 bpp, which the ten bits of a tile number can reach, but widening the other 192 glyphs would take three times as long again, about 0.55 s more, and a game seldom needs lower case. SNAKE takes a different route to the same end. Its font is the card's 8 × 16 font too, but shaded on a PC by <code>tools/snake.py</code> and stored with the program's other tiles, so the ELF II loads it as data; <code>tiletext.asm</code> spends half a second at the start instead, and its program carries 32 bytes of table where SNAKE carries the tiles. Exercise 6 shows a third route, which needs no tiles made at all.</p>
+ <p>Chapter 16 adds the blitter, which copies and fills VRAM on the card's side. With it, <code>CLEARL1</code>'s 26,500 instruction times become one blit, and a 2 × 2 figure like the walker's becomes one blit from a library of ready-made entries, which is how SNAKE draws every cell of its field.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>Write the two bytes, in the order they are stored in VRAM, of the map entry for tile <code>0x12D</code>, flipped both ways, in bank 6. On a 4 bpp layer with <code>PATTERN</code> <code>0x0100</code>, at what VRAM address does that tile's pattern start, and which pixel of the pattern appears at the top left of the cell on the screen?</p>
+   <details><summary>Answer</summary><p>The entry is <code>0x12D</code> + <code>0x400</code> + <code>0x800</code> + 6 × <code>0x1000</code> = <code>0x6D2D</code>, stored <code>2D 6D</code>. The pattern starts at <code>0x10000</code> + <code>0x12D</code> × 32 = <code>0x125A0</code>. Flipped both ways, the cell's top left shows the pattern's bottom right pixel, row 7, column 7, which is the low nibble of the pattern's last byte, at <code>0x125BF</code>.</p></details></li>
+  <li><p>How many bytes are walker.asm's layer 1 map? How many bytes would the same full-screen picture take as a 4 bpp bitmap? <code>CLEARL1</code> takes 26,500 instruction times; how many frames is that?</p>
+   <details><summary>Answer</summary><p>80 × 60 entries of 2 bytes, 9,600 bytes; the bitmap would be 640 × 480 / 2 = 153,600 bytes, sixteen times as much. 26,500 / 1,866 is 14.2 frames.</p></details></li>
+  <li><p>Suppose drift.asm's map were 10 entries wide, 80 pixels (<code>STRIDE</code> 20), and the program still wrote its 8-bit frame count to <code>SCROLL_X</code>. What would you see each time the count wraps from 255 to 0, and how would you fix it?</p>
+   <details><summary>Answer</summary><p>The card uses <code>SCROLL_X</code> mod 80. At a count of 255 that is 15, and the next frame should show 16, but the count is 0 and the floor jumps back 16 pixels, once every 256 frames, about every 4.3 seconds. Either count to 80 and start again at 0 (compare with <code>XRI 80</code> after the increment), or keep a 16-bit count and write both bytes; with a 16-bit count the jump moves to the wrap at 65,536, where 65,536 mod 80 = 16 gives the same jump about every 18 minutes, so counting modulo the map's width is the real fix.</p></details></li>
+  <li><p>In walker.asm, change <code>FACEL</code> to <code>.db 0x05, 0x14, 0x06, 0x14, 0x07, 0x14, 0x08, 0x14</code>, the flips without the swap, and press 4. Describe the figure before you run it, then check.</p>
+   <details><summary>Answer</summary><p>Each 8-pixel half is mirrored inside its own column of cells, so the pixels that met at the figure's center line end up at its two outer edges, and its outer edges meet in the middle. The figure looks split down the middle and turned inside out: its left 8 columns of pixels are what the correct left-facing figure has in its right 8 columns, and the other way round.</p></details></li>
+  <li><p>Write a program that makes the floor glint. Every 16 frames, rewrite the 32 bytes of the stones' inside tile (tile 4) from one of two patterns, so that every stone on the screen changes at once while the map is never touched. Measure what a frame costs when it rewrites the tile and when it does not.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-glint.asm" data-cap="Exercise 15.5, a solution."><pre>; ex5-glint.asm (chapter 15, exercise 5): floor.asm's floor, with the
+; inside of every stone glinting. Every 16 frames tile 4's 32 bytes
+; are rewritten from one of two patterns; the map never changes, and
+; every stone on the screen changes at once.
+
+TILES   = 0x10000               ; tile patterns, 32 bytes each
+NTILES  = 5                     ; tile 0 blank, 1-4 the floor
+L0MAP   = 0x08000               ; layer 0's map
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)         ; the registers first: the reset
+        PHI RA                  ; also restores the palette
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(TILES)         ; the tiles into VRAM
+        PHI RC
+        LDI LOW(TILES)
+        PLO RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORT)
+        PHI RA
+        LDI LOW(FLOORT)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI NTILES * 32 / 8     ; 32 bytes a tile
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L0MAP)         ; the map
+        PHI RC
+        LDI LOW(L0MAP)
+        PLO RC
+        LDI L0MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORM)
+        PHI RA
+        LDI LOW(FLOORM)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 128 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI 0                   ; R7.0 counts frames
+        PLO R7
+GL1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        INC R7
+        GLO R7
+        ANI 15
+        BNZ GL1
+        LDI HIGH(TILES + 4 * 32) ; tile 4
+        PHI RC
+        LDI LOW(TILES + 4 * 32)
+        PLO RC
+        LDI (TILES + 4 * 32) &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORT + 4 * 32) ; bit 4 of the count picks
+        PHI RA                  ; the pattern
+        LDI LOW(FLOORT + 4 * 32)
+        PLO RA
+        GLO R7
+        ANI 16
+        BZ GL2
+        LDI HIGH(GLINT)
+        PHI RA
+        LDI LOW(GLINT)
+        PLO RA
+GL2:    LDI 0
+        PHI RB
+        LDI 32 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        BR GL1
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; Tile patterns, 4 bpp: a row is 4 bytes and each hex digit is a pixel
+FLOORT: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; tile 0: blank
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 1: a stone's corner
+        .db 0x0A, 0xAA, 0xAA, 0xAA
+        .db 0x0A, 0x66, 0x66, 0x66
+        .db 0x0A, 0x65, 0x55, 0x55
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 2: its top edge
+        .db 0xAA, 0xAA, 0xAA, 0xAA
+        .db 0x66, 0x66, 0x66, 0x66
+        .db 0x55, 0x55, 0x55, 0x55
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44 ; tile 3: its left edge
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44 ; tile 4: inside
+        .db 0x44, 0x34, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x54
+        .db 0x45, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x34, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x34, 0x44, 0x45, 0x44
+        .db 0x44, 0x44, 0x44, 0x43
+GLINT:  .db 0x44, 0x44, 0x44, 0x44 ; tile 4 again, its specks moved
+        .db 0x44, 0x44, 0x4C, 0x44 ; and two of them lit
+        .db 0x45, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x34
+        .db 0x44, 0x34, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x45
+        .db 0x44, 0x4C, 0x44, 0x44
+        .db 0x43, 0x44, 0x44, 0x44
+; The map, 8 x 8 entries of 2 bytes, low byte first: the tile, then
+; 0x04 for a horizontal flip, 0x08 vertical, 0x0C both. Rows 4-7 are
+; rows 0-3 moved two columns, so the stones are laid like bricks.
+FLOORM: .db 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C
+        .db 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08
+
+SETUP:  .db CTRL, 1, 0x80       ; reset the card's registers
+        .db L0, 16              ; layer 0, all 16 registers:
+        .db 0x0B, 0x00          ; TYPE tile, 4 bpp; SCALE x1
+        .db LOW(L0MAP), HIGH(L0MAP), L0MAP &gt;&gt; 16 ; BASE: the map
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN: address bits 8-23
+        .db 16, 0               ; STRIDE: 8 entries a row
+        .db 0, 0, 0, 0          ; SCROLL_X, SCROLL_Y
+        .db 232                 ; PAL_OFFSET: the grey ramp
+        .db 8, 0                ; ROWS: 8, then the map repeats
+        .db L1 + TYPE, 1, 0     ; layer 1, the text screen, off
+        .db 0xFF</pre></div>
+    <p>The tile is rewritten with <code>SETADDR</code> at <code>TILES + 4 * 32</code> and a <code>STREAM</code> of 4 groups of 8 bytes, from <code>FLOORT</code>'s own tile 4 or from <code>GLINT</code> by bit 4 of the frame count. A quiet frame costs 36 instruction times, a frame that rewrites the tile 194 or 198 depending on which pattern it loads; there are four of those in 64 frames. Every stone on the screen changes in the same frame, because the face of each one is four copies of tile 4.</p>
+   </details></li>
+  <li><p>The 8 × 16 font at <code>0x3F000</code> is, byte for byte, a 1 bpp tile set, in which the top half of glyph <i>c</i> is the 8 bytes at <code>0x3F000</code> + 16 <i>c</i>, which is tile 2<i>c</i> of a layer whose <code>PATTERN</code> is <code>0x03F0</code>. Write a program that shows a line of text with lower case, and a few code page 437 shapes, on a 1 bpp tile layer with no tiles made at all. What does the bank do at 1 bpp, and what goes wrong with tile numbers for codes of 128 and up?</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex6-font1.asm" data-cap="Exercise 15.6, a solution."><pre>; ex6-font1.asm (chapter 15, exercise 6): text with no tiles made at
+; all. Layer 1 is a 1 bpp tile layer whose PATTERN is the font itself,
+; so the top half of glyph c is tile 2c and the bottom half 2c + 1,
+; for all 256 codes, lower case and code page 437 shapes included.
+
+L1MAP   = 0x04000               ; layer 1's map, 80 x 60 entries
+FONT16  = 0x3F000               ; the 8 x 16 font, 16 bytes a glyph
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)
+        PHI RA
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        SEP R4
+        .db HIGH(CLEARL1), LOW(CLEARL1)
+        LDI HIGH(LINES)
+        PHI R8
+        LDI LOW(LINES)
+        PLO R8
+        SEP R4
+        .db HIGH(TEXTS1), LOW(TEXTS1)
+        LDI HIGH(L1ON)
+        PHI RA
+        LDI LOW(L1ON)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+DONE:   IDL
+
+; TEXTS1: TEXTS for a 1 bpp layer over the font. Tile 2c needs 9 bits
+; for c of 128 and up: SHL leaves bit 8 in DF, and ADCI 0 adds it to
+; the entry's high byte. Uses RA, RB, RC, RF.
+TEXTS1: LDA R8
+        XRI 0xFF
+        BZ T19
+        XRI 0xFF
+        PHI RC
+        LDA R8
+        PLO RC
+        LDA R8
+        PHI RB
+        GLO R8
+        PLO RA
+        GHI R8
+        PHI RA
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+T11:    LDA R8                  ; top halves: tile 2c
+        BZ T12
+        SHL
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RB
+        ADCI 0                  ; bit 8 of 2c
+        STR R2
+        OUT 2
+        DEC R2
+        BR T11
+T12:    GLO RC
+        ADI 160
+        PLO RC
+        GHI RC
+        ADCI 0
+        PHI RC
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+T13:    LDA RA                  ; bottom halves: tile 2c + 1
+        BZ TEXTS1
+        SHL
+        ORI 1                   ; ORI leaves DF alone
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RB
+        ADCI 0
+        STR R2
+        OUT 2
+        DEC R2
+        BR T13
+T19:    SEP R5
+
+; CLEARL1: layer 1's map, 80 x 60 entries at L1MAP, all 0 (tile 0,
+; blank, bank 0): 9,600 bytes by OUT 2. Uses RB, RC, RF.
+CLEARL1:
+        LDI HIGH(L1MAP)
+        PHI RC
+        LDI LOW(L1MAP)
+        PLO RC
+        LDI L1MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(2400)          ; 2,400 turns of four bytes
+        PHI RB
+        LDI LOW(2400)
+        PLO RB
+        LDI 0
+        STR R2
+CL1:    OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        OUT 2
+        DEC R2
+        DEC RB
+        GLO RB
+        BNZ CL1
+        GHI RB
+        BNZ CL1
+        SEP R5
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; At 1 bpp the bank adds 2 x bank: bank 7 makes pixel 1 entry 15
+; (white), bank 5 entry 11 (yellow)
+LINES:  .db HIGH(L1MAP + 160 * 20 + 2 * 18), LOW(L1MAP + 160 * 20 + 2 * 18), 0x70
+        .db "Lower case too: tile 2c is the top of glyph c.", 0
+        .db HIGH(L1MAP + 160 * 24 + 2 * 18), LOW(L1MAP + 160 * 24 + 2 * 18), 0x50
+        .db 0xB0, 0xB1, 0xB2, 0xDB, 0x20, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x20, 0xC9, 0xCD, 0xCB, 0xCD, 0xBB, 0
+        .db 0xFF
+
+SETUP:  .db CTRL, 1, 0x80       ; reset: blue backdrop, layer 0 off
+        .db L1 + TYPE, 1, 0     ; and layer 1 off while its map clears
+        .db 0xFF
+L1ON:   .db L1, 16
+        .db 0x23, 0x00          ; TYPE tile, 1 bpp, 0 transparent; x1
+        .db LOW(L1MAP), HIGH(L1MAP), L1MAP &gt;&gt; 16
+        .db LOW(FONT16 &gt;&gt; 8), HIGH(FONT16 &gt;&gt; 8) ; PATTERN: the font
+        .db 160, 0
+        .db 0, 0, 0, 0
+        .db 0
+        .db 60, 0
+        .db 0xFF</pre></div>
+    <p>At 1 bpp the bank is worth 2 entries, so ink, value 1, in bank 7 is entry 15, white, and in bank 5 entry 11, yellow, while value 0 is transparent and shows the blue backdrop. Code <i>c</i> of 128 or more has a tile number 2<i>c</i> of 256 or more, which needs bit 8 of the entry, the lowest bit of its high byte. <code>SHL</code> of the code leaves that bit in DF, and <code>ADCI 0</code> adds it into the high byte as it is written, since nothing in between touches DF. Tile 0 is the top of glyph 0, which is blank, so the cleared map shows nothing. The price of this route is one color per bank and nothing but the font's shapes.</p>
+    <figure>
+     <img src="img/ch15-tiles/font1.png" width="640" height="480" alt="On a blue screen, a white line reading 'Lower case too: tile 2c is the top of glyph c.' and below it in yellow the code page 437 shade blocks, a solid block, smiley faces, card suits and box-drawing lines.">
+     <figcaption>ex6-font1.asm: any of the 256 glyphs, straight from the font.</figcaption>
+    </figure>
+   </details></li>
+  <li><p>Harder: make a parallax pair, two layers scrolling at two speeds so that the nearer one seems closer. Keep the floor on layer 0, moving left a pixel a frame, and put a row of posts on layer 1 moving two pixels a frame. Use as little VRAM for layer 1 as you can, and measure the cost of a frame.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex7-parallax.asm" data-cap="Exercise 15.7, a solution."><pre>; ex7-parallax.asm (chapter 15, exercise 7): two layers scrolling at
+; two speeds. The floor on layer 0 moves left a pixel a frame; posts
+; on layer 1, nearer, move two. Layer 1's map is one row of 8 entries
+; (ROWS 1), so the card repeats it down and across the screen.
+
+TILES   = 0x10000
+NTILES  = 6                     ; 0 blank, 1-4 floor, 5 a post
+L0MAP   = 0x08000
+L1MAP   = 0x04000               ; layer 1's map: 8 entries
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(SETUP)         ; the registers first: the reset
+        PHI RA                  ; also restores the palette
+        LDI LOW(SETUP)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI HIGH(TILES)         ; the tiles into VRAM
+        PHI RC
+        LDI LOW(TILES)
+        PLO RC
+        LDI TILES &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORT)
+        PHI RA
+        LDI LOW(FLOORT)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI NTILES * 32 / 8     ; 32 bytes a tile
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L0MAP)         ; the map
+        PHI RC
+        LDI LOW(L0MAP)
+        PLO RC
+        LDI L0MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(FLOORM)
+        PHI RA
+        LDI LOW(FLOORM)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 128 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L1MAP)         ; layer 1's map
+        PHI RC
+        LDI LOW(L1MAP)
+        PLO RC
+        LDI L1MAP &gt;&gt; 16
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(POSTM)
+        PHI RA
+        LDI LOW(POSTM)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 16 / 8
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI HIGH(L1ON)
+        PHI RA
+        LDI LOW(L1ON)
+        PLO RA
+        SEP R4
+        .db HIGH(WREGS), LOW(WREGS)
+        LDI 0                   ; R7.0 counts frames
+        PLO R7
+PX1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        INC R7
+        LDI L0 + SCROLL_X       ; the floor: SCROLL_X = the count
+        STR R2
+        OUT 3
+        DEC R2
+        GLO R7
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        LDI L1 + SCROLL_X       ; the posts: twice the count; both
+        STR R2                  ; maps are 64 pixels wide, so
+        OUT 3                   ; the lost carry does not show
+        DEC R2
+        GLO R7
+        SHL
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        BR PX1
+
+; WREGS: write the card's registers from a table at RA:
+; [register, count, count bytes]..., 0xFF. A count of 0 sends 256.
+; RA is left at the 0xFF. Uses RF. (SNAKE's WREGS, unchanged.)
+WREGS:  SEX RA
+WR1:    LDN RA
+        XRI 0xFF
+        BZ WR9
+        OUT 3
+        LDA RA
+        PLO RF
+WR2:    OUT 2
+        DEC RF
+        GLO RF
+        BNZ WR2
+        BR WR1
+WR9:    SEX R2
+        SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+        .page                   ; STREAM would cross a page here
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+; Tile patterns, 4 bpp: a row is 4 bytes and each hex digit is a pixel
+FLOORT: .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 ; tile 0: blank
+        .db 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 1: a stone's corner
+        .db 0x0A, 0xAA, 0xAA, 0xAA
+        .db 0x0A, 0x66, 0x66, 0x66
+        .db 0x0A, 0x65, 0x55, 0x55
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x00, 0x00, 0x00, 0x00 ; tile 2: its top edge
+        .db 0xAA, 0xAA, 0xAA, 0xAA
+        .db 0x66, 0x66, 0x66, 0x66
+        .db 0x55, 0x55, 0x55, 0x55
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44 ; tile 3: its left edge
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x0A, 0x65, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x44 ; tile 4: inside
+        .db 0x44, 0x34, 0x44, 0x44
+        .db 0x44, 0x44, 0x44, 0x54
+        .db 0x45, 0x44, 0x44, 0x44
+        .db 0x44, 0x44, 0x34, 0x44
+        .db 0x44, 0x44, 0x44, 0x44
+        .db 0x34, 0x44, 0x45, 0x44
+        .db 0x44, 0x44, 0x44, 0x43
+        .db 0x01, 0x23, 0x32, 0x10 ; tile 5: a post, every row
+        .db 0x01, 0x23, 0x32, 0x10 ; the same
+        .db 0x01, 0x23, 0x32, 0x10
+        .db 0x01, 0x23, 0x32, 0x10
+        .db 0x01, 0x23, 0x32, 0x10
+        .db 0x01, 0x23, 0x32, 0x10
+        .db 0x01, 0x23, 0x32, 0x10
+        .db 0x01, 0x23, 0x32, 0x10
+; The map, 8 x 8 entries of 2 bytes, low byte first: the tile, then
+; 0x04 for a horizontal flip, 0x08 vertical, 0x0C both. Rows 4-7 are
+; rows 0-3 moved two columns, so the stones are laid like bricks.
+FLOORM: .db 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04
+        .db 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C
+        .db 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x04, 0x01, 0x00, 0x02, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00, 0x04, 0x00, 0x03, 0x04, 0x03, 0x00, 0x04, 0x00
+        .db 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08, 0x02, 0x08, 0x01, 0x0C, 0x01, 0x08, 0x02, 0x08
+POSTM:  .db 0x05, 0xD0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ; the post in bank 13
+
+SETUP:  .db CTRL, 1, 0x80       ; reset the card's registers
+        .db L0, 16              ; layer 0, all 16 registers:
+        .db 0x0B, 0x00          ; TYPE tile, 4 bpp; SCALE x1
+        .db LOW(L0MAP), HIGH(L0MAP), L0MAP &gt;&gt; 16 ; BASE: the map
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8) ; PATTERN: address bits 8-23
+        .db 16, 0               ; STRIDE: 8 entries a row
+        .db 0, 0, 0, 0          ; SCROLL_X, SCROLL_Y
+        .db 232                 ; PAL_OFFSET: the grey ramp
+        .db 8, 0                ; ROWS: 8, then the map repeats
+        .db L1 + TYPE, 1, 0     ; layer 1, the text screen, off
+        .db 0xFF
+L1ON:   .db L1, 16
+        .db 0x2B, 0x00          ; TYPE tile, 4 bpp, 0 transparent; x1
+        .db LOW(L1MAP), HIGH(L1MAP), L1MAP &gt;&gt; 16
+        .db LOW(TILES &gt;&gt; 8), HIGH(TILES &gt;&gt; 8)
+        .db 16, 0               ; STRIDE: 8 entries
+        .db 0, 0, 0, 0
+        .db 0
+        .db 1, 0                ; ROWS: 1
+        .db 0xFF</pre></div>
+    <p>Layer 1's map is a single row of eight entries, 16 bytes, with the post (tile 5, bank 13) in the first entry and blank tile 0 in the other seven. <code>ROWS</code> 1 makes the map 8 pixels high, so the card repeats that one row sixty times down the screen, and a post that is the same in every row of its tile becomes a vertical bar the height of the screen, every 64 pixels. Each frame writes the floor's <code>SCROLL_X</code> with the count and the posts' with twice the count. The doubled count loses its top bit in <code>SHL</code>, which does not show, because the posts' map is 64 pixels wide and 64 divides 256. A frame costs 59 instruction times, for two selects, four data bytes and the call of <code>WAITVB</code>. A third speed would need a third layer, which the card does not have, and the layer registers are shadowed, so a program cannot give the top and the bottom of one layer different scrolls by changing them part way down the screen.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 16 keeps these tile layers and this VRAM plan and hands the bulk work to the blitter, which clears a map with one fill and draws a 16 × 16 cell from four ready-made map entries with one copy.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch14-bitmaps.html" rel="prev">← Chapter 14: Bitmaps and the palette</a> · <a href="index.html">Contents</a> · <a href="ch16-blitter.html" rel="next">Chapter 16: The blitter and the window →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch15-tiles/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

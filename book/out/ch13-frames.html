@@ -1,0 +1,2188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frames, the vertical blank and interrupts · Programming the 1802</title>
+<meta name="claude:search" content="Frames, the vertical blank and interrupts · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 13 of a book on programming the RCA CDP1802 on an AVI ELF II: the card's video timing in instruction times, waiting for the vertical blank, the frame budget, scrolling, shadowed registers with AUTO and COMMIT, and the 1802's interrupt taken from the card.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin:24px 0}
+.pair figure{margin:0}
+@media(max-width:600px){.pair{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 13 · Part III: Video</div>
+    <h1>Frames, the vertical blank and interrupts</h1>
+    <p class="stand">The card starts a new picture every 16.68 ms whether the 1802 is ready or not. The programs here wait for the vertical blank, measure how much work fits in a frame's <b>1,866 instruction times</b>, and change registers without tearing the picture; the last ones let the card interrupt the 1802 instead.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 400" role="img" aria-label="One frame of the card's output drawn to scale: 800 dots by 525 lines. The visible 640 by 480 area takes 1,706 instruction times; the horizontal blank is the last 160 dots of every line; the vertical blank, lines 480 to 524, takes 160 instruction times. One line is 3.55 instruction times and the whole frame 1,866.">
+     <g font-family="Literata, serif" fill="currentColor">
+      <rect x="20" y="16" width="480" height="315" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="20" y="16" width="384" height="288" fill="#3aa655" fill-opacity="0.22" stroke="#3aa655" stroke-width="1.5"/>
+      <rect x="404" y="16" width="96" height="315" fill="currentColor" fill-opacity="0.08"/>
+      <rect x="20" y="304" width="480" height="27" fill="#3aa655" fill-opacity="0.55"/>
+      <text x="212" y="140" text-anchor="middle" font-size="22">visible: 640 × 480</text>
+      <text x="212" y="168" text-anchor="middle" font-size="16">lines 0-479</text>
+      <text x="212" y="192" text-anchor="middle" font-size="16" font-family="JetBrains Mono, monospace">1,706 instruction times</text>
+      <text x="452" y="160" text-anchor="middle" font-size="14" transform="rotate(90 452 160)">horizontal blank, 160 dots</text>
+      <text x="26" y="323" font-size="14" fill="#fff">vertical blank, lines 480-524, 160 instruction times</text>
+      <line x1="20" y1="350" x2="500" y2="350" stroke="currentColor"/>
+      <line x1="20" y1="344" x2="20" y2="356" stroke="currentColor"/>
+      <line x1="500" y1="344" x2="500" y2="356" stroke="currentColor"/>
+      <text x="260" y="374" text-anchor="middle" font-size="15">one line: 800 dots, 31.78 µs, 3.55 instruction times</text>
+      <line x1="530" y1="16" x2="530" y2="331" stroke="currentColor"/>
+      <line x1="524" y1="16" x2="536" y2="16" stroke="currentColor"/>
+      <line x1="524" y1="331" x2="536" y2="331" stroke="currentColor"/>
+      <text x="546" y="178" font-size="15">525 lines</text>
+      <text x="260" y="396" text-anchor="middle" font-size="15">one frame: 525 lines, 16.68 ms, 1,866 instruction times</text>
+     </g>
+    </svg>
+    <figcaption>One frame to scale. The 1802 gets 1,866 instruction times a frame; only 160 of them fall in the vertical blank.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#raster">The raster</a><a href="#waiting">Waiting for the blank</a><a href="#budget">The frame budget</a><a href="#clock">Time from frames</a><a href="#scroll">Scrolling</a><a href="#shadow">Shadowed registers</a><a href="#interrupts">The 1802's interrupt</a><a href="#routine">An interrupt routine</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="raster"><div class="wrap"><div class="col">
+ <h2>Eight hundred dots by 525 lines</h2>
+ <p>Chapter 12 treated the card as registers and a large memory that the 1802 writes at its own pace. That is how it looks from the ports, but behind them the card is producing a video signal with a fixed rhythm that no program can slow down. SPEC section 2.3 sets it with a pixel clock of 25.175 MHz, 800 clocks to a line of which 640 carry pixels, and 525 lines to a frame of which 480 are visible. The other 45 lines, 480 to 524, are the <dfn>vertical blank</dfn>, when the card sends no picture and a monitor gets ready to start again at the top. One frame is 800 × 525 = 420,000 pixel clocks, so frames come 25,175,000 / 420,000 = 59.94 times a second.</p>
+ <p>Divided by chapter 4's instruction time, 8.94 µs at 1.79 MHz, that timing becomes the numbers an 1802 programmer works with. A line lasts 31.78 µs, which is 3.55 instruction times, so the 1802 does not finish four instructions while the card sends one line, and manages 2.84 while the 640 visible dots go out. A frame lasts 16.68 ms, or 1,866 instruction times; the 480 visible lines take 1,706 of them and the vertical blank the remaining 160. The figure at the top of the page draws the frame to scale.</p>
+ <p>Two consequences shape every program in Part III. The first is that the 1802 cannot do anything per pixel, or even per character, as the picture goes out. It can do a few things per line, as exercise 8 does, but anything that touches more than a handful of bytes has to sit in memory that the card reads on its own. The second is that the picture is always in progress. At any moment the card is somewhere in the frame, reading VRAM for the line it is about to send, and a program that changes VRAM or a register may be changing something the card is halfway through showing. The vertical blank is the one stretch of each frame when nothing visible is being drawn. The card offers four ways to find it, a bit in STATUS, the /FLAG line on EF2, a latched bit in <code>IRQ_STATUS</code> and an interrupt, and the programs below use all four.</p>
+ <p>The model in <code>model/vdp.js</code>, which runs the emulator and the book's tests, advances the card by the exact number of pixel clocks in each machine cycle of the 1802, and the counts on this page are measured on it.</p>
+</div></div></section>
+
+<section id="waiting"><div class="wrap"><div class="col">
+ <h2>Waiting for the blank</h2>
+ <p>STATUS, the byte that <code>INP 3</code> reads at any time without disturbing the register selection, reports where the card is. Bit 7, VBLANK, is 1 for exactly the 45 lines of the vertical blank. Bit 6, BUSY, belongs to the blitter of chapter 16. Bit 5, IRQ, is 1 while the card wants to interrupt the 1802, and bit 3, COMMIT, is 1 while a commit is waiting for the next blank; both come up later. Bit 4, LINE, is the line-match flag of exercise 8.</p>
+ <table>
+  <thead><tr><th>Bit</th><th>Name</th><th>1 while</th></tr></thead>
+  <tbody>
+   <tr><td>7</td><td>VBLANK</td><td>lines 480-524 are going out</td></tr>
+   <tr><td>6</td><td>BUSY</td><td>the blitter is running (chapter 16)</td></tr>
+   <tr><td>5</td><td>IRQ</td><td>an enabled interrupt is pending</td></tr>
+   <tr><td>4</td><td>LINE</td><td>line <code>IRQ_LINE</code> has started this frame</td></tr>
+   <tr><td>3</td><td>COMMIT</td><td>a commit waits for the next vertical blank</td></tr>
+  </tbody>
+ </table>
+ <p>VBLANK is in bit 7 on purpose. <code>SHL</code> moves bit 7 into DF, so <code>INP 3</code>, <code>SHL</code> and a <code>BDF</code> or <code>BNF</code> test it in three instructions without a mask, and that is the whole of <code>WAITVB</code>, which joins the shared routines in <code>book/lib/waitvb.asm</code>.</p>
+ <div class="listing" data-from="frames.asm" data-cap="Excerpt from frames.asm. WAITVB, as book/lib/waitvb.asm has it."><pre>; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5</pre></div>
+ <p>The second loop, at <code>WV2</code>, waits while VBLANK is 0 and returns within one pass, three instruction times, after the blank begins. The first loop waits while VBLANK is already 1, so a call made during a blank waits for that blank to end before the second loop waits for the next. <code>WAITVB</code> therefore returns once per blank, at its start, whenever it is called. Without the first loop, a program whose work for a frame is shorter than the blank's 160 instruction times would call it again during the same blank, get straight back, and count one frame several times. The price of the guarantee is a whole frame whenever a program calls <code>WAITVB</code> during a blank, so two calls in a row return a whole frame apart.</p>
+ <div class="listing" data-file="frames.asm" data-cap="Listing 13.1, frames.asm. The hex display counts frames and the program stops at the 600th."><pre>; frames.asm (chapter 13): the hex display counts frames, one for each
+; vertical blank, and stops after 600 of them, about ten seconds later.
+; It ends showing 58, the low byte of 600 (0x0258).
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0                   ; R7 counts the frames
+        PHI R7
+        PLO R7
+FR1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        INC R7
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        GHI R7                  ; 600 is 0x0258
+        XRI 0x02
+        BNZ FR1
+        GLO R7
+        XRI 0x58
+        BNZ FR1
+        IDL
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5</pre></div>
+ <p>Run it and the low digit of the display spins too fast to read while the high digit steps about four times a second. After about ten seconds it stops at <code>58</code>. Six hundred frames at 59.94 a second take 10.01 s, and 600 is <code>0x0258</code>, so the 16-bit count in R7 ends with <code>0x58</code> in the low byte that goes to the display. The test of this listing finds each <code>OUT 4</code> one frame after the one before, and <code>WAITVB</code> handing control back between 18 and 20 instruction times after the blank begins. It is 18 when the blank starts right before an <code>INP 3</code>, which leaves the three instructions of that pass and 15 for <code>SEP R5</code> and SCRT's <code>RET</code>, and up to two more when it starts right after one.</p>
+ <p>To see why the first loop is there, delete it, so that <code>WAITVB</code> starts at <code>WV2</code>. The program then counts each blank four times, because a pass of the main loop with its call and return is short enough for four of them to fit in the blank's 160 instruction times, and it reaches 600 after 150 frames instead of 600.</p>
+ <h3>/FLAG on EF2</h3>
+ <p>The card has a second way of saying the same thing. Its /FLAG output is wired to the 1802's EF2 input, and by default (<code>FLAG_SRC</code> = 0, SPEC section 4.5) /FLAG is pulled low exactly while VBLANK is 1. An EF input reads 1 when its pin is low, so <code>B2</code> branches during the blank and <code>BN2</code> outside it, and a wait built from them is two instructions.</p>
+ <div class="listing" data-from="budget.asm" data-cap="Excerpt from budget.asm. The same two loops as WAITVB, on EF2."><pre>BU1:    B2 BU1                  ; wait out a blank we are in
+BU2:    BN2 BU2                 ; then wait for the next to start</pre></div>
+ <p>This version tests once per instruction time instead of once per three, leaves D and DF alone and touches no memory, since there is no <code>INP</code> to store a byte at M(R(X)). As inline code it also saves the 33 instruction times of an SCRT call. <code>FLAG_SRC</code> can point /FLAG at other STATUS bits (1 IRQ, 2 BUSY, 3 LINE), and the book's programs keep the default.</p>
+ <p>The shared routines use STATUS because it is part of the card's port protocol on any host, while /FLAG on EF2 is a fact about this ELF II and its bus card.</p>
+</div></div></section>
+
+<section id="budget"><div class="wrap"><div class="col">
+ <h2>The frame budget</h2>
+ <p>A program that does its work once per frame has 1,866 instruction times for it, less the time spent noticing that the frame has begun. That figure is the frame budget. If the work of one frame takes longer, the program misses a blank and whatever it animates stutters. The next listing finds the budget on the machine itself, by trying ever larger amounts of work until one does not fit.</p>
+ <p>To know whether the work overran, the program needs to know whether a blank began while it was busy. STATUS cannot say, because by the time the work ends the blank may be over. <code>IRQ_STATUS</code>, register <code>0x0A</code>, can. Its bit 0 is set at the start of every vertical blank and stays set until the program writes a 1 to that bit, and it latches whether interrupts are enabled or not, which is what makes it useful long before interrupts appear. The program clears it right after the blank starts and reads it when the work is done, and a 0 then means the work ended inside the frame.</p>
+ <div class="listing" data-file="budget.asm" data-cap="Listing 13.2, budget.asm. One more unit of work each frame, until a unit does not fit."><pre>; budget.asm (chapter 13): how much work fits in one frame? Each frame
+; does one more unit of work (100 instruction times) than the frame
+; before, then asks the card whether the next vertical blank has come.
+; The display counts the units that fit and stops at the last of them.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+UNITN   = 31                    ; 2 + 3 x 31 + 2 pads + 3 = 100 instruction times
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 1
+        PLO R8                  ; the units to try this frame
+BU1:    B2 BU1                  ; wait out a blank we are in
+BU2:    BN2 BU2                 ; then wait for the next to start
+        LDI IRQ_STATUS          ; clear the blank's latched bit
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 1
+        STR R2
+        OUT 2
+        DEC R2
+        GLO R8
+        PLO R9                  ; units left
+BU3:    LDI UNITN               ; one unit of work
+        PLO RA
+BU4:    DEC RA
+        GLO RA
+        BNZ BU4
+        SEX R2                  ; two pads that change nothing
+        SEX R2
+        DEC R9
+        GLO R9
+        BNZ BU3
+        LDI IRQ_STATUS          ; has the next blank begun?
+        STR R2
+        OUT 3
+        DEC R2
+        INP 2
+        ANI 1
+        BNZ BU9
+        GLO R8                  ; no: R8 units fit, so show it
+        STR R2
+        OUT 4
+        DEC R2
+        INC R8                  ; and try one more
+        BR BU1
+BU9:    IDL                     ; the display keeps the last that fit</pre></div>
+ <p>Run it and the display counts in hex for a third of a second, one count a frame, and stops at <code>12</code>. Eighteen units fitted and the nineteenth did not. A unit is exactly 100 instruction times (the test measures it from <code>BU3</code> back to <code>BU3</code>), so 1,800 instruction times of work fitted in a frame and 1,900 did not.</p>
+ <p>The measured times account for the margin. The work starts 11 instruction times after the blank begins, one or less for <code>BN2</code> to fall through, eight to clear the latched bit and two to copy the count. With 18 units, the <code>INP 2</code> that reads <code>IRQ_STATUS</code> runs 1,815 instruction times after the blank, which leaves 51 in the frame. With 19 it runs 49 instruction times into the next frame and finds the bit set, and the program stops at <code>IDL</code> with the display still showing the last count that fitted. Exercise 7 replaces the two-instruction wait with a call to <code>WAITVB</code>.</p>
+ <p>Reading <code>IRQ_STATUS</code> takes a select and an <code>INP 2</code>, and like every data access it moves the selection on by one, here to <code>0x0B</code>. That does no harm, because the program selects again before each access.</p>
+ <p>Real work does not divide into equal units, and a game cannot stop when a frame overruns, so in practice the budget is used the other way round. Each part of a frame's work is measured once, on the model, with the harness's <code>work()</code>, which counts the instruction times spent outside the wait loop in every frame, and the program is arranged so that its worst frame, the one where everything that can happen at once does, stays below 1,866. Chapter 17 builds a whole game that way.</p>
+ <p>Registers have a defined moment when they change, which the section on shadowing explains, and VRAM does not. SPEC section 4.3 promises only that a VRAM write reaches the screen no later than the next frame, so a write made while the card draws the visible lines may show in the current frame or in the next, and a group of writes can straddle the line being drawn. Work done right after the blank begins has the best chance of appearing whole. On a text screen, where a program changes a few characters at a time, one frame with half a word changed lasts 16.68 ms and is never seen; chapter 14's double-buffering exercise deals with pictures where it would be.</p>
+</div></div></section>
+
+<section id="clock"><div class="wrap"><div class="col">
+ <h2>Time from frames</h2>
+ <p>Counting frames gives a clock that costs nothing to run. The 1802 needs no delay loop calibrated to its own crystal, because the card's crystal supplies the beat, and the program can do anything it likes between blanks as long as it is back in <code>WAITVB</code> within the frame. The next program shows minutes and seconds on the text screen, counted in frames, and below them the last key pressed.</p>
+ <div class="listing" data-file="clock.asm" data-cap="Listing 13.3, clock.asm. A clock kept by counting frames, with each field drawn when it has changed."><pre>; clock.asm (chapter 13): minutes and seconds on the text screen, from
+; counting frames: 60 make a second. The last key pressed shows below.
+; Each field is marked when it changes and drawn at the next vertical
+; blank, one field a frame.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+TROW    = 2 * 160 + 2 * 10      ; row 2, column 10: the time
+KROW    = 4 * 160 + 2 * 10      ; row 4, column 10: the key
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI STEP0               ; STEP0 = 2: characters only
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 2
+        STR R2
+        OUT 2
+        DEC R2
+        LDI HIGH(TROW - 12)     ; the two titles
+        PHI RC
+        LDI LOW(TROW - 12)
+        PLO RC
+        LDI HIGH(T_TIME)
+        PHI RA
+        LDI LOW(T_TIME)
+        PLO RA
+        SEP R4
+        .db HIGH(TEXTAT), LOW(TEXTAT)
+        LDI HIGH(KROW - 12)
+        PHI RC
+        LDI LOW(KROW - 12)
+        PLO RC
+        SEP R4                  ; T_KEY follows T_TIME: RA is there
+        .db HIGH(TEXTAT), LOW(TEXTAT)
+CL1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        LDI HIGH(TICKS)         ; first keep the time
+        PHI R7
+        LDI LOW(TICKS)
+        PLO R7
+        LDN R7
+        ADI 1
+        STR R7
+        XRI 60
+        BNZ CL3
+        STR R7                  ; D is 0: a new second
+        LDI HIGH(TIME + 5)
+        PHI RA
+        LDI LOW(TIME + 5)
+        PLO RA
+        SEP R4
+        .db HIGH(INCD), LOW(INCD)
+        LDI HIGH(TIME + 4)      ; ten seconds' digit at 6?
+        PHI RA
+        LDI LOW(TIME + 4)
+        PLO RA
+        LDN RA
+        XRI 0x36                ; '6'
+        BNZ CL2
+        LDI 0x30                ; '0', and a minute more
+        STR RA
+        DEC RA
+        DEC RA
+        SEP R4
+        .db HIGH(INCD), LOW(INCD)
+CL2:    LDI HIGH(DIRTY)         ; mark the time
+        PHI R7
+        LDI LOW(DIRTY)
+        PLO R7
+        LDN R7
+        ORI 1
+        STR R7
+CL3:    SEP R4                  ; then look at the keypad
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ CL6
+        SMI 11                  ; D was the key + 1: now the key - 10
+        BDF CL4
+        ADI 10 + 0x30           ; 0-9: '0'-'9'
+        BR CL5
+CL4:    ADI 0x41                ; A-F: 'A'-'F'
+CL5:    STR R2
+        LDI HIGH(KEYC)
+        PHI R7
+        LDI LOW(KEYC)
+        PLO R7
+        LDN R2
+        STR R7
+        LDI HIGH(DIRTY)         ; mark the key
+        PHI R7
+        LDI LOW(DIRTY)
+        PLO R7
+        LDN R7
+        ORI 2
+        STR R7
+CL6:    LDI HIGH(DIRTY)         ; last, draw one marked field
+        PHI R7
+        LDI LOW(DIRTY)
+        PLO R7
+        LDN R7
+        SHR
+        BNF CL7
+        LDN R7                  ; the time, first if both
+        ANI 2
+        STR R7
+        LDI HIGH(TROW)
+        PHI RC
+        LDI LOW(TROW)
+        PLO RC
+        LDI HIGH(TIME + 1)
+        PHI RA
+        LDI LOW(TIME + 1)
+        PLO RA
+        SEP R4
+        .db HIGH(TEXTAT), LOW(TEXTAT)
+        BR CL1
+CL7:    SHR
+        BNF CL1
+        LDI 0                   ; the key
+        STR R7
+        LDI HIGH(KROW)
+        PHI RC
+        LDI LOW(KROW)
+        PLO RC
+        LDI HIGH(KEYC)
+        PHI RA
+        LDI LOW(KEYC)
+        PLO RA
+        SEP R4
+        .db HIGH(TEXTAT), LOW(TEXTAT)
+        BR CL1
+
+        .page                   ; the routines below start a new page
+; TEXTAT: write the zero-ended string at RA into the text map at RC,
+; characters only (STEP0 is 2). RA is left past the 0. Uses RF.
+TEXTAT: LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+TA1:    LDA RA
+        BZ TA9
+        STR R2
+        OUT 2
+        DEC R2
+        BR TA1
+TA9:    SEP R5
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0
+
+; INCD: add one to the ASCII digit at RA, carrying left while there are
+; digits ('9' + 1 is '0' and one more to the left). RA moves left with
+; each carry. (SNAKE's INCD, unchanged.)
+INCD:   LDN RA
+        ADI 1
+        STR RA
+        XRI 0x3A
+        BNZ ID9
+        LDI 0x30
+        STR RA
+        DEC RA
+        LDN RA
+        SMI 0x30
+        BNF ID9
+        SMI 10
+        BDF ID9
+        BR INCD
+ID9:    SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+TICKS:  .db 0                   ; frames into this second, 0-59
+DIRTY:  .db 3                   ; bit 0 the time, bit 1 the key
+TIME:   .db " 00:00", 0         ; the space stops INCD's carry
+KEYC:   .db "-", 0
+T_TIME: .db "TIME", 0
+T_KEY:  .db "KEY", 0</pre></div>
+ <p>The time lives in RAM as the ASCII text <code>" 00:00"</code>, so that drawing it is a copy and counting it is <code>INCD</code> from chapter 10. <code>INCD</code> adds one to the digit at RA and carries left while it finds digits, which handles the ones of seconds into the tens. It cannot know that seconds stop at 59, so after every carry the program looks at the tens digit, and if it has reached <code>6</code> it puts back <code>0</code> and calls <code>INCD</code> again two bytes to the left, past the colon, on the minutes. The colon stops the first carry, because <code>INCD</code> carries only into a byte that is a digit, and the space before the minutes stops the carry out of 99 minutes the same way.</p>
+ <p>The screen is written through <code>TEXTAT</code>, a small routine in the listing that copies a zero-ended string into the text map, characters only. The program sets <code>STEP0</code> to 2 once at the start, so each <code>OUT 2</code> to <code>VDATA0</code> moves the VRAM pointer two bytes and lands on the next character, leaving the attribute bytes between (light grey on blue from power-on) as they are.</p>
+ <p>Press a key and it appears after <code>KEY</code>. The time counts up from <code>00:00</code> and reads <code>01:00</code> after 3,600 frames.</p>
+ <figure><img src="img/ch13-frames/clock.png" width="640" height="480" alt="The card's text screen: the power-on banner, then TIME 01:23 and below it KEY B, light grey on blue."><figcaption>clock.asm after 83 seconds on the model, with B the last key pressed.</figcaption></figure>
+ <h3>Mark it now, draw it later</h3>
+ <p>The main loop does its work in a fixed order every frame. First it keeps the time, which must happen every frame or the clock loses a frame. Then it reads the keypad with <code>KEYED</code>. Neither draws anything. The time-keeping sets bit 0 of <code>DIRTY</code> when the time changes and the keypad code sets bit 1 when the key does, and the last part of the loop draws at most one marked field, clears its bit and goes back to wait. If a new second and a key arrive in the same frame, the time is drawn in that frame and the key in the next.</p>
+ <p>Splitting the work this way bounds the worst frame. Measured with <code>work()</code>, a frame in which nothing changes costs 96 instruction times, most of it the calls to <code>WAITVB</code> and <code>KEYED</code>. A frame that draws a new key costs 224, one that draws a new second 283, and the frame of a new minute 339, because it calls <code>INCD</code> twice before drawing. Without the dirty bits the worst frame would be a new minute and a key together, drawing both; with them it is the cost of keeping state plus the single most expensive draw, however many fields a program has. This clock does not need the protection, since its worst frame uses less than a fifth of the budget. SNAKE uses the same structure for the score, length and level on its status bar, where a field costs far more to draw.</p>
+ <p>The state never comes from the screen. The time and the key are in RAM, and the screen is only ever written from them; reading the time back from VRAM would mean going through <code>VDATA0</code>'s prefetch for every digit.</p>
+ <h3>The card's crystal</h3>
+ <p>Sixty frames are not quite a second. At 59.94 frames a second, a clock that counts 60 runs slow by 0.1 %, 3.6 seconds an hour and 86 a day. The exact rate is 25,175,000 / 420,000 frames a second, which is 5,035 / 84, so 5,035 frames make exactly 84 seconds, and a clock that counts five of every 84 seconds as 59 frames and the rest as 60 keeps the model's time with no error at all. Exercise 6 builds it.</p>
+ <p>Whether that correction is right depends on the card. SPEC section 2 fixes 25.175 MHz and 59.94 Hz, the CEA-861 timing, and the model and the emulator follow it. The v1 card's firmware at the time of writing makes its picture from a 25.2 MHz pixel clock (VESA timing, <code>firmware/src/dvi.c</code>), which gives 60.00 Hz, so on that card the plain 60-frame clock is the accurate one. The project lists the difference as an open question (Q-04 in <code>plans/outstanding-questions.md</code>). A program that keeps time from frames inherits the card's crystal and its choice of timing, and a careful one measures the rate it gets.</p>
+</div></div></section>
+
+<section id="scroll"><div class="wrap"><div class="col">
+ <h2>Scrolling for three bytes a frame</h2>
+ <p>Each layer has two 16-bit registers, <code>SCROLL_X</code> at offset 9 and <code>SCROLL_Y</code> at offset 11, that say which layer pixel appears at the window's top-left corner. SPEC section 2.2 defines the layer pixel shown at window position (wx, wy) as x = (wx / scale + <code>SCROLL_X</code>) mod the layer's width, and the same for y. The power-on text layer is 80 characters of 8 pixels wide (its <code>STRIDE</code> of 160 bytes) and 30 rows of 16 high, exactly the size of the screen, so with any scroll the part pushed off one edge comes back at the other. Adding one to <code>SCROLL_X</code> each frame moves the whole picture one pixel to the left.</p>
+ <div class="listing" data-file="scroll.asm" data-cap="Listing 13.4, scroll.asm. A line of text slides left one pixel a frame and comes round again every 640 frames."><pre>; scroll.asm (chapter 13): a line of text slides left across the screen
+; one pixel a frame, moved by the text layer's SCROLL_X. After its setup
+; the program never writes the map again: the card wraps the 640-pixel
+; layer, so what leaves on the left comes back on the right.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+ROW     = 14                    ; the message's row
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI STEP0               ; STEP0 = 2: each OUT 2 to VDATA0
+        STR R2                  ; lands on the next character
+        OUT 3                   ; and leaves the attributes alone
+        DEC R2
+        LDI 2
+        STR R2
+        OUT 2
+        DEC R2
+        LDI HIGH(ROW * 160)
+        PHI RC
+        LDI LOW(ROW * 160)
+        PLO RC
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        LDI HIGH(MSG)
+        PHI RA
+        LDI LOW(MSG)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 10                  ; 80 characters
+        PLO RB
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        LDI 0                   ; R7 = SCROLL_X, 0-639
+        PHI R7
+        PLO R7
+SC1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        INC R7
+        GHI R7                  ; 640 is 0x0280: back to 0
+        XRI 0x02
+        BNZ SC2
+        GLO R7
+        XRI 0x80
+        BNZ SC2
+        PHI R7                  ; D is 0 here
+        PLO R7
+SC2:    LDI L1 + SCROLL_X
+        STR R2
+        OUT 3
+        DEC R2
+        GLO R7                  ; low byte, then high
+        STR R2
+        OUT 2
+        DEC R2
+        GHI R7
+        STR R2
+        OUT 2
+        DEC R2
+        BR SC1
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+MSG:    .db "     THE 1802 SENDS THREE BYTES A FRAME, AND THE CARD MOVES THE WHOLE LAYER     "</pre></div>
+ <p>The message on row 14 crosses the screen in 640 frames, 10.7 seconds, and comes back in from the right as it leaves on the left. The banner on row 0 moves with it, because the register moves the whole layer, and the map itself is written once at the start and never again.</p>
+ <figure><img src="img/ch13-frames/scroll.png" width="640" height="480" alt="The text screen scrolled 200 pixels to the left: the banner is cut off at the left edge and its start reappears at the right, and the message on row 14 is split the same way."><figcaption>scroll.asm 200 frames in: <code>SCROLL_X</code> is 200, and both the banner and the message wrap around the 640-pixel layer.</figcaption></figure>
+ <p>Each frame the program sends three bytes to the card, the select of <code>L1 + SCROLL_X</code> and the two bytes of the new value, low then high, which the selection's step of one carries into <code>0x49</code> and <code>0x4A</code>. The test counts the <code>OUT</code>s and finds exactly three a frame. Most frames cost 49 instruction times, of which 17 are the program's own and the other 32 the call to <code>WAITVB</code> and the return from it. In the 128 frames of every 640 when the count's high byte is 2, the comparison with 640 goes a step further and costs 3 more, and in the one frame when the count goes back to 0, 5 more. Moving the text by rewriting the map instead would move it a whole character at a time, and each step would rewrite every character of every row that showed anything.</p>
+ <p>Between the write of the low byte and the write of the high one, the register holds half of each value. As the count passes from <code>0x00FF</code> to <code>0x0100</code> that half-way value is <code>0x0000</code>, 255 and 256 pixels from the values on either side, and if the card took the register at that moment one frame would jump. Here it cannot, because <code>SCROLL_X</code> is one of the card's shadowed registers and the program sends its three bytes between 24 and 34 instruction times after the blank begins, with the next blank more than 1,800 instruction times away. The next section is about programs where those conditions do not hold.</p>
+ <p><code>SCROLL_Y</code> works the same way vertically. SPEC section 2.2 points out that a text console can scroll up a line by adding 16 to <code>SCROLL_Y</code> and clearing the one map row that has come round to the bottom, about 160 <code>OUT</code>s, where chapter 12's exercise copied the whole screen.</p>
+</div></div></section>
+
+<section id="shadow"><div class="wrap"><div class="col">
+ <h2>Shadowed registers, AUTO and COMMIT</h2>
+ <p>Some of the card's registers describe the whole picture rather than a piece of VRAM. They are <code>BACKDROP</code>, <code>WINDOW</code> and every register of the two layers, <code>0x30</code>-<code>0x4F</code>, and SPEC section 4.2 marks them <b>S</b>, for shadowed. The card keeps two copies of each. A write goes to the pending copy, and at the start of a vertical blank the card copies all the pending values at once into the active ones, the ones it draws with. The harness's <code>reg(n)</code> reads the pending copy and <code>active(n)</code> the one on screen; chapter 12's register read-back gives the pending copy too.</p>
+ <p>With <code>CTRL</code>'s <code>AUTO</code> bit set, as it is from power-on, the copy happens at every blank. A program that changes one register gets its change at the next blank, and a program that changes several gets them all together, provided every write lands between the same two blanks. Writing right after <code>WAITVB</code> makes sure of that. A program that cannot arrange it, because the change is spread through other work or because it does not follow the frame at all, can tear the picture, so that one frame is drawn with some registers new and some old.</p>
+ <p>The next listing tears it on purpose. It switches the text layer between its 8 × 16 glyphs and the 8 × 8 font that the card also keeps in VRAM, a change of two registers that only make sense together. <code>TYPE</code> bit 4 says how tall a glyph is and <code>PATTERN</code> says where the font is (<code>0x03F0</code>, VRAM <code>0x3F000</code>, for the 8 × 16 font, and <code>0x03E8</code>, VRAM <code>0x3E800</code>, for the 8 × 8). Between the two writes the program spends 10 ms in <code>DELAY</code>, standing in for whatever else a program might have to do, and it pays no attention to the frame.</p>
+ <div class="listing" data-file="tear.asm" data-cap="Listing 13.5, tear.asm. Two register writes 10 ms apart, first with AUTO, then with COMMIT."><pre>; tear.asm (chapter 13): the text layer switches between 8 x 16 and
+; 8 x 8 glyphs twice a second, by two register writes 10 ms apart. With
+; AUTO on (the display shows 0A) some frames catch a switch half done
+; and show garbage. Press IN for AUTO off and COMMIT (the display shows
+; 0C): every frame is whole. IN again goes back.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI STEP0               ; STEP0 = 2: characters only
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 2
+        STR R2
+        OUT 2
+        DEC R2
+        LDI HIGH(4 * 160)       ; a line of text on rows 4, 8, ... 28
+        PHI RC
+        LDI LOW(4 * 160)
+        PLO RC
+        LDI 7
+        PLO R9
+TE1:    LDI HIGH(LINE)
+        PHI RA
+        LDI LOW(LINE)
+        PLO RA
+        LDI 0
+        PHI RB
+        LDI 10                  ; 80 characters
+        PLO RB
+        LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+        SEP R4
+        .db HIGH(STREAM), LOW(STREAM)
+        GLO RC                  ; four rows on
+        ADI LOW(4 * 160)
+        PLO RC
+        GHI RC
+        ADCI HIGH(4 * 160)
+        PHI RC
+        DEC R9
+        GLO R9
+        BNZ TE1
+TE2:    LDI HIGH(MODE)          ; show the mode
+        PHI R7
+        LDI LOW(MODE)
+        PLO R7
+        LDN R7
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 0x02                ; 8 x 8 glyphs
+        PHI R8
+        LDI 0xE8                ; their font at 0x3E800
+        PLO R8
+        SEP R4
+        .db HIGH(FLIP), LOW(FLIP)
+        SEP R4
+        .db HIGH(PAUSE), LOW(PAUSE)
+        LDI 0x12                ; 8 x 16 glyphs
+        PHI R8
+        LDI 0xF0                ; their font at 0x3F000
+        PLO R8
+        SEP R4
+        .db HIGH(FLIP), LOW(FLIP)
+        SEP R4
+        .db HIGH(PAUSE), LOW(PAUSE)
+        BR TE2
+
+; FLIP: L1's TYPE = R8.1 and its PATTERN = 0x03 : R8.0, written 10 ms
+; apart. In mode 0C (AUTO off) it then asks for a commit and waits until
+; the card has made it. Uses R7.
+FLIP:   LDI L1 + TYPE
+        STR R2
+        OUT 3
+        DEC R2
+        GHI R8
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 1                   ; 10 ms of other work
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        LDI L1 + PATTERN
+        STR R2
+        OUT 3
+        DEC R2
+        GLO R8
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0x03
+        STR R2
+        OUT 2
+        DEC R2
+        LDI HIGH(MODE)
+        PHI R7
+        LDI LOW(MODE)
+        PLO R7
+        LDN R7
+        XRI 0x0C
+        BNZ FL9                 ; AUTO: the card takes them as they come
+        LDI CTRL
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0x05                ; COMMIT and DISPLAY, AUTO still off
+        STR R2
+        OUT 2
+        DEC R2
+FL1:    INP 3                   ; STATUS bit 3 stays 1 until the
+        ANI 0x08                ; commit has been made
+        BNZ FL1
+FL9:    SEP R5
+
+; PAUSE: half a second, 50 x 10 ms, watching IN, which switches the
+; mode between 0A and 0C. Uses R7, R9.
+PAUSE:  LDI 50
+        PLO R9
+PA1:    LDI 1
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        BN4 PA4
+        LDI HIGH(MODE)
+        PHI R7
+        LDI LOW(MODE)
+        PLO R7
+        LDN R7
+        XRI 0x06                ; 0A and 0C trade places
+        STR R7
+        STR R2
+        OUT 4
+        DEC R2
+        LDI CTRL
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0x06                ; AUTO and DISPLAY
+        STR R2
+        LDN R7
+        XRI 0x0A
+        BZ PA2
+        LDI 0x04                ; DISPLAY only: AUTO off
+        STR R2
+PA2:    OUT 2
+        DEC R2
+PA3:    B4 PA3                  ; wait for IN to be let go
+PA4:    DEC R9
+        GLO R9
+        BNZ PA1
+        SEP R5
+
+        .page
+; DELAY: wait D hundredths of a second (D = 0 waits 256). Each one is
+; 1,120 instruction times, 10.01 ms at 1.79 MHz. Uses RE, RF.
+DELAY:  PLO RF
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO RE
+DL2:    DEC RE
+        GLO RE
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO RE
+DL3:    DEC RE
+        GLO RE
+        BNZ DL3
+        DEC RF
+        GLO RF
+        BNZ DL1
+        SEP R5
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+MODE:   .db 0x0A
+LINE:   .db "  TWO REGISTERS, TYPE AND PATTERN, DECIDE THE GLYPHS: THEY MUST CHANGE TOGETHER "</pre></div>
+ <p>Run it with the display at <code>0A</code> and the screen flips twice a second between the tall text and a half-height copy of it in the top half of the screen. More often than not a flip shows a frame of noise first. Press IN and the display shows <code>0C</code>; the flips go on and the noise stops. IN again goes back.</p>
+ <div class="pair">
+  <figure><img src="img/ch13-frames/glyphs8.png" width="640" height="480" alt="The text screen in 8 by 8 glyphs: the banner and seven lines of text fill the top half of the screen; the bottom half is black."><figcaption>A whole frame after a switch to 8 × 8: <code>TYPE</code> <code>0x02</code>, <code>PATTERN</code> <code>0x03E8</code>.</figcaption></figure>
+  <figure><img src="img/ch13-frames/torn.png" width="640" height="480" alt="The same screen in 8 by 8 glyphs drawn from the wrong font: every character, spaces included, is a fragment of another glyph, so the top half is filled with noise."><figcaption>A torn frame, with the new <code>TYPE</code> and the old <code>PATTERN</code>. Each 8-row glyph is read from the 16-row font.</figcaption></figure>
+ </div>
+ <p>Each switch leaves the layer half changed for the 10 ms of the delay, and the frame is torn whenever a blank falls in that gap. The switches are 529 ms apart, which is not a whole number of frames, so the gap lands at a different point of the frame each time and catches a blank about 10 / 16.68 of the time, six times in ten. Counted on the model, ten seconds with <code>AUTO</code> give 18 switches and 10 torn frames.</p>
+ <p>In mode <code>0C</code> the program first writes <code>CTRL</code> with <code>AUTO</code> off (<code>0x04</code>, <code>DISPLAY</code> alone). The card then copies nothing at the blank, and the pending values pile up undisturbed however long the program takes. When both registers are written, <code>FLIP</code> writes <code>CTRL</code> again with <code>COMMIT</code> set (<code>0x05</code>), and the card applies everything pending at the next blank, together. STATUS bit 3 reads 1 from that write until the commit has been made, and <code>FLIP</code> waits for it to clear before returning. Ten seconds with <code>COMMIT</code> give 18 switches and no torn frame.</p>
+ <p><code>FLIP</code> has to wait at <code>FL1</code>. While a commit is pending, any further write to a shadowed register also goes into the pending copy, and the card takes whatever is there when the blank comes, so a program that went on to the first write of its next change before the commit was made could have that write applied with the last one, which is the tear again. Waiting for STATUS bit 3 to fall is waiting for the blank itself, at most one frame.</p>
+ <p>Two things on the card are not shadowed. VRAM changes as it is written, as the budget section said, and so does the palette. SPEC section 4.2 says a <code>PAL_DATA</code> write shows at once, and the model applies it from the next line it draws. The last exercise uses that, and chapter 14 animates whole pictures with it. <code>BACKDROP</code>, a single byte, is in the shadowed group, so a change of the border color waits for the blank like a change of a layer.</p>
+</div></div></section>
+
+<section id="interrupts"><div class="wrap"><div class="col">
+ <h2>The 1802's interrupt</h2>
+ <p>Every program so far has polled for the blank. The card can also signal it on its /INT output, which is wired to the 1802's INTERRUPT input, and the 1802's response to it is built, like everything else on this CPU, from the registers P, X and T rather than from a stack.</p>
+ <p>The 1802 looks at INTERRUPT between instructions. If the line is active and the interrupt enable flag IE is 1, it spends one machine cycle on the response instead of fetching the next instruction. It copies X and P into T, the 8-bit register chapter 3 introduced, X in the high nibble and P in the low; it sets X to 2 and P to 1; and it clears IE. The next instruction then comes from wherever R1 points. D, DF, Q and all sixteen registers, R1 included, are exactly as the interrupted program left them, and the only record of where the program was is T. The main program's own program counter, R3 in this book, has not moved, so getting back means getting X and P back.</p>
+ <p>Four instructions deal with T and IE.</p>
+ <table>
+  <thead><tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr></thead>
+  <tbody>
+   <tr><td><code>RET</code></td><td><code>0x70</code></td><td>M(R(X)) → (X, P); R(X) + 1 → R(X); 1 → IE</td><td>2</td></tr>
+   <tr><td><code>DIS</code></td><td><code>0x71</code></td><td>M(R(X)) → (X, P); R(X) + 1 → R(X); 0 → IE</td><td>2</td></tr>
+   <tr><td><code>SAV</code></td><td><code>0x78</code></td><td>T → M(R(X))</td><td>2</td></tr>
+   <tr><td><code>MARK</code></td><td><code>0x79</code></td><td>(X, P) → T; T → M(R2); P → X; R2 − 1 → R2</td><td>2</td></tr>
+   <tr><td>(interrupt response)</td><td></td><td>(X, P) → T; 0 → IE; 1 → P; 2 → X</td><td>1</td></tr>
+  </tbody>
+ </table>
+ <p><code>SAV</code> stores T where X points, which in an interrupt routine is the stack, since the response has set X to 2. <code>RET</code> does the reverse in one instruction. It reads a byte at M(R(X)), puts its high nibble in X and its low nibble in P, steps R(X) on by one and sets IE. An interrupt routine therefore ends with R2 pointing at its saved copy of T and a <code>RET</code>, and the main program carries on at the instruction it was about to run, with its own X, its own program counter and interrupts enabled again. <code>DIS</code> is the same instruction with IE cleared instead. <code>MARK</code> builds the same kind of saved byte outside an interrupt, putting X and P in T, storing T at M(R2), stepping R2 down and setting X to P. That can serve a subroutine call that returns with <code>RET</code>, with X left pointing at the caller's program counter and so at any inline bytes after the call; the book's programs use SCRT and do not need it. The model's CPU, checked against Emma 02, implements all five rows as RCA's data sheet gives them.</p>
+ <h3>The DIS in the startup block</h3>
+ <p>Chapter 8 explained what the <code>DIS</code> in <code>scrt.asm</code> does to X and P, and left its effect on IE until now. Two things in this book are called <code>RET</code>, the 1802's instruction <code>0x70</code> and SCRT's routine of the same name, which is only ever reached by <code>SEP R5</code>. Where both could be meant, the text says "the <code>RET</code> instruction" or "SCRT's <code>RET</code>". Otherwise plain <code>RET</code> means the routine in chapters whose programs take no interrupts, as it did in chapter 8, and the instruction in the rest of this one. At reset X and P are both 0 and IE is 1, so every program starts on R0 with X = 0, and the startup's first two bytes are these.</p>
+ <div class="listing" data-from="frames.asm" data-cap="Excerpt from frames.asm. The first two bytes of the SCRT startup."><pre>        DIS                     ; X = P = 0, interrupts off
+        .db 0x00</pre></div>
+ <p>As chapter 8 showed, the byte <code>0x00</code> leaves X and P at 0 and R0 steps past it, so the lasting effect is IE = 0. Reset leaves IE at 1 and R1 holding whatever it held, so without the <code>DIS</code> a program started while the card still had an interrupt enabled, by an earlier program with nothing resetting the card in between, would be sent through a random R1 before its first instruction. The startup turns interrupts off and leaves it to the program to turn them on when R1 is ready.</p>
+ <p>Turning them on uses the same trick the other way round. With the main program running on R3, <code>SEX R3</code> points X at the program counter, and <code>RET</code> then reads the byte that follows it.</p>
+ <div class="listing" data-from="irqclock.asm" data-cap="Excerpt from irqclock.asm. Interrupts on: RET with X = P = 3 reads its own argument."><pre>        SEX R3                  ; RET takes the byte after it:
+        RET                     ; X = 2, P = 3, IE = 1
+        .db 0x23</pre></div>
+ <p>The byte <code>0x23</code> sets X to 2 and P to 3, R3 steps past it, and IE becomes 1. The program goes on at the next instruction with X back on the stack, interrupts enabled, and two instruction times spent, one for the <code>SEX R3</code> and one for the <code>RET</code>.</p>
+ <h3>The card's half</h3>
+ <p>On the card, <code>IRQ_ENABLE</code> (<code>0x09</code>) chooses which events may pull /INT low, bit 0 for the vertical blank, bit 1 for the line match and bit 2 for the blitter finishing. <code>IRQ_STATUS</code> (<code>0x0A</code>) is the latch from the budget program, one bit per event, set when the event happens whether it is enabled or not. /INT is low, and STATUS bit 5 reads 1, while any bit is set in both. Two rules follow from SPEC section 4.5. /INT is a level, and it stays low until the program writes a 1 to the bit in <code>IRQ_STATUS</code>. An interrupt routine must clear its bit before its <code>RET</code>, or IE comes back on with /INT still low and the 1802 takes the same interrupt again at once, for ever. And the bits have been latching since power-on, so a program clears all of them before it enables anything, or the first interrupt arrives the moment IE is set, for an event long past.</p>
+</div></div></section>
+
+<section id="routine"><div class="wrap"><div class="col">
+ <h2>An interrupt routine for the card</h2>
+ <p>The next program runs two things at once. The main program is the sieve benchmark BYTE magazine published in 1981, a sieve of Eratosthenes over 8,191 flags run ten times, the idea of chapter 10's sieve made long enough to time with a clock. Flag i stands for the odd number 2i + 3, and the count at the end is 1,899 primes. Meanwhile an interrupt routine counts frames at each vertical blank and shows the seconds on the screen. The main program writes the screen once, in its setup, before interrupts are on, and never touches the card again; it shows its pass with <code>OUT 4</code>, which goes to the hex display, so once interrupts are on the routine is the only code that talks to the card.</p>
+ <div class="listing" data-file="irqclock.asm" data-cap="Listing 13.6, irqclock.asm. A sieve in the foreground and a clock on the vertical blank interrupt."><pre>; irqclock.asm (chapter 13): BYTE's sieve benchmark (8,191 flags, ten
+; passes) is the main program, while an interrupt routine on R1 counts
+; frames at each vertical blank and keeps the seconds on the screen.
+; After its setup the main program never touches the card; the display
+; shows the pass. When the sieve is done the clock stops, and R8 holds
+; 0x076B: 1,899 primes.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+FLAGS   = 0x4001                ; 8,191 flags, 0x4001-0x5FFF
+SROW    = 4 * 160 + 2 * 12      ; row 4, column 12: the seconds
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI STEP0               ; STEP0 = 2: characters only
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 2
+        STR R2
+        OUT 2
+        DEC R2
+        LDI HIGH(2 * 160 + 2 * 4)
+        PHI RC
+        LDI LOW(2 * 160 + 2 * 4)
+        PLO RC
+        LDI HIGH(T_SIEVE)
+        PHI RA
+        LDI LOW(T_SIEVE)
+        PLO RA
+        SEP R4
+        .db HIGH(TEXTAT), LOW(TEXTAT)
+        LDI HIGH(SROW - 16)
+        PHI RC
+        LDI LOW(SROW - 16)
+        PLO RC
+        SEP R4                  ; RA is at T_SECS
+        .db HIGH(TEXTAT), LOW(TEXTAT)
+        LDI HIGH(INT)           ; R1: the interrupt routine's PC
+        PHI R1
+        LDI LOW(INT)
+        PLO R1
+        LDI IRQ_STATUS          ; clear stale bits
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0x07
+        STR R2
+        OUT 2                   ; the selection moves on to IRQ_LINE,
+        DEC R2
+        LDI IRQ_ENABLE          ; so select IRQ_ENABLE again
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0x01                ; the vertical blank only
+        STR R2
+        OUT 2
+        DEC R2
+        SEX R3                  ; RET takes the byte after it:
+        RET                     ; X = 2, P = 3, IE = 1
+        .db 0x23
+        LDI 0                   ; RB counts the passes
+        PLO RB
+SV1:    LDI HIGH(FLAGS)         ; every flag 1
+        PHI R7
+        LDI LOW(FLAGS)
+        PLO R7
+SV2:    LDI 1
+        STR R7
+        INC R7
+        GHI R7
+        XRI 0x60
+        BNZ SV2
+        LDI HIGH(FLAGS)         ; then the scan
+        PHI R7
+        LDI LOW(FLAGS)
+        PLO R7
+        LDI 0
+        PHI R8                  ; R8 counts the primes
+        PLO R8
+SV3:    LDA R7
+        BZ SV6                  ; crossed out
+        GLO R7                  ; R9 = 2 x R7 + 0x7FFF, which is
+        SHL                     ; 2 x i + 3 for the flag i at R7 - 1
+        PLO R9
+        GHI R7
+        SHLC
+        PHI R9
+        GLO R9
+        ADI 0xFF
+        PLO R9
+        GHI R9
+        ADCI 0x7F
+        PHI R9
+        GLO R9                  ; RA = R7 - 1 + R9: the flag of
+        STR R2                  ; i + the prime
+        GLO R7
+        ADD
+        PLO RA
+        GHI R9
+        STR R2
+        GHI R7
+        ADC
+        PHI RA
+        DEC RA
+SV4:    GHI RA                  ; past 0x5FFF?
+        SMI 0x60
+        BDF SV5
+        LDI 0
+        STR RA                  ; cross it out
+        GLO R9                  ; and step by the prime
+        STR R2
+        GLO RA
+        ADD
+        PLO RA
+        GHI R9
+        STR R2
+        GHI RA
+        ADC
+        PHI RA
+        BR SV4
+SV5:    INC R8
+SV6:    GHI R7
+        XRI 0x60
+        BNZ SV3
+        INC RB                  ; a pass done: show it
+        GLO RB
+        STR R2
+        OUT 4
+        DEC R2
+        XRI 10
+        BNZ SV1
+        LDI HIGH(DONE)          ; the routine stops the clock
+        PHI R7
+        LDI LOW(DONE)
+        PLO R7
+        LDI 1
+        STR R7
+SV9:    IDL                     ; and goes on answering the card
+        BR SV9
+
+; TEXTAT: write the zero-ended string at RA into the text map at RC,
+; characters only (STEP0 is 2). RA is left past the 0. Uses RF.
+TEXTAT: LDI 0
+        SEP R4
+        .db HIGH(SETADDR), LOW(SETADDR)
+TA1:    LDA RA
+        BZ TA9
+        STR R2
+        OUT 2
+        DEC R2
+        BR TA1
+TA9:    SEP R5
+
+        .page                   ; the routine fits one page
+
+; ---- The interrupt routine, entered with X = 2, P = 1, IE = 0 and the
+; main program's X and P in T. It saves D and DF on the stack and uses
+; only RD besides, which the main program leaves alone. Its RET comes
+; just before INT, so R1 is left pointing at INT for the next time.
+IR9:    IRX                     ; put DF and D back, then return
+        LDXA
+        SHL                     ; DF from bit 7
+        LDXA
+        RET                     ; X and P from T's copy, IE = 1
+INT:    DEC R2                  ; leave the byte at M(R2) alone
+        SAV                     ; T: the main program's X and P
+        DEC R2
+        STXD                    ; D
+        SHRC                    ; DF into bit 7
+        STXD
+        LDI IRQ_STATUS          ; acknowledge the blank, or /INT
+        STR R2                  ; is still low at RET
+        OUT 3
+        DEC R2
+        LDI 0x01
+        STR R2
+        OUT 2
+        DEC R2
+        LDI HIGH(DONE)
+        PHI RD
+        LDI LOW(DONE)
+        PLO RD
+        LDA RD                  ; the sieve finished?
+        BNZ IR9
+        LDN RD                  ; TICKS
+        ADI 1
+        STR RD
+        XRI 60
+        BNZ IR9
+        STR RD                  ; D is 0: a new second
+        LDI HIGH(SECS + 3)
+        PHI RD
+        LDI LOW(SECS + 3)
+        PLO RD
+IR1:    LDN RD                  ; INCD's carry, written out: the
+        ADI 1                   ; routine runs on R1, and SCRT
+        STR RD                  ; works only for code on R3
+        XRI 0x3A
+        BNZ IR2
+        LDI 0x30
+        STR RD
+        DEC RD
+        BR IR1
+IR2:    LDI ADDR0               ; ADDR0 = SROW
+        STR R2
+        OUT 3
+        DEC R2
+        LDI LOW(SROW)
+        STR R2
+        OUT 2
+        DEC R2
+        LDI HIGH(SROW)
+        STR R2
+        OUT 2
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        LDI HIGH(SECS + 1)
+        PHI RD
+        LDI LOW(SECS + 1)
+        PLO RD
+        SEX RD                  ; three digits; T has the main
+        OUT 2                   ; program's X, so X can change
+        OUT 2
+        OUT 2
+        SEX R2
+        BR IR9
+
+; SETADDR: ADDR0 = D (bits 16-23) : RC (bits 0-15), then select VDATA0,
+; so each OUT 2 that follows writes the next byte of VRAM. Uses RF.
+SETADDR:
+        PLO RF
+        LDI ADDR0
+        STR R2
+        OUT 3
+        DEC R2
+        GLO RC
+        STR R2
+        OUT 2
+        DEC R2
+        GHI RC
+        STR R2
+        OUT 2
+        DEC R2
+        GLO RF
+        STR R2
+        OUT 2
+        DEC R2
+        LDI VDATA0
+        STR R2
+        OUT 3
+        DEC R2
+        SEP R5
+
+; STREAM: send RB x 8 bytes from RA to the selected register (VDATA0,
+; or PAL_DATA). RA is left past them, RB at 0.
+STREAM: SEX RA
+ST1:    OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        OUT 2
+        DEC RB
+        GHI RB
+        BNZ ST1
+        GLO RB
+        BNZ ST1
+        SEX R2
+        SEP R5
+
+DONE:   .db 0                   ; set by the main program at the end
+TICKS:  .db 0                   ; frames into this second, 0-59
+SECS:   .db " 000"
+T_SIEVE:
+        .db "SIEVE: TEN PASSES OVER 8,191 FLAGS", 0
+T_SECS: .db "SECONDS", 0</pre></div>
+ <p>Run it and the display counts the passes from <code>01</code> to <code>0A</code> while the seconds count up on the screen. When the tenth pass ends the seconds stop at <code>034</code>, and the register panel shows R8 = <code>076B</code>, 1,899. The test measures 34.7 seconds from reset to the end of the sieve, and gets the same count from a sieve in JavaScript.</p>
+ <figure><img src="img/ch13-frames/irqclock.png" width="640" height="480" alt="The text screen with the banner, SIEVE: TEN PASSES OVER 8,191 FLAGS on row 2, and SECONDS 034 on row 4."><figcaption>irqclock.asm when the sieve has finished: 34 whole seconds counted by the interrupt routine.</figcaption></figure>
+ <p>The flags sit at <code>0x4001</code>-<code>0x5FFF</code>, so that the end of the array is page <code>0x60</code> and "past the last flag" is a test of a high byte. When <code>LDA R7</code> finds a flag still set, R7 already points one past it, and the prime 2i + 3 works out to 2 × R7 + <code>0x7FFF</code> in 16-bit arithmetic, a <code>SHL</code>, a <code>SHLC</code> and an add, without ever forming i.</p>
+ <h3>The routine's shape</h3>
+ <div class="listing" data-from="irqclock.asm" data-cap="Excerpt from irqclock.asm. The routine's way in and way out."><pre>IR9:    IRX                     ; put DF and D back, then return
+        LDXA
+        SHL                     ; DF from bit 7
+        LDXA
+        RET                     ; X and P from T's copy, IE = 1
+INT:    DEC R2                  ; leave the byte at M(R2) alone
+        SAV                     ; T: the main program's X and P
+        DEC R2
+        STXD                    ; D
+        SHRC                    ; DF into bit 7
+        STXD</pre></div>
+ <p>The routine's <code>RET</code> is the last instruction before its entry point <code>INT</code>, and the routine ends by branching back to <code>IR9</code> above it. When <code>RET</code> hands the 1802 back to the main program, R1 has stepped past the <code>RET</code> and points at <code>INT</code>, ready for the next interrupt with no instruction spent setting it. Chapter 8's fast call puts its <code>SEP R3</code> before the entry for the same reason, since the register that runs a routine stops one byte past the instruction that left it.</p>
+ <p>The way in decrements R2 before it stores anything. The main program follows the book's stack convention, with R2 at the first free byte, but the byte is not free at every instruction. In <code>STR R2</code>, <code>OUT 4</code>, <code>DEC R2</code> the byte at M(R2) is live between the first two, and the sieve's <code>STR R2</code>, <code>ADD</code> leaves an operand there the same way. An interrupt can come between any two instructions, so the routine assumes M(R2) is in use, steps below it, and stores T there with <code>SAV</code>. D goes on the stack with <code>STXD</code>. DF has no instruction of its own, so the routine moves it into D with <code>SHRC</code>, which shifts D right with DF going into bit 7, and stores that byte too. On the way out <code>IRX</code> steps back up, <code>LDXA</code> brings back that byte, <code>SHL</code> returns its bit 7 to DF, a second <code>LDXA</code> brings back D, and R2 is left on the saved T for <code>RET</code>, which adds one more and leaves R2 where the main program had it. Exercise 3 is about what goes wrong without the first <code>DEC R2</code>.</p>
+ <p>Nothing else the main program can see changes, and the test checks that at every interrupt in the first 300 frames, comparing D, DF, X and every register from R2 up except RD before and after. The routine uses RD, which the book's convention leaves free until chapter 17, and no other register. It must not use RE or RF, because a shared routine or SCRT itself may be halfway through using them (SCRT's <code>CALL</code> keeps D in RF.1 between its first and last instructions). It cannot call anything through SCRT either. SCRT's <code>CALL</code> saves R3 as the return address and loads the subroutine's address into R3, which is right for code running on R3 and wrecks the main program's program counter when the caller runs on R1. So the routine's increment of the seconds, at <code>IR1</code>, is <code>INCD</code>'s carry loop written out.</p>
+ <p>The routine first writes 1 to bit 0 of <code>IRQ_STATUS</code>, the step that must never be skipped. Then it looks at <code>DONE</code>, a byte the main program sets when the sieve is finished, and if it is set returns at once, which is how the clock stops. Sharing a byte this way needs no care, because the main program writes it with a single <code>STR</code> and the routine can see only the old value or the new one.</p>
+ <h3>What the interrupts cost</h3>
+ <p>Measured on the model, the routine takes 30 instruction times in a plain frame, 70 in a frame where the seconds change and 79 when the change carries into the tens, plus the one machine cycle of the response. Over the whole run the interrupts take 1.7 % of the 1802's time, and the sieve alone would have finished in 34.1 seconds.</p>
+ <p>Two things make this program simpler than most. The main program does not use the card, so the routine is free to select any register and move <code>ADDR0</code>. SPEC section 4 is plain that the card has one selection, shared by everything that talks to it, and no register reports which one is current, so a routine cannot save and restore it. A main program that also wrote the screen would have to turn interrupts off around each select-and-access sequence (<code>DIS</code>, then <code>RET</code> with an inline byte), and exercise 5 shows what happens if it does not. The second simplification is the <code>IDL</code> at the end. <code>IDL</code> stops the 1802 until an interrupt or a DMA request, and the routine's <code>RET</code> resumes at the instruction after it, so <code>SV9</code> idles between interrupts instead of spinning.</p>
+ <p>SNAKE does not take interrupts, and chapter 17 explains how that frees R0 and R1 for its own use. A game that does all its card work right after the blank gains nothing from an interrupt there that a call to <code>WAITVB</code> does not give it, and it keeps the selection to itself. Interrupts earn their keep when the main program's work does not divide into frames, like the sieve, or when something has to happen at a moment no polling loop can catch, like the line in the last exercise.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>How many instruction times does the 1802 get while the card sends the 640 visible dots of one line? What does that mean for a program that wanted to change a color in the middle of a line?</p>
+   <details><summary>Answer</summary><p>The 640 visible dots take 640 / 800 × 3.55 = 2.84 instruction times. A single <code>OUT</code> takes one, and a palette change needs a select, an index and three color bytes, so a change cannot be placed at a chosen point inside a line. A change per line is possible, as exercise 8 shows, and a change within one is not.</p></details></li>
+  <li><p>A program does about 1,900 instruction times of work a frame and then calls <code>WAITVB</code>. How often does its main loop run, and what would happen with a <code>WAITVB</code> that had only its second loop?</p>
+   <details><summary>Answer</summary><p>The work ends a little way into the next frame's visible lines, so <code>WAITVB</code>'s first loop falls through at once and the second waits for the blank after that. The loop runs every second frame, 29.97 times a second, which the test confirms; <code>WAITVB</code> rounds an overrun up to a whole frame. With only the second loop the answer is the same here, but a loop whose work ended inside a blank would get straight back from the call and count that blank twice.</p></details></li>
+  <li><p>Why must the interrupt routine of <code>irqclock.asm</code> decrement R2 before its <code>SAV</code>? Describe what a routine that starts with <code>SAV</code> does to a main program that sends <code>0x55</code> to the display with <code>LDI 0x55</code>, <code>STR R2</code>, some other instructions, <code>OUT 4</code>, <code>DEC R2</code>.</p>
+   <details><summary>Answer</summary><p>The byte at M(R2) may be live (between <code>STR R2</code> and <code>OUT 4</code> it is the byte about to be sent), and <code>RET</code> adds one to R2 after reading T, so T must sit one byte below where R2 pointed for R2 to come out where it was. The test runs the broken routine. R2 climbs by one at every interrupt, so after the first one the main program's stack pointer is <code>0x8000</code>, outside the ELF II's 32 KB. Whenever an interrupt lands between the store and the <code>OUT</code>, <code>SAV</code> overwrites the <code>0x55</code> with T, <code>RET</code> leaves R2 one byte higher, and the <code>OUT 4</code> sends that byte instead. On the model nothing has written it and the display shows <code>00</code>; on a 32 KB ELF II it is not RAM at all. With the <code>DEC R2</code> in front the display shows <code>55</code> every time and R2 stays at <code>0x7FFF</code>.</p></details></li>
+  <li><p>Write a program that blinks the backdrop once a second, half a second blue (palette entry 4) and half a second red (entry 9), with no delay loop. Turn L1 off so that the backdrop fills the screen.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex4-blink.asm" data-cap="Exercise 13.4, a solution."><pre>; ex4-blink.asm (chapter 13, exercise 4): the backdrop blinks, half a
+; second blue and half a second red, timed by counting frames. L1 is
+; turned off, so the backdrop fills the screen.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI L1 + TYPE           ; L1 off
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0
+        STR R2
+        OUT 2
+        DEC R2
+        PLO R7                  ; R7.0 counts frames
+        LDI 4                   ; R8.0: the backdrop, blue
+        PLO R8
+BL1:    SEP R4
+        .db HIGH(WAITVB), LOW(WAITVB)
+        INC R7
+        GLO R7
+        XRI 30
+        BNZ BL1
+        PLO R7                  ; D is 0
+        GLO R8
+        XRI 4 ^ 9               ; blue 4 and red 9 trade places
+        PLO R8
+        LDI BACKDROP
+        STR R2
+        OUT 3
+        DEC R2
+        GLO R8
+        STR R2
+        OUT 2
+        DEC R2
+        BR BL1
+
+; WAITVB: wait for the start of the next vertical blank (STATUS bit 7).
+; INP 3 also stores STATUS at M(R2).
+WAITVB: INP 3
+        SHL
+        BDF WAITVB
+WV2:    INP 3
+        SHL
+        BNF WV2
+        SEP R5
+
+; BWAIT: wait while the blitter is busy (STATUS bit 6)
+BWAIT:  INP 3
+        ANI BUSY
+        BNZ BWAIT
+        SEP R5</pre></div>
+    <p>Thirty frames of each color, counted with <code>WAITVB</code>. <code>XRI 4 ^ 9</code> swaps the two colors in R8.0 without a branch, since 4 XOR (4 XOR 9) is 9 and 9 XOR (4 XOR 9) is 4. <code>BACKDROP</code> is shadowed, so each change shows at the blank after the one that triggered it, and the test finds each value active for exactly 30 frames.</p>
+   </details></li>
+  <li><p>Replace the sieve in <code>irqclock.asm</code> with a loop that writes the letter A at row 10, column 0 over and over: <code>SETADDR</code> with RC = 10 × 160, then <code>OUT 2</code> of <code>0x41</code>. What appears on the screen after a few seconds, and why? Give two ways to fix it.</p>
+   <details><summary>Answer</summary><p>Stray characters appear on row 4 after the seconds' digits, among them an <code>A</code> and the byte <code>0x06</code>, which is <code>HIGH(10 × 160)</code> and shows as the code page 437 spade. An interrupt that falls between <code>SETADDR</code> and the <code>OUT 2</code> leaves <code>ADDR0</code> pointing past the clock and <code>VDATA0</code> selected, so the A lands there; one that falls inside <code>SETADDR</code>, after its select of <code>ADDR0</code>, sends the rest of its address bytes to <code>VDATA0</code> as characters. The test runs it for 20 seconds and finds both. One fix is to turn interrupts off around each select-and-access sequence of the main program, with <code>DIS</code> and <code>RET</code> and an inline byte. The other is to leave the card to one side, as <code>irqclock.asm</code> does, with the main program leaving requests in RAM for the routine. The routine cannot repair the damage itself, because no register reports the current selection.</p></details></li>
+  <li><p>Change <code>clock.asm</code> so that it keeps the model's time exactly, with five seconds in every 84 lasting 59 frames. Spread them out rather than bunching them.</p>
+   <details><summary>A solution</summary>
+    <p>The whole program is <code>book/examples/ch13-frames/ex6-keeptime.asm</code>. It keeps a second variable, <code>LIMIT</code>, the length of the current second, and compares the frame count against it instead of against 60.</p>
+    <div class="listing" data-from="ex6-keeptime.asm" data-cap="Excerpt from ex6-keeptime.asm. The frame count against LIMIT."><pre>        LDI HIGH(TICKS)         ; first keep the time
+        PHI R7
+        LDI LOW(TICKS)
+        PLO R7
+        LDN R7
+        ADI 1
+        STR R7
+        INC R7                  ; LIMIT follows TICKS
+        SEX R7
+        XOR                     ; D = 0 when TICKS reaches LIMIT
+        SEX R2
+        DEC R7
+        BNZ CL3
+        STR R7                  ; D is 0: a new second
+        SEP R4
+        .db HIGH(NEWSEC), LOW(NEWSEC)</pre></div>
+    <p><code>NEWSEC</code> decides each second's length as it starts. It adds 5 to an accumulator, and when the accumulator reaches 84 it takes 84 off and makes the second short. Over 84 seconds it adds 420, five times 84, so exactly five seconds are short, at seconds 17, 34, 51, 68 and 84 where the multiples of 84 are crossed.</p>
+    <div class="listing" data-from="ex6-keeptime.asm" data-cap="Excerpt from ex6-keeptime.asm. Five short seconds in every 84."><pre>; NEWSEC: choose the length of the second that starts now. ACC gains 5
+; a second; each time it reaches 84 the second is 59 frames long, five
+; times in every 84 seconds. Uses R7.
+NEWSEC: LDI HIGH(ACC)
+        PHI R7
+        LDI LOW(ACC)
+        PLO R7
+        LDN R7
+        ADI 5
+        STR R7
+        SMI 84
+        BNF NS1                 ; below 84: 60 frames
+        STR R7                  ; 84 or more: take 84 off
+        LDI 59                  ; and make this one short
+        BR NS2
+NS1:    LDI 60
+NS2:    DEC R7                  ; LIMIT is just before ACC
+        STR R7
+        SEP R5</pre></div>
+    <p>The test runs it for 5,035 frames. It reads <code>01:23</code> one frame before the end and <code>01:24</code> at the 5,035th, when the plain <code>clock.asm</code> still reads <code>01:23</code>. The same accumulator with other numbers suits any rate that is a ratio of whole numbers.</p>
+   </details></li>
+  <li><p>In <code>budget.asm</code>, replace the two lines at <code>BU1</code> and <code>BU2</code> with a call to <code>WAITVB</code> (and add <code>waitvb.asm</code> at the end). Does the display change? How much of the frame is left after 18 units?</p>
+   <details><summary>Answer</summary><p>It still stops at <code>12</code>. <code>WAITVB</code> returns 18 to 20 instruction times after the blank begins instead of within one, and the test measures the check after 18 units at 1,833 instruction times instead of 1,815, which leaves 33 instead of 51, still too few for a nineteenth unit. The 18 extra instruction times are the subroutine's three-instruction test, its <code>SEP R5</code> and SCRT's <code>RET</code>.</p></details></li>
+  <li><p>Harder. Use the line-match interrupt (<code>IRQ_LINE</code>, <code>0x0B</code>-<code>0x0C</code>, and bit 1 of <code>IRQ_ENABLE</code> and <code>IRQ_STATUS</code>) to put a red bar across the text screen from line 200 to line 279 by changing palette entry 4, the blue behind the text, at the bar's edges. <code>BACKDROP</code> would not do, because it is shadowed and changes only at the blank, while the palette, on the model, changes from the next line drawn. Aim for a bar whose edges are exactly on lines 200 and 280 in every frame.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex8-raster.asm" data-cap="Exercise 13.8, a solution."><pre>; ex8-raster.asm (chapter 13, exercise 8): a red bar across the text
+; screen, lines 200 to 279. A line-match interrupt changes palette entry
+; 4, the blue behind the text, at the bar's top and puts it back at the
+; bottom; each time it moves IRQ_LINE to the other edge.
+
+; ---- The COSMAC VDP: data port 2, control port 3 (OUT 3 selects a
+; register, INP 3 reads STATUS). Register numbers from SPEC.md 4.2.
+CTRL       = 0x08
+IRQ_ENABLE = 0x09
+IRQ_STATUS = 0x0A
+IRQ_LINE   = 0x0B
+FLAG_SRC   = 0x0D
+BACKDROP   = 0x0E
+ADDR0      = 0x10
+STEP0      = 0x13
+VDATA0     = 0x15
+ADDR1      = 0x18
+STEP1      = 0x1B
+VDATA1     = 0x1D
+PAL_INDEX  = 0x20
+PAL_DATA   = 0x21
+WINDOW     = 0x28
+L0         = 0x30               ; layer 0, plus one of the offsets below
+L1         = 0x40               ; layer 1
+TYPE       = 0x0
+SCALE      = 0x1
+BASE       = 0x2
+PATTERN    = 0x5
+STRIDE     = 0x7
+SCROLL_X   = 0x9
+SCROLL_Y   = 0xB
+PAL_OFFSET = 0xD
+ROWS       = 0xE
+BLT_SRC    = 0x60
+BLT_DST    = 0x63
+BLT_W      = 0x66
+BLT_H      = 0x68
+BLT_SSTRIDE = 0x6A
+BLT_DSTRIDE = 0x6C
+BLT_VALUE  = 0x6E
+BLT_OP     = 0x6F
+VBLANK     = 0x80               ; STATUS bits
+BUSY       = 0x40
+
+TOP     = 200                   ; the bar's first line
+BOTTOM  = 280                   ; the first line below it
+EARLY   = 9                     ; lines from the match to the palette writes
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(INT)
+        PHI R1
+        LDI LOW(INT)
+        PLO R1
+        LDI IRQ_STATUS          ; clear stale bits
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0x07
+        STR R2
+        OUT 2                   ; IRQ_LINE is selected next
+        DEC R2
+        LDI LOW(TOP - EARLY)
+        STR R2
+        OUT 2
+        DEC R2
+        LDI HIGH(TOP - EARLY)
+        STR R2
+        OUT 2
+        DEC R2
+        LDI IRQ_ENABLE
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0x02                ; the line match only
+        STR R2
+        OUT 2
+        DEC R2
+        SEX R3
+        RET                     ; X = 2, P = 3, IE = 1
+        .db 0x23
+MA1:    IDL                     ; nothing else to do
+        BR MA1
+
+; ---- The interrupt routine (the shape of irqclock.asm's), on R1
+IR9:    IRX
+        LDXA
+        SHL
+        LDXA
+        RET
+INT:    DEC R2
+        SAV
+        DEC R2
+        STXD
+        SHRC
+        STXD
+        LDI HIGH(PHASE)         ; RD = this edge's entry
+        PHI RD
+        LDI LOW(PHASE)
+        PLO RD
+        LDN RD
+        XRI 5                   ; 0 and 5 trade places
+        STR RD
+        XRI 5                   ; and D is this edge's offset
+        ADI LOW(BARTAB)
+        PLO RD
+        LDI HIGH(BARTAB)
+        PHI RD
+        LDI PAL_INDEX
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 4
+        STR R2
+        OUT 2                   ; PAL_DATA is selected next
+        DEC R2
+        SEX R2                  ; a pad: it puts all three writes
+        SEX RD                  ; inside one line
+        OUT 2                   ; R, G, B: on the screen at once
+        OUT 2
+        OUT 2
+        SEX R2
+        LDI IRQ_STATUS          ; acknowledge the match
+        STR R2
+        OUT 3
+        DEC R2
+        LDI 0x02
+        STR R2
+        OUT 2                   ; IRQ_LINE is selected next
+        DEC R2
+        SEX RD
+        OUT 2                   ; the other edge's line
+        OUT 2
+        SEX R2
+        BR IR9
+
+BARTAB: .db 0xCD, 0x00, 0x00, LOW(BOTTOM - EARLY), HIGH(BOTTOM - EARLY)
+        .db 0x00, 0x00, 0xEE, LOW(TOP - EARLY), HIGH(TOP - EARLY)
+PHASE:  .db 0                   ; the next edge: 0 the top, 5 the bottom</pre></div>
+    <figure><img src="img/ch13-frames/raster.png" width="640" height="480" alt="The blue text screen with a red band across its full width from line 200 to line 279."><figcaption>ex8-raster.asm, drawn line by line on the model as the card draws it.</figcaption></figure>
+    <p>The routine toggles between the two edges with <code>PHASE</code>, and a five-byte table entry for each edge holds the color to set and the line of the next match. The card's register order saves two selects, since after <code>PAL_INDEX</code> the selection moves on to <code>PAL_DATA</code>, and after <code>IRQ_STATUS</code> to <code>IRQ_LINE</code>.</p>
+    <p>The hard part is timing. The match comes at the start of its line and the routine needs about eight lines to reach the palette, so the match is set <code>EARLY</code> = 9 lines ahead of each edge, at line 191 for the top. The color is also three bytes, and a line that starts between the red byte and the blue one is drawn in a mixture. Without the pad at the <code>SEX R2</code>, line 199 came out magenta (<code>cd00ee</code>) and line 279 black in every frame. With it the three writes come 28.5, 29.5 and 30.5 instruction times after the match, all inside line 199, and line 200 is the first line drawn red. Because the main program sits in <code>IDL</code>, the 1802 answers the match within a machine cycle and the timing repeats exactly; the test draws 300 frames line by line and finds the bar on lines 200-279 in each. A running main program would add up to an instruction and a half of jitter, which the pad would have to allow for.</p>
+    <p>The lines are the model's. SPEC section 4.2 promises only that a palette write shows at once, and the v1 card renders its picture several lines ahead of the one going out, into an eight-line ring (<code>firmware/src/video.c</code>), so on hardware the edges can land a few lines lower than <code>EARLY</code> predicts. A bar on the real card needs <code>EARLY</code> measured there.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 14 sets up bitmap layers and animates them through the palette, which, as the last exercise showed, changes the moment it is written; its double-buffering exercise needs this chapter's <code>COMMIT</code>. Chapter 17's game and SNAKE begin every frame with <code>WAITVB</code> and spend the budget measured here.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch12-card.html" rel="prev">← Chapter 12: Talking to the card</a> · <a href="index.html">Contents</a> · <a href="ch14-bitmaps.html" rel="next">Chapter 14: Bitmaps and the palette →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch13-frames/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

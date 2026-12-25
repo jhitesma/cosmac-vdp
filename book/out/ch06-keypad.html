@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The keypad and the IN button · Programming the 1802</title>
+<meta name="claude:search" content="The keypad and the IN button · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 6 of a book on programming the RCA CDP1802 on an AVI ELF II: INP and the byte it leaves in memory, the keypad as the MM74C922 and 74C173 deliver it, keys found as changes of a byte, bytes entered with two keys and IN, and two small games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 6 · Part I: The bare machine</div>
+    <h1>The keypad and the IN button</h1>
+    <p class="stand">The ELF II's keypad hands the 1802 a byte holding the last two keys pressed, and never says when a key is down. The programs here read that byte as it really behaves and enter data with <b>two keys and IN</b>; the last two are a guessing game and a dot steered by 9 4 6 1.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 360" style="color:#e8ecf4" role="img" aria-label="The ELF II keypad, four rows of four keys from C D E F at the top to 0 1 2 3 at the bottom, with 9, 4, 6 and 1 outlined in green. Arrows lead from the keypad to the MM74C922, which holds the last key in bits 3 to 0 of the byte INP 4 reads, and from there to the 74C173, which holds the key before it in bits 7 to 4. After 4 and then 6 the byte reads 46. Below, the IN button goes to EF4.">
+     <g font-family="JetBrains Mono, monospace" fill="none" stroke="currentColor" stroke-width="1.5">
+      <rect x="20" y="30" width="252" height="252" rx="10" opacity="0.5"/>
+      <g font-size="22" text-anchor="middle" stroke="none" fill="currentColor">
+       <rect x="32" y="42" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="59" y="77">C</text>
+       <rect x="92" y="42" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="119" y="77">D</text>
+       <rect x="152" y="42" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="179" y="77">E</text>
+       <rect x="212" y="42" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="239" y="77">F</text>
+       <rect x="32" y="102" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="59" y="137">8</text>
+       <rect x="92" y="102" width="54" height="54" rx="6" fill="none" stroke="#3aa655" stroke-width="3"/><text x="119" y="137" fill="#3aa655">9</text>
+       <rect x="152" y="102" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="179" y="137">A</text>
+       <rect x="212" y="102" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="239" y="137">B</text>
+       <rect x="32" y="162" width="54" height="54" rx="6" fill="none" stroke="#3aa655" stroke-width="3"/><text x="59" y="197" fill="#3aa655">4</text>
+       <rect x="92" y="162" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="119" y="197">5</text>
+       <rect x="152" y="162" width="54" height="54" rx="6" fill="none" stroke="#3aa655" stroke-width="3"/><text x="179" y="197" fill="#3aa655">6</text>
+       <rect x="212" y="162" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="239" y="197">7</text>
+       <rect x="32" y="222" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="59" y="257">0</text>
+       <rect x="92" y="222" width="54" height="54" rx="6" fill="none" stroke="#3aa655" stroke-width="3"/><text x="119" y="257" fill="#3aa655">1</text>
+       <rect x="152" y="222" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="179" y="257">2</text>
+       <rect x="212" y="222" width="54" height="54" rx="6" fill="none" stroke="currentColor"/><text x="239" y="257">3</text>
+      </g>
+      <path d="M278 156 H330" marker-end="url(#ah)"/>
+      <rect x="336" y="128" width="130" height="56" rx="6"/>
+      <text x="401" y="152" font-size="14" text-anchor="middle" stroke="none" fill="currentColor">MM74C922</text>
+      <text x="401" y="172" font-size="12" text-anchor="middle" stroke="none" fill="currentColor" font-family="Literata, serif">last key</text>
+      <rect x="336" y="36" width="130" height="56" rx="6"/>
+      <text x="401" y="60" font-size="14" text-anchor="middle" stroke="none" fill="currentColor">74C173</text>
+      <text x="401" y="80" font-size="12" text-anchor="middle" stroke="none" fill="currentColor" font-family="Literata, serif">the key before</text>
+      <path d="M401 126 V98" marker-end="url(#ah)"/>
+      <path d="M466 64 H520 V106" marker-end="url(#ah)"/>
+      <path d="M466 172 H482 V206 H572 V178" marker-end="url(#ah)"/>
+      <rect x="496" y="112" width="48" height="60" rx="4" stroke="#3aa655" stroke-width="2.5"/>
+      <rect x="548" y="112" width="48" height="60" rx="4" stroke="#3aa655" stroke-width="2.5"/>
+      <text x="520" y="153" font-size="30" text-anchor="middle" stroke="none" fill="currentColor">4</text>
+      <text x="572" y="153" font-size="30" text-anchor="middle" stroke="none" fill="currentColor">6</text>
+      <text x="520" y="230" font-size="12" text-anchor="middle" stroke="none" fill="currentColor">D7-D4</text>
+      <text x="572" y="230" font-size="12" text-anchor="middle" stroke="none" fill="currentColor">D3-D0</text>
+      <text x="546" y="252" font-size="14" text-anchor="middle" stroke="none" fill="currentColor">INP 4</text>
+      <circle cx="86" cy="322" r="18" stroke-width="2"/>
+      <text x="86" y="327" font-size="14" text-anchor="middle" stroke="none" fill="currentColor">IN</text>
+      <path d="M108 322 H180" marker-end="url(#ah)"/>
+      <text x="190" y="327" font-size="14" stroke="none" fill="currentColor">EF4</text>
+      <text x="240" y="327" font-size="12" stroke="none" fill="currentColor" font-family="Literata, serif">B4 while held</text>
+      <text x="336" y="288" font-size="12" stroke="none" fill="currentColor" font-family="Literata, serif">No line says that a key is down:</text>
+      <text x="336" y="306" font-size="12" stroke="none" fill="currentColor" font-family="Literata, serif">a press is seen only as a new byte.</text>
+     </g>
+     <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+    </svg>
+    <figcaption>The keypad as the 1802 sees it, after 4 and then 6. The four green keys make the cross that games use for up, left, right and down.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#inp">INP</a><a href="#hardware">The keypad's byte</a><a href="#change">Keys as changes</a><a href="#entry">Two keys and IN</a><a href="#nibbles">Two digits in a byte</a><a href="#hilo">Higher or lower</a><a href="#cross">The cross</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="inp"><div class="wrap"><div class="col">
+ <h2>INP and the copy it leaves in memory</h2>
+ <p>Everything on the ELF II's front panel that the 1802 can read arrives through a single instruction, <code>INP 4</code>, and a single branch condition, EF4. Chapter 4 used EF4 for the IN button. The other half is the keypad, whose byte says which keys were pressed and never says when.</p>
+ <p><code>INP 4</code> is <code>0x6C</code>, in the I/O row of chapter 2's opcode table, eight places after <code>OUT 4</code>. While either kind of I/O instruction runs, the 1802 puts the low three bits of N on its three N lines, and that three-bit number is the port. The ELF II's keypad and display answer to port 4, and the card to 2 and 3. A stock ELF II decodes its port 4 from N2 alone, so <code>INP 5</code> to <code>INP 7</code> would reach the keypad as well; the book always writes 4 (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">SPEC</a> 3.2 explains why the card keeps clear of N2). The assembler refuses <code>INP 0</code>, which would be <code>0x68</code>, because N = 0 is what the N lines show when no I/O instruction is running, so no device can be selected by it.</p>
+ <p>The 1802 carries out an input as a memory write. It holds its MRD line high, which tells the selected device to drive the data bus (SPEC 3.2 gives the same timing from the card's side), and then writes whatever is on the bus into memory at R(X), and also into D. <code>OUT</code> is the mirror image, with MRD low. Memory drives the bus from M(R(X)), the device latches it, and R(X) goes up by one. <code>INP</code> leaves R(X) where it was.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr></thead>
+  <tbody>
+   <tr><td><code>INP n</code> (n = 1-7)</td><td><code>0x68 + n</code>, <code>0x69</code>-<code>0x6F</code></td><td>BUS → M(R(X)); BUS → D; N lines = n</td><td>2</td></tr>
+  </tbody>
+ </table></div>
+ <p>For comparison, <code>OUT n</code> (chapter 2) is <code>0x60 + n</code> and does M(R(X)) → BUS; R(X) + 1 → R(X); N lines = n, also in 2 machine cycles. The two instructions are not quite symmetric, and the asymmetry is useful, as the first program shows.</p>
+ <div class="listing" data-file="echo.asm" data-cap="Listing 6.1, echo.asm. The hex display shows the keypad byte, read over and over."><pre>; echo.asm (chapter 6): the hex display shows the keypad byte, always.
+; Press keys: the last one appears on the right, the one before it on
+; the left. The toggle switches change the same byte.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+EC1:    INP 4                   ; D and M(R2) both get the byte
+        OUT 4                   ; so OUT can send it from M(R2)
+        DEC R2                  ; OUT moved R2 on; put it back
+        BR EC1</pre></div>
+ <p>The loop is three instructions and a branch. <code>INP 4</code> has already put the byte at M(R2), which is where <code>OUT 4</code> takes its byte from, so the <code>STR R2</code> of chapter 2's <code>STR R2 / OUT 4 / DEC R2</code> idiom is done by the input itself. <code>OUT 4</code> moves R2 to <code>0x8000</code> and <code>DEC R2</code> brings it back to <code>0x7FFF</code>, where the next <code>INP</code> writes again. A pass is 4 instruction times, 35.8 µs, so the display is rewritten about 27,965 times a second. The display holds the last byte it was sent, and sending it the same byte again changes nothing you can see.</p>
+ <p>Run it and press 4 and then 6 on the emulator's keypad: the display shows <code>46</code>. Press 6 again and it shows <code>66</code>; press 6 a third time and nothing happens. Then click the toggle switch marked 7, and the left digit gains 8, turning <code>66</code> into <code>E6</code>. The keypad and the switches feed one byte, as the next section explains.</p>
+ <p>The cost of the side effect is that X must always point at a byte nobody minds losing. In every program since chapter 2, X is 2 and R2 is <code>0x7FFF</code>, the top of the ELF II's 32 KB, which is where chapter 7's stack will start and which nothing uses yet. Each <code>INP 4</code> writes the keypad byte there. None of the programs that follow keeps anything at M(R2) across an <code>INP</code>, and <code>hilo.asm</code> below has to arrange its arithmetic around that.</p>
+ <p>At reset X is 0, the same register as the program counter, so an <code>INP</code> that comes before <code>SEX R2</code> writes into the program. R0 has already been moved past the <code>INP</code> opcode by the time the input happens, so the byte goes to the next instruction in the program, which then runs.</p>
+ <div class="listing" data-file="xzero.asm" data-cap="Listing 6.2, xzero.asm. Three bytes; the keypad decides what the second one is."><pre>; xzero.asm (chapter 6): INP with X = 0 writes into the program.
+; Set the keypad byte to 7B (press 7, then B) and run: Q lights.
+; With the byte at 00, the CPU stops at once.
+
+        .org 0
+        INP 4                   ; X = P = 0: the byte lands at 0x0001
+        .db 0xC4                ; a NOP, until INP replaces it
+        IDL</pre></div>
+ <p>Press 7 and then B so the keypad byte is <code>7B</code>, and run the program (Ctrl+Enter reassembles and starts it again, and leaves the keypad byte alone). The <code>INP 4</code> at <code>0x0000</code> writes <code>7B</code> over the <code>NOP</code> at <code>0x0001</code>, the 1802 fetches it as <code>SEQ</code>, and the Q LED lights before the <code>IDL</code> at <code>0x0002</code> stops the machine. With the byte at <code>00</code>, the 1802 fetches <code>0x00</code>, which is <code>IDL</code>, and stops at <code>0x0001</code> without reaching the <code>NOP</code> the source asked for. Any other byte runs as whatever instruction it encodes, which is why the prologue's <code>SEX R2</code> comes before anything else in a program that reads the keypad.</p>
+</div></div></section>
+
+<section id="hardware"><div class="wrap"><div class="col">
+ <h2>What the keypad gives the 1802</h2>
+ <p>The keypad is sixteen keys in four rows, C D E F at the top and 0 1 2 3 at the bottom, as the figure at the top of the chapter shows. Two chips stand between it and the data bus. The MM74C922 is a keyboard encoder. It scans the four rows and four columns, and when a key closes it produces that key's number as four bits and holds it. The 74C173 is a 4-bit latch, and on the ELF II it takes the encoder's previous key whenever a new one arrives. <code>INP 4</code> reads the encoder on D0-D3 and the latch on D4-D7, so the byte is a history of the last two keys, and every press shifts it left by one hex digit. After 4 and then 6 it reads <code>0x46</code>, and a 2 after that makes it <code>0x62</code>.</p>
+ <p>Nothing in the byte says that a key is being held, and none of what the encoder knows about a key being held reaches an EF line. Holding 6 down for a second gives the same byte as tapping it. Releasing it changes nothing either. A program learns about a press in one way only, by noticing that the byte is different from what it was, and the next section is about the presses that do not make it different.</p>
+ <figure>
+  <svg viewBox="0 0 640 150" role="img" aria-label="The keypad byte through four presses, starting at 00. Pressing 7 makes it 07, pressing 7 again makes it 77, a third 7 leaves it at 77, drawn dashed and marked no change, and then 5 makes it 75.">
+   <g font-family="JetBrains Mono, monospace" fill="none" stroke="currentColor" stroke-width="1.5">
+    <g font-size="24" text-anchor="middle" stroke="none" fill="currentColor">
+     <text x="50" y="84">00</text><text x="182" y="84">07</text><text x="314" y="84">77</text><text x="446" y="84">77</text><text x="578" y="84">75</text>
+    </g>
+    <rect x="14" y="52" width="72" height="46" rx="6"/>
+    <rect x="146" y="52" width="72" height="46" rx="6"/>
+    <rect x="278" y="52" width="72" height="46" rx="6"/>
+    <rect x="410" y="52" width="72" height="46" rx="6" stroke-dasharray="5 4"/>
+    <rect x="542" y="52" width="72" height="46" rx="6" stroke="#3aa655" stroke-width="2.5"/>
+    <path d="M90 75 H140" marker-end="url(#ah2)"/><path d="M222 75 H272" marker-end="url(#ah2)"/>
+    <path d="M354 75 H404" marker-end="url(#ah2)" stroke-dasharray="5 4"/><path d="M486 75 H536" marker-end="url(#ah2)"/>
+    <g font-size="15" text-anchor="middle" stroke="none" fill="currentColor">
+     <text x="115" y="40">key 7</text><text x="247" y="40">key 7</text><text x="379" y="40">key 7</text><text x="511" y="40">key 5</text>
+    </g>
+    <g font-size="13" text-anchor="middle" stroke="none" fill="currentColor" font-family="Literata, serif">
+     <text x="182" y="124">seen</text><text x="314" y="124">seen</text><text x="446" y="124">no change, no key</text><text x="578" y="124">seen</text>
+    </g>
+   </g>
+   <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+  </svg>
+  <figcaption>The byte shifts one digit per press. A key pressed a third time running leaves it as it was, so a program cannot tell that the press happened.</figcaption>
+ </figure>
+ <p>The emulator models the same byte, and gives you several ways to change it. The keypad on the page is laid out as the ELF II's. With the editor not focused, the PC keyboard's 0-9 and A-F press the same keys, the arrow keys press 9, 4, 6 and 1, and Space is IN; holding a PC key down does not repeat it. The eight toggle switches show the byte bit by bit and flip one bit per click, and pressing a keypad key moves the switches along with it, because there is only one byte. That byte also survives Reset and Ctrl+Enter, and the browser remembers it from one visit to the next. A program cannot assume it starts at <code>00</code>, and on a real ELF II the book assumes nothing about what the two chips hold at power-on either. Every program below that looks for changes begins by reading the byte once and treating whatever it finds as already seen.</p>
+ <p>The IN button reaches the 1802 in another way, as a level on EF4. <code>B4</code> branches for as long as the button is held and <code>BN4</code> for as long as it is not. A program can therefore see a press of IN however often it is repeated, provided it waits for the release before it waits for the next press, as chapter 4's <code>presses.asm</code> did. That program also paused for 770 instruction times after each press and each release so that a bouncing contact could not count twice, and every program here that waits on IN does the same with the same loop. The next two sections read the keypad first on its own and then with IN, which supplies the moment that the keypad byte cannot.</p>
+</div></div></section>
+
+<section id="change"><div class="wrap"><div class="col">
+ <h2>A key is a change of the byte</h2>
+ <p>The first way uses the keypad alone. The program keeps a copy of the byte as it last saw it, reads the keypad over and over, and calls it a key whenever the two differ. That needs one byte of memory and a comparison, and the cheapest test on the 1802 for "equal or not" is <code>XOR</code>, whose result is 0 when the two bytes are the same and only then. Like all of the 1802's two-operand logic, <code>XOR</code> takes its second operand from M(R(X)), so at the moment it runs one of the two bytes has to be at M(R2).</p>
+ <div class="listing" data-file="keycount.asm" data-cap="Listing 6.3, keycount.asm. Counts presses on the hex display, finding each one as a change of the keypad byte."><pre>; keycount.asm (chapter 6): the display counts key presses, seen as
+; changes of the keypad byte. Press 7 three times: it counts two,
+; because the third press leaves the byte at 77.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF                  ; RF = the byte last seen
+        INP 4                   ; what the keypad holds at the start
+        STR RF                  ; is not a press
+        LDI 0
+        PLO R7                  ; R7.0 = presses seen
+        STR R2
+        OUT 4
+        DEC R2
+KC1:    INP 4                   ; the byte now, also at M(R2)
+        PLO RE
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR                     ; 0 if nothing changed
+        BZ KC1
+        INC R7
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        BR KC1
+
+KEYB:   .db 0</pre></div>
+ <p>RF points at <code>KEYB</code>, the byte last seen, for the whole program. Before the loop, one <code>INP 4</code> and <code>STR RF</code> put the keypad's present contents there, so a byte of <code>46</code> left over from the last program is not counted as a press when this one starts. Inside the loop, <code>INP 4</code> reads the keypad and <code>PLO RE</code> keeps a copy of the new byte in RE.0. <code>LDN RF</code> fetches the old byte and <code>STR R2</code> parks it at M(R2), over the copy <code>INP</code> left there. <code>GLO RE</code> brings the new byte back into D, <code>STR RF</code> makes it the byte last seen, and <code>XOR</code> compares it with the old one at M(R2). If they were equal, <code>BZ</code> goes round again; if not, R7.0 counts one and goes to the display.</p>
+ <p>The loop stores into <code>KEYB</code> on every pass, whether the byte changed or not, which is harmless, and it does not use the copy of the new byte that <code>INP</code> left at M(R2), which is wasteful. It is written this way because chapter 8 turns these lines into the subroutine <code>KEYED</code>, and there they have to work without any register being kept between calls. Exercise 5 rewrites the loop in half the time.</p>
+ <p>Run it, and the display starts at <code>00</code>. Press 7 three times: it shows <code>01</code>, then <code>02</code>, then stays at <code>02</code>. Press 5 and it shows <code>03</code>. As the figure above shows, the first 7 turns <code>00</code> into <code>07</code> and the second turns <code>07</code> into <code>77</code>, but the third shifts a 7 out of the high digit and a 7 into the low one, so the byte is <code>77</code> again and the <code>XOR</code> gives 0.</p>
+ <p>The general rule follows from how the byte is made. Pressing key k turns a byte whose digits are h and l into one whose digits are l and k. The two are the same only if h equals l and l equals k, so a press is invisible exactly when the byte already reads <code>kk</code> and you press k. A press of a key different from the last one is always seen; so is a second press of the same key, unless the key before was also that key. One more case hides in the rule. If the byte starts at <code>00</code>, as the emulator's does on a first visit, a first press of 0 is invisible too, and <code>keycount.asm</code> stays at <code>00</code> until some other key arrives.</p>
+ <p>The switches belong to the same byte, so flipping one is a change and <code>keycount.asm</code> counts it. A program that takes the low digit as the key pressed, as the next programs do, will see a switch flip as a press of whatever key the low digit now happens to be. On the emulator, leave the switches alone while a keypad program runs.</p>
+ <p>A pass of the loop with no change costs 8 instruction times, 71.5 µs. No hand can press two keys that close together, so a loop that does nothing but watch the keypad never misses a press. The question becomes real in Part III, where the games read the keypad once a frame, every 16.68 ms, and two presses can arrive between one look and the next.</p>
+</div></div></section>
+
+<section id="entry"><div class="wrap"><div class="col">
+ <h2>Two keys and IN</h2>
+ <p>The second way to read the keypad is how the ELF II's own front panel enters data, as its manual describes, with two hex keys and then IN. The program waits on EF4, and when IN goes down it reads the keypad byte whole. The byte is the last two keys, which is a two-digit hex number typed left to right, and the press of IN says when it is complete. Repeated keys cost nothing here, because nothing is being detected. <code>77</code> is 7, 7, IN, and the third-press problem never arises because nobody presses a key three times to type two digits. Extra keys are harmless as well, since only the last two count, so a wrong digit is corrected by typing the two right ones before pressing IN.</p>
+ <p>A program that takes a run of bytes this way, as chapter 11's monitor does, needs a way to be told that the run is over. With no other button on the panel, the convention the book uses is that IN pressed with no new key since the last IN means "done". The obvious way to detect that is to compare the byte at this IN with the byte at the last one, and it is wrong, because entering the same byte twice, <code>46</code> and then <code>46</code>, would look like the end. The program below watches for changes of the byte the whole time it waits for IN, with the loop from <code>keycount.asm</code>, and keeps a flag for whether it saw any.</p>
+ <div class="listing" data-file="enter.asm" data-cap="Listing 6.4, enter.asm. Bytes entered with two keys and IN are stored from 0x0100 up; IN alone plays them back."><pre>; enter.asm (chapter 6): enter bytes as the ELF II's front panel does.
+; Two keys and IN store a byte at 0x0100, 0x0101, ...; the display
+; counts them. IN with no key since the last IN ends the entry, and
+; the bytes play back on the display, one a second.
+
+STACK   = 0x7FFF
+BUF     = 0x0100
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(BUF)
+        PHI R8
+        LDI LOW(BUF)
+        PLO R8                  ; R8 = where the next byte goes
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        INP 4
+        STR RF                  ; the starting byte is not a key
+        LDI 0
+        PLO R7                  ; R7.0 = bytes stored
+        PLO R9                  ; R9.0 = 0 until a key since the last IN
+        STR R2
+        OUT 4
+        DEC R2
+EN1:    INP 4                   ; watch for keys while IN is up
+        PLO RE
+        LDN RF
+        STR R2
+        GLO RE
+        STR RF
+        XOR
+        BZ EN2
+        PLO R9                  ; a change: D is not 0
+EN2:    BN4 EN1
+        LDI 0                   ; 770 instruction times: let the
+        PLO RE                  ; contacts settle, as chapter 4
+EN4:    DEC RE
+        GLO RE
+        BNZ EN4
+        GLO R9                  ; IN is down
+        BZ PLAY                 ; and no key since the last IN: done
+        INP 4                   ; the two keys, read whole
+        STR R8
+        INC R8
+        INC R7
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 0
+        PLO R9
+EN3:    B4 EN3                  ; wait for IN to come up
+        LDI 0                   ; 770 instruction times: let the
+        PLO RE                  ; contacts settle again
+EN5:    DEC RE
+        GLO RE
+        BNZ EN5
+        BR EN1
+
+PLAY:   LDI HIGH(BUF)
+        PHI R8
+        LDI LOW(BUF)
+        PLO R8
+PL1:    GLO R7                  ; R7.0 counts down the bytes left
+        BZ PL9
+        LDA R8
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 100                 ; a second: 100 hundredths
+        PLO RF
+PL2:    LDI 0                   ; 256 turns of 3
+        PLO RE
+PL3:    DEC RE
+        GLO RE
+        BNZ PL3
+        LDI 115                 ; 115 more
+        PLO RE
+PL4:    DEC RE
+        GLO RE
+        BNZ PL4
+        DEC RF
+        GLO RF
+        BNZ PL2
+        DEC R7
+        BR PL1
+PL9:    IDL
+
+KEYB:   .db 0</pre></div>
+ <p>R9.0 is the flag. When the change test finds a difference, D holds the old byte XOR the new one, which is not zero, and <code>PLO R9</code> stores that as the flag without an <code>LDI</code>. The watching loop runs until <code>BN4</code> falls through, which happens when IN goes down. After chapter 4's pause for the contacts to settle, the program looks at the flag. If it is still 0, nothing was typed and the program goes to <code>PLAY</code>. Otherwise it reads the keypad once more, stores the byte through R8 and moves R8 on, counts in R7.0, clears the flag, and waits for IN to come up and settle before it starts watching again. The pause after the release matters as much as the one after the press, because a bounce there would read as a second press of IN with no key since the first and end the entry. A key pressed while IN is held is not lost, since the watching loop sees the change as soon as it resumes, and counts it towards the next byte.</p>
+ <p>The playback walks R8 from <code>0x0100</code> with <code>LDA R8</code> and counts R7.0 down to zero. Only the low byte of R7 is ever tested, so its high byte can hold anything; the price is that 256 entries would read as none. Between bytes sits chapter 4's one-second delay, 112,002 instruction times with its loads. The loop around it adds 8 more, so the display changes every 112,010 instruction times. The program is 111 bytes, ending at <code>0x006E</code>, which leaves the page from <code>0x0100</code> for the data and the whole of RAM above it if you enter a great many bytes.</p>
+ <p>Run it. Press 3, F and IN: the display shows <code>01</code>. Then 4, 6, IN for <code>02</code>, and 4, 6, 4, 6, IN for <code>03</code>, which stores <code>46</code> a second time because every one of those presses changed the byte. Then 1, E, 5, IN for <code>04</code>; only E and 5 count, and the byte stored is <code>E5</code>. Now press IN alone. The display shows <code>3F</code>, <code>46</code>, <code>46</code> and <code>E5</code>, a second each, and the 1802 stops at the <code>IDL</code> with <code>E5</code> showing. The register panel shows R8 at <code>0x0104</code> afterwards, one past the last byte played.</p>
+ <p>Entering <code>44</code> twice in a row is where the rule breaks. The first 4, 4, IN leaves the byte at <code>44</code>, and the next 4, 4 changes nothing, so the second IN looks like IN alone and ends the entry. The cure costs one key, any other key typed first. After 1, 4, 4 the byte has gone <code>44</code> to <code>41</code> to <code>14</code> to <code>44</code>, every step a change, and the IN that follows stores <code>44</code>. A byte with two different digits never needs the extra key, even straight after itself, because its second key always differs from the key before it.</p>
+</div></div></section>
+
+<section id="nibbles"><div class="wrap"><div class="col">
+ <h2>Two digits in one byte</h2>
+ <p>The keypad hands over two hex digits packed in a byte, and the hex display shows a byte as two digits, so programs on this panel spend a good deal of their time taking digits out of bytes and putting them back. Chapter 5's masks and shifts do all of it; the table collects them for the keypad.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>To get</th><th>Instructions</th><th>Instruction times</th></tr></thead>
+  <tbody>
+   <tr><td>the low digit, the last key</td><td><code>ANI 0x0F</code></td><td>1</td></tr>
+   <tr><td>the high digit, in place</td><td><code>ANI 0xF0</code></td><td>1</td></tr>
+   <tr><td>the high digit moved down</td><td><code>SHR</code> four times (zeros come in at the top)</td><td>4</td></tr>
+   <tr><td>a digit moved up</td><td><code>SHL</code> four times (zeros come in at the bottom)</td><td>4</td></tr>
+   <tr><td>two digits joined</td><td>one at M(R2) with <code>STR R2</code>, the other in D, then <code>OR</code></td><td>2</td></tr>
+  </tbody>
+ </table></div>
+ <p>The rest of the chapter uses all five. <code>hilo.asm</code> builds its display from a count in the high digit and a letter in the low one. <code>cross.asm</code> keeps a position as a row in the high digit and a column in the low, and moves by adding <code>0x10</code> or 1 to the whole byte, which works because neither digit is ever allowed past 3 and so no carry crosses from one to the other. The exercise 8 solution collects four digits in a 16-bit register, making room for each one by shifting R9 left four places, a bit at a time, with <code>SHL</code> and <code>SHLC</code> carrying each bit from R9.0 into R9.1 through DF.</p>
+ <p>The display itself has no idea of decimal. Chapter 5's <code>decimal.asm</code> makes it read like decimal by never letting a digit pass 9. The programs here stay in hex on purpose, because the keypad is hex and the reader of the display is expected to read hex.</p>
+</div></div></section>
+
+<section id="hilo"><div class="wrap"><div class="col">
+ <h2>Higher or lower</h2>
+ <p>The first game is a very old one for any machine with a number pad. The program thinks of a byte, the player guesses, and the program says "above" or "below" until the guess is right. Guesses are entered with two keys and IN, so any byte can be guessed, the same one twice if the player likes. The display has only two digits to answer with, and it uses them as two separate fields. The left digit counts the misses so far, and the right digit is <code>A</code> when the last guess was above the number and <code>B</code> when it was below. A hit shows the number itself and lights Q.</p>
+ <p>The number comes from chapter 5's xorshift generator, and the generator needs a seed that differs from game to game, which a machine that powers up the same way every time cannot provide on its own. The program takes it from the player, by counting in R9 while it waits for the IN that starts a game.</p>
+ <div class="listing" data-file="hilo.asm" data-cap="Listing 6.5, hilo.asm. Guess the number; the time you take to press IN at the start chooses it."><pre>; hilo.asm (chapter 6): guess the number, 00 to FF.
+; Press IN to start. Each guess is two keys and IN. The display shows
+; how many guesses have missed (left digit) and A if the last one was
+; above the number, B if below. A hit shows the guess and lights Q;
+; IN starts a new game.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI 0
+        STR R2
+        OUT 4
+        DEC R2
+HL1:    INC R9                  ; count until IN: the time is the seed
+        BN4 HL1
+        LDI 0                   ; 770 instruction times: let the
+        PLO RC                  ; contacts settle, as chapter 4
+HL7:    DEC RC
+        GLO RC
+        BNZ HL7
+        REQ
+        LDI 0
+        STR R2
+        OUT 4
+        DEC R2
+        GHI R9
+        PHI RE
+        GLO R9
+        ORI 1                   ; a state of 0 would stay 0
+        PLO RE
+        GHI RE                  ; high ^= (high &lt;&lt; 7 | low &gt;&gt; 1)
+        SHR
+        GLO RE
+        SHRC
+        STR R2
+        GHI RE
+        XOR
+        PHI RE
+        GLO RE                  ; low ^= low &lt;&lt; 7
+        SHR
+        LDI 0
+        SHRC
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        GHI RE                  ; low ^= high &gt;&gt; 1
+        SHR
+        STR R2
+        GLO RE
+        XOR
+        PLO RE
+        STR R2                  ; high ^= low
+        GHI RE
+        XOR
+        PHI RE
+        GLO RE
+        PLO R8                  ; R8.0 = the number
+        LDI 0
+        PLO R7                  ; R7.0 = misses
+HL2:    B4 HL2                  ; wait for IN to come up
+        LDI 0                   ; 770 instruction times: let the
+        PLO RC                  ; contacts settle again
+HL8:    DEC RC
+        GLO RC
+        BNZ HL8
+HL3:    BN4 HL3                 ; and go down: a guess
+        LDI 0                   ; 770 instruction times: let the
+        PLO RC                  ; contacts settle, as chapter 4
+HL9:    DEC RC
+        GLO RC
+        BNZ HL9
+        INP 4                   ; the guess, also at M(R2)
+        PLO RA
+        GLO R8
+        STR R2
+        GLO RA
+        SM                      ; guess - number: DF = 1, no borrow
+        BZ HIT
+        LDI 0x0A                ; DF = 1: above
+        BDF HL4
+        LDI 0x0B                ; DF = 0: below
+HL4:    PLO RB
+        GLO R7
+        XRI 15
+        BZ HL5                  ; the count stops at F
+        INC R7
+HL5:    GLO R7                  ; misses in the high digit
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO RB
+        OR
+        STR R2
+        OUT 4
+        DEC R2
+        BR HL2
+
+HIT:    GLO RA
+        STR R2
+        OUT 4
+        DEC R2
+        SEQ
+HL6:    B4 HL6                  ; IN up, then a new game
+        LDI 0                   ; 770 instruction times: let the
+        PLO RC                  ; contacts settle again
+HL0:    DEC RC
+        GLO RC
+        BNZ HL0
+        BR HL1</pre></div>
+ <p>The counting loop at <code>HL1</code> is <code>INC R9</code> and <code>BN4</code>, 2 instruction times a pass, so R9 goes up by one every 17.9 µs and wraps through all 65,536 values every 131,072 instruction times, about 1.17 s. When IN goes down, R9 holds the time the player took, measured to 17.9 µs and taken modulo 1.17 s. Nobody's thumb is that precise, so the seed is as good as random, and R9's value at power-on, which the program never sets, only adds to it. The seed becomes the generator's state in RE with its low bit forced to 1 by <code>ORI 1</code>, because xorshift maps a state of 0 to 0 for ever and every other state to another non-zero one. The lines from <code>GHI RE</code> to <code>PHI RE</code> are chapter 5's arithmetic, one step of it, and the low byte of the new state is the number, kept in R8.0. The four settling pauses count in RC, which nothing else in the program uses.</p>
+ <p>The guess is read by <code>INP 4</code> into D and, as always, into M(R2). That is why the number lives in R8.0 rather than in memory at M(R2), where anything stored before the read would be lost. After the read, the guess is saved in RA.0, the number is copied to M(R2), and <code>SM</code> computes the guess minus the number. A result of 0 is a hit. Otherwise DF tells the two cases apart (DF = 1: no borrow, chapter 5), and no borrow means the guess was the larger. <code>LDI</code> does not touch DF, so the program can load <code>0x0A</code>, test DF with <code>BDF</code>, and replace it with <code>0x0B</code> only if DF is 0. The miss count in R7.0 stops at 15 (the <code>XRI 15</code> and <code>BZ</code> before <code>INC R7</code>) so that it cannot carry out of its digit, and four <code>SHL</code>s and an <code>OR</code> join it with the letter.</p>
+ <p>Run it, and the display shows <code>00</code>. Press IN to start. Guess <code>80</code> with 8, 0, IN: the display shows <code>1A</code> if 80 is too high and <code>1B</code> if it is too low. Keep going; each miss counts in the left digit, and when the guess is right the display shows it and the Q LED lights. Press IN for a new game: Q goes off, the display returns to <code>00</code>, and the time until the next press of IN seeds the next number.</p>
+ <p>Halving the range with every guess finds any byte in at most nine guesses. The first guess is <code>7F</code>, and each miss leaves at most half of what remained. Only one number needs all nine, <code>FF</code>, found after <code>7F BF DF EF F7 FB FD FE</code>; its last miss shows <code>8B</code>. Half of all bytes, 128 of them, take eight guesses, and the count of misses tells a player who reaches nine misses that something other than halving has been going on.</p>
+</div></div></section>
+
+<section id="cross"><div class="wrap"><div class="col">
+ <h2>The cross: 9 4 6 1</h2>
+ <p>On the keypad the 5 sits in the middle of a cross, with 9 above it, 1 below, 4 to the left and 6 to the right. The keys carry digits and are laid out like arrows, and every game in this book uses them as arrows, with 5 left free for a special job. The emulator's arrow keys send 9, 4, 6 and 1 for the same reason. <code>cross.asm</code> uses them to move a dot around a four-by-four board, shown on the display as a row in the left digit and a column in the right, both from 0 to 3.</p>
+ <div class="listing" data-file="cross.asm" data-cap="Listing 6.6, cross.asm. 9 4 6 1 move a position on a 4 x 4 board; the display shows its row and column."><pre>; cross.asm (chapter 6): 9 4 6 1 move a dot on a 4 x 4 board.
+; The display shows the dot's row (left digit, 0 at the top) and its
+; column (right digit), starting at 11. Other keys do nothing.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        INP 4
+        STR RF                  ; the starting byte is not a key
+        LDI 0x11
+        PLO R7                  ; R7.0 = row and column, as shown
+CR0:    GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+CR1:    INP 4                   ; wait for a change
+        PLO RE
+        LDN RF
+        STR R2
+        GLO RE
+        STR RF
+        XOR
+        BZ CR1
+        GLO RE
+        ANI 0x0F                ; the last key
+        XRI 9
+        BZ CRU
+        XRI 9 ^ 4               ; undo the 9, test for 4
+        BZ CRL
+        XRI 4 ^ 6
+        BZ CRR
+        XRI 6 ^ 1
+        BZ CRD
+        BR CR1                  ; any other key
+
+CRU:    GLO R7                  ; up: row - 1, unless row 0
+        ANI 0xF0
+        BZ CR1
+        GLO R7
+        SMI 0x10
+        BR CR9
+CRD:    GLO R7                  ; down: row + 1, unless row 3
+        ANI 0xF0
+        XRI 0x30
+        BZ CR1
+        GLO R7
+        ADI 0x10
+        BR CR9
+CRL:    GLO R7                  ; left: column - 1, unless column 0
+        ANI 0x0F
+        BZ CR1
+        GLO R7
+        SMI 1
+        BR CR9
+CRR:    GLO R7                  ; right: column + 1, unless column 3
+        ANI 0x0F
+        XRI 3
+        BZ CR1
+        GLO R7
+        ADI 1
+CR9:    PLO R7
+        BR CR0
+
+KEYB:   .db 0</pre></div>
+ <p>Keys are found by change, with <code>keycount.asm</code>'s loop, and the low digit of the new byte is the key. Testing it against four values is a chain of exclusive ORs. After <code>XRI 9</code>, D holds the key XOR 9, which is zero only for 9. Rather than reload the key for the next test, the program applies <code>XRI 9 ^ 4</code>. XOR undoes itself, so the 9 cancels out and D now holds the key XOR 4. The assembler works out the expression (the operand is the Python expression <code>9 ^ 4</code>, which is <code>0x0D</code>), and each further test costs an <code>XRI</code> and a <code>BZ</code>, 2 instruction times, instead of a <code>GLO</code> as well.</p>
+ <div class="listing" data-from="cross.asm" data-cap="Excerpt from cross.asm. The dispatch: each XRI takes off the last value tested and puts on the next."><pre>        XRI 9
+        BZ CRU
+        XRI 9 ^ 4               ; undo the 9, test for 4
+        BZ CRL
+        XRI 4 ^ 6
+        BZ CRR
+        XRI 6 ^ 1
+        BZ CRD
+        BR CR1                  ; any other key</pre></div>
+ <p>Each move first checks its edge by masking one digit of R7.0. Up needs the row to be non-zero, so <code>ANI 0xF0</code> and <code>BZ</code> refuse it in row 0. Down needs the row to differ from 3, which is <code>ANI 0xF0</code> followed by <code>XRI 0x30</code>. Left and right do the same with <code>ANI 0x0F</code> and the column. A refused move goes back to waiting without touching the display.</p>
+ <p>Run it; the display shows <code>11</code>. Press 9 and it shows <code>01</code>; press 9 again and it stays at <code>01</code>, because the dot is on the top row (the press was seen, there was nowhere to go). Press 4 for <code>00</code>, then 1 three times. The first two give <code>10</code> and <code>20</code>; the third gives nothing, and this time it is not the edge. The byte went <code>94</code>, <code>41</code>, <code>11</code>, and the third 1 left it at <code>11</code>. Press 6 three times from <code>20</code> and the dot stops at <code>22</code> for the same reason. Pressing 5, which is no direction, and then 6 again moves it to <code>23</code>, because 5 broke the run of sixes.</p>
+ <p>Every keypad game has to decide what to do about this, and the answers in this book's games differ. SNAKE ignores it, because pressing the direction the snake is already going means nothing in SNAKE. VAULTS, a puzzle on the same machine, gives 5 the meaning "the last direction again", so a third step the same way is typed as 5 and is always seen (exercise 7 adds that to <code>cross.asm</code>). Chapter 8's ECHOES never asks for the same key twice in a row, which makes every press of a correct answer visible.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>The keypad byte is <code>00</code>. You press 3, A, A, 5, 1, 1, 1. Write down the byte after each press. How many presses does <code>keycount.asm</code> count? Then state, for a byte with digits h and l, exactly which keys k can be pressed without the change test seeing them.</p>
+   <details><summary>Answer</summary><p>The byte goes <code>03</code>, <code>3A</code>, <code>AA</code>, <code>A5</code>, <code>51</code>, <code>11</code>, <code>11</code>. The second A is seen, because the key before it was 3; the third 1 is not. <code>keycount.asm</code> counts 6. Pressing k gives digits l and k, which equal h and l only when h = l = k. So if h and l differ, every key is seen; if the byte reads <code>kk</code>, the one key k is invisible and every other key is seen.</p></details></li>
+  <li><p>Delete the <code>SEX R2</code> line from <code>echo.asm</code> and run it with the keypad byte at <code>00</code>. What happens, and at what address does the 1802 stop? What changes if the byte is <code>7B</code>?</p>
+   <details><summary>Answer</summary><p>X stays 0 from reset, so R0 is the data pointer as well as the program counter. When <code>INP 4</code> at <code>EC1</code> runs, R0 points at the next byte, the <code>OUT 4</code>, and the keypad byte is written over it. A byte of <code>00</code> is <code>IDL</code>, so the 1802 stops at <code>EC1</code> + 1, the address where the <code>OUT</code> was. With <code>7B</code> the overwritten byte is <code>SEQ</code>. Q lights, and the program runs on into <code>DEC R2</code> and loops, now executing <code>SEQ</code> where the <code>OUT</code> was, with the display never written. With no <code>OUT</code> to balance it, <code>DEC R2</code> walks R2 down by one a pass, which does no harm only because nothing uses R2 any more. Nothing restores the <code>OUT</code> except reassembling.</p></details></li>
+  <li><p>In <code>enter.asm</code>, you enter <code>44</code>, and then press 4, 4 and IN again. What is stored, and what does the program do? Why would comparing the byte at each IN with the byte at the previous IN be worse?</p>
+   <details><summary>Answer</summary><p>Only one <code>44</code> is stored. The second 4, 4 leaves the byte at <code>44</code>, the change test sees nothing, and the IN ends the entry, so the program plays back <code>44</code> and stops. Typing 1, 4, 4 instead stores the second <code>44</code>. Comparing the bytes at successive INs would end the entry for any byte entered twice in a row, <code>46</code> after <code>46</code> as well as <code>44</code> after <code>44</code>, and the extra-key cure would not help, because the byte at the IN would still equal the last one.</p></details></li>
+  <li><p>Playing <code>hilo.asm</code> by halving the range, what is the most the left digit can show before a hit? Can a player who halves ever see the miss count stop at <code>F</code>?</p>
+   <details><summary>Answer</summary><p>Eight. Halving needs at most nine guesses, so at most eight misses, and only the number <code>FF</code> needs all nine; its eighth miss, the guess <code>FE</code>, shows <code>8B</code>. The count stops at <code>F</code> only after fifteen misses, which halving never reaches. Seventeen guesses of <code>00</code> against <code>FF</code> show <code>1B</code> up to <code>FB</code> and then stay at <code>FB</code>.</p></details></li>
+  <li><p>The loop in <code>keycount.asm</code> takes 8 instruction times a pass. Rewrite it to take 4, using the copy of the new byte that <code>INP 4</code> leaves at M(R2), and keep the count correct.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex5-poll.asm" data-cap="Exercise 6.5, a solution."><pre>; ex5-poll.asm (chapter 6, exercise 5): keycount.asm with a poll loop
+; of 4 instruction times instead of 8. The byte INP leaves at M(R2) is
+; the operand of XOR, and LDX fetches it again when it has changed.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF                  ; RF = the byte last seen
+        INP 4
+        STR RF
+        LDI 0
+        PLO R7                  ; R7.0 = presses seen
+        STR R2
+        OUT 4
+        DEC R2
+KC1:    INP 4                   ; the byte now, also at M(R2)
+        LDN RF                  ; the byte last seen
+        XOR                     ; against the one at M(R2)
+        BZ KC1
+        LDX                     ; the new byte again
+        STR RF
+        INC R7
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        BR KC1
+
+KEYB:   .db 0</pre></div>
+    <p>The new byte is already the operand <code>XOR</code> needs, so the loop is <code>INP 4</code>, <code>LDN RF</code>, <code>XOR</code> and <code>BZ</code>, 4 instruction times or 35.8 µs. Only when the byte has changed does the program fetch it back with <code>LDX</code> and store it in <code>KEYB</code>. It counts 3, A, A, 5, 1, 1, 1 as 6, as <code>keycount.asm</code> does. For a loop that only watches the keypad, the saving is invisible to the person pressing keys; it matters where the same test sits inside a loop that has other work to do.</p>
+   </details></li>
+  <li><p>Write a program that takes two bytes, each entered with two keys and IN, and shows their sum on the display, with Q lit if the sum does not fit in a byte.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex6-sum.asm" data-cap="Exercise 6.6, a solution."><pre>; ex6-sum.asm (chapter 6, exercise 6): the sum of two entered bytes.
+; Two keys and IN, twice. The display shows the first byte, then the
+; low byte of the sum; Q lights if the sum carried past FF.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI 0
+        STR R2
+        OUT 4
+        DEC R2
+SU1:    BN4 SU1                 ; the first byte
+        LDI 0                   ; 770 instruction times: let the
+        PLO RE                  ; contacts settle, as chapter 4
+SU5:    DEC RE
+        GLO RE
+        BNZ SU5
+        INP 4
+        PLO R7
+        OUT 4
+        DEC R2
+SU2:    B4 SU2                  ; IN up
+        LDI 0                   ; 770 instruction times: let the
+        PLO RE                  ; contacts settle again
+SU6:    DEC RE
+        GLO RE
+        BNZ SU6
+SU3:    BN4 SU3                 ; the second byte
+        INP 4                   ; at M(R2): the operand of ADD
+        GLO R7
+        ADD                     ; DF = the carry
+        STR R2
+        OUT 4
+        DEC R2
+        BNF SU4
+        SEQ
+SU4:    IDL</pre></div>
+    <p>The second <code>INP 4</code> leaves its byte at M(R2), which is where <code>ADD</code> wants its operand, so the first byte goes in R7.0 and the addition needs no <code>STR</code>. <code>ADD</code> sets DF to the carry, and <code>BNF</code> skips the <code>SEQ</code> when there is none. Entering <code>12</code> and <code>34</code> shows <code>46</code>; <code>C8</code> and <code>64</code> show <code>2C</code> with Q lit (200 + 100 = 300 = <code>0x12C</code>); <code>77</code> and <code>77</code> show <code>EE</code>, the repeated digits being no trouble when IN does the reading.</p>
+   </details></li>
+  <li><p>Change <code>cross.asm</code> so that 5 means "the last key again". Then, from the left edge, 6, 6, 5 moves the dot three columns right, and so does 6, 5, 5.</p>
+   <details><summary>A solution</summary>
+    <div class="listing" data-file="ex7-again.asm" data-cap="Exercise 6.7, a solution."><pre>; ex7-again.asm (chapter 6, exercise 7): cross.asm with 5 for "the last
+; key again", so 6 6 5 moves the dot three columns. A key pressed three
+; times running is invisible; 6 5 6 5 or 6 6 5 never is.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        INP 4
+        STR RF                  ; the starting byte is not a key
+        LDI 0
+        PLO R8                  ; R8.0 = the last key other than 5
+        LDI 0x11
+        PLO R7                  ; R7.0 = row and column, as shown
+CR0:    GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+CR1:    INP 4                   ; wait for a change
+        PLO RE
+        LDN RF
+        STR R2
+        GLO RE
+        STR RF
+        XOR
+        BZ CR1
+        GLO RE
+        ANI 0x0F                ; the last key
+        XRI 5
+        BZ CR2                  ; 5: the key before it again
+        XRI 5
+        PLO R8
+CR2:    GLO R8
+        XRI 9
+        BZ CRU
+        XRI 9 ^ 4               ; undo the 9, test for 4
+        BZ CRL
+        XRI 4 ^ 6
+        BZ CRR
+        XRI 6 ^ 1
+        BZ CRD
+        BR CR1                  ; any other key
+
+CRU:    GLO R7                  ; up: row - 1, unless row 0
+        ANI 0xF0
+        BZ CR1
+        GLO R7
+        SMI 0x10
+        BR CR9
+CRD:    GLO R7                  ; down: row + 1, unless row 3
+        ANI 0xF0
+        XRI 0x30
+        BZ CR1
+        GLO R7
+        ADI 0x10
+        BR CR9
+CRL:    GLO R7                  ; left: column - 1, unless column 0
+        ANI 0x0F
+        BZ CR1
+        GLO R7
+        SMI 1
+        BR CR9
+CRR:    GLO R7                  ; right: column + 1, unless column 3
+        ANI 0x0F
+        XRI 3
+        BZ CR1
+        GLO R7
+        ADI 1
+CR9:    PLO R7
+        BR CR0
+
+KEYB:   .db 0</pre></div>
+    <p>R8.0 remembers the last key that was not 5. A 5 sends R8.0 through the dispatch in its place; any other key is first stored in R8.0 and then dispatched. The <code>XRI 5</code> that tests for 5 is undone by a second <code>XRI 5</code>, as in the dispatch chain. Three steps the same way are now typed as 6, 6, 5 or 6, 5, 5, and each of those presses changes the byte. Four steps would need 6, 6, 5, 6 or similar, since a third 5 is as invisible as a third 6, but the board is only four squares wide. A 5 after a key that is no direction repeats that key and so does nothing.</p>
+   </details></li>
+  <li><p>Harder. Design a way to enter four hex digits with the keypad alone, without IN, that works even when all four digits are the same, and write a program that stores them. The rule for invisible presses in exercise 1 is the tool to use. Find a way of typing in which the byte never reads <code>kk</code> immediately before a press of k.</p>
+   <details><summary>A solution</summary>
+    <p>Typing each digit as a single key fails as soon as a digit appears three times running. Typing digit number i as the key (d + i) mod 16 only moves the problem to descending runs, since the digits 8 7 6 become the keys 8, 8, 8 and the third is lost. The scheme here types each digit d as two keys, d and then its partner F − d (7 is 7 8; 0 is 0 F; A is A 5). The two keys of a pair always differ, because F − d = d would need 2d = 15. So after every completed pair the byte has two different digits and the next press is seen, whatever it is, and within a pair the partner differs from the key just pressed, so it is seen too. The chapter's test checks the argument for all 65,536 inputs. The pair also checks itself. If the second key is not the partner of the first, the program drops both and shows <code>E</code>. One mistake escapes the scheme. Pressing the same key twice, 7 and then 7, shows <code>E</code> and leaves the byte at <code>77</code>, so the 7 that starts the retry is invisible and the 8 after it is taken as a new digit. The program does not guard against that; noticing it needs the start's test, two equal digits in the byte, run again after every <code>E</code>.</p>
+    <p>One case is left, the very first press, when the byte might already read <code>kk</code>. The program checks for it at the start by comparing the byte's two digits, and if they are equal it shows <code>EE</code> and waits for any change before it takes digits. For a nibble, F − d is d XOR <code>0x0F</code>, which is one <code>XRI</code>.</p>
+    <p>Entering <code>7777</code> both ways shows the difference. Typed as single keys after a 1, the byte goes <code>17</code>, <code>77</code>, and then stays at <code>77</code> for the third and fourth 7, so two digits are lost. Typed in pairs, each 7 followed by its partner 8, the byte alternates between <code>78</code> and <code>87</code>, whose digits always differ, so every press is seen. The display row is what the program below shows, digits taken on the left and the state on the right.</p>
+    <div class="scroll"><table>
+     <thead><tr><th>Key</th><td>(start)</td><td>1</td><td>7</td><td>8</td><td>7</td><td>8</td><td>7</td><td>8</td><td>7</td><td>8</td></tr></thead>
+     <tbody>
+      <tr><th>Byte after</th><td><code>00</code></td><td><code>01</code></td><td><code>17</code></td><td><code>78</code></td><td><code>87</code></td><td><code>78</code></td><td><code>87</code></td><td><code>78</code></td><td><code>87</code></td><td><code>78</code></td></tr>
+      <tr><th>Display</th><td><code>EE</code></td><td><code>00</code></td><td><code>01</code></td><td><code>10</code></td><td><code>11</code></td><td><code>20</code></td><td><code>21</code></td><td><code>30</code></td><td><code>31</code></td><td><code>77</code></td></tr>
+     </tbody>
+    </table></div>
+    <div class="listing" data-file="ex8-four.asm" data-cap="Exercise 6.8, a solution."><pre>; ex8-four.asm (chapter 6, exercise 8): four hex digits by change alone.
+; Type each digit d as d and then its partner F - d (7 is 7 8, 0 is 0 F).
+; Left digit: digits taken. Right digit: 0 wants a digit, 1 its partner,
+; E the last two keys were not a pair. EE at the start: press any key.
+; After four digits the display shows them as two bytes, a second each.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        INP 4
+        STR RF                  ; the starting byte is not a key
+        PLO RE
+        SHR
+        SHR
+        SHR
+        SHR
+        STR R2                  ; its high digit
+        GLO RE
+        ANI 0x0F
+        XOR                     ; 0 if its two digits are equal
+        BNZ FO1
+        LDI 0xEE                ; kk: a first key k would not show
+        STR R2
+        OUT 4
+        DEC R2
+FO0:    INP 4                   ; so wait for one change first
+        LDN RF
+        XOR
+        BZ FO0
+        LDX
+        STR RF
+FO1:    LDI 0
+        PLO R7                  ; R7.0 = digits taken
+        PLO R8                  ; R8.0 = the state, 0, 1 or E
+FO2:    GLO R7                  ; show digits and state
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R8
+        OR
+        STR R2
+        OUT 4
+        DEC R2
+FO3:    INP 4                   ; wait for a change, as exercise 5
+        LDN RF
+        XOR
+        BZ FO3
+        LDX
+        STR RF
+        ANI 0x0F                ; the key
+        PLO RE
+        GLO R8
+        XRI 1
+        BZ FO4                  ; state 1: this is the partner
+        GLO RE                  ; state 0 or E: a digit
+        PLO RA
+        LDI 1
+        PLO R8
+        BR FO2
+FO4:    GLO RA
+        XRI 0x0F                ; F - d, for a nibble
+        STR R2
+        GLO RE
+        XOR
+        BZ FO5
+        LDI 0x0E                ; not a pair: drop both
+        PLO R8
+        BR FO2
+FO5:    PLO R8                  ; D = 0: state 0 again
+        LDI 4
+        PLO RC
+FO6:    GLO R9                  ; R9 four bits left; four digits push
+        SHL                     ; out whatever R9 held at the start
+        PLO R9
+        GHI R9
+        SHLC
+        PHI R9
+        DEC RC
+        GLO RC
+        BNZ FO6
+        GLO RA
+        STR R2
+        GLO R9
+        OR                      ; the digit into the low four bits
+        PLO R9
+        INC R7
+        GLO R7
+        XRI 4
+        BNZ FO2
+        LDI HIGH(RES)
+        PHI R8
+        LDI LOW(RES)
+        PLO R8
+        GHI R9
+        STR R8
+        INC R8
+        GLO R9
+        STR R8
+FO7:    GHI R9                  ; show one byte for a second
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 100
+        PLO RF
+FD1:    LDI 0
+        PLO RE
+FD2:    DEC RE
+        GLO RE
+        BNZ FD2
+        LDI 115
+        PLO RE
+FD3:    DEC RE
+        GLO RE
+        BNZ FD3
+        DEC RF
+        GLO RF
+        BNZ FD1
+        GHI R9                  ; swap R9's halves
+        PLO RE
+        GLO R9
+        PHI R9
+        GLO RE
+        PLO R9
+        BR FO7
+
+KEYB:   .db 0
+RES:    .db 0, 0</pre></div>
+    <p>Run it with the keypad byte at <code>00</code> and type the keys in the table. After the last 8 the display shows <code>77</code> and <code>77</code>, a second each, for ever, with the two bytes stored at <code>RES</code>. A123 is A 5 1 E 2 D 3 C, and shows <code>A1</code> and <code>23</code> in turn. The cost is two presses a digit, against one and a half for two keys and IN.</p>
+   </details></li>
+ </ol>
+ <p>Chapter 7 keeps the keypad and gives the programs more memory to work with, in tables a key can index, a stack that <code>INP</code> must now be kept away from, and a grid that 9 4 6 1 can walk. Chapter 8 then packages this chapter's change test as <code>KEYED</code>.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch05-arithmetic.html" rel="prev">← Chapter 5: Arithmetic in D</a> · <a href="index.html">Contents</a> · <a href="ch07-memory.html" rel="next">Chapter 7: Memory, tables and the stack →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch06-keypad/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

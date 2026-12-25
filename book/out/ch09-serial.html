@@ -1,0 +1,1666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bits down a wire: serial on Q · Programming the 1802</title>
+<meta name="claude:search" content="Bits down a wire: serial on Q · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 9 of a book on programming the RCA CDP1802 on an AVI ELF II: asynchronous serial, 8N1 and baud rates, sending text by switching the 1802's Q output with exact timing, ASCII, and the PUTC, PRINT and PUTS routines, for the COSMAC VDP card's Q terminal.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.sum td{font-weight:600;border-top:2px solid var(--rule)}
+tr.bad td{color:var(--red)}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 9 · Part II: A serial console</div>
+    <h1>Bits down a wire: serial on Q</h1>
+    <p class="stand">The ELF II prints text on the card's screen through nothing but its Q output, switched on and off <b>93 instruction times apart</b>. The programs send one letter bit by bit, fold the timing into <code>PUTC</code>, <code>PRINT</code> and <code>PUTS</code>, print the ASCII table and number lines once a second, and then send deliberately too fast and too slow to find how much error the card's receiver forgives.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 360" style="color:#e8ecf4" role="img" aria-label="The letter A, 0x41, on Q as 8N1 serial: Q on for the start bit, off for bit 0, on for bits 1 to 5, off for bit 6, on for bit 7, off for the stop bit. Dashed lines mark the receiver's sample in the middle of each bit; one bit is 93 instruction times, 831 microseconds.">
+     <text x="70" y="40" font-family="JetBrains Mono, monospace" font-size="18" fill="currentColor">'A' = 0x41 = 0100 0001</text>
+     <g font-family="JetBrains Mono, monospace" font-size="13" fill="currentColor" text-anchor="middle">
+      <text x="80" y="100" opacity=".6">idle</text><text x="124" y="100">start</text>
+      <text x="172" y="100">d0</text><text x="220" y="100">d1</text><text x="268" y="100">d2</text><text x="316" y="100">d3</text>
+      <text x="364" y="100">d4</text><text x="412" y="100">d5</text><text x="460" y="100">d6</text><text x="508" y="100">d7</text>
+      <text x="556" y="100">stop</text><text x="605" y="100" opacity=".6">idle</text>
+      <text x="172" y="236">1</text><text x="220" y="236">0</text><text x="268" y="236">0</text><text x="316" y="236">0</text>
+      <text x="364" y="236">0</text><text x="412" y="236">0</text><text x="460" y="236">1</text><text x="508" y="236">0</text>
+     </g>
+     <g font-family="Literata, serif" font-size="14" fill="currentColor" text-anchor="end">
+      <text x="62" y="125">Q on</text><text x="62" y="205">Q off</text>
+     </g>
+     <g stroke="currentColor" stroke-opacity=".25">
+      <line x1="100" y1="110" x2="100" y2="212"/><line x1="148" y1="110" x2="148" y2="212"/><line x1="196" y1="110" x2="196" y2="212"/>
+      <line x1="244" y1="110" x2="244" y2="212"/><line x1="292" y1="110" x2="292" y2="212"/><line x1="340" y1="110" x2="340" y2="212"/>
+      <line x1="388" y1="110" x2="388" y2="212"/><line x1="436" y1="110" x2="436" y2="212"/><line x1="484" y1="110" x2="484" y2="212"/>
+      <line x1="532" y1="110" x2="532" y2="212"/><line x1="580" y1="110" x2="580" y2="212"/>
+     </g>
+     <g stroke="#3aa655" stroke-width="1.5" stroke-dasharray="3 3">
+      <line x1="124" y1="112" x2="124" y2="210"/><line x1="172" y1="112" x2="172" y2="210"/><line x1="220" y1="112" x2="220" y2="210"/>
+      <line x1="268" y1="112" x2="268" y2="210"/><line x1="316" y1="112" x2="316" y2="210"/><line x1="364" y1="112" x2="364" y2="210"/>
+      <line x1="412" y1="112" x2="412" y2="210"/><line x1="460" y1="112" x2="460" y2="210"/><line x1="508" y1="112" x2="508" y2="210"/>
+      <line x1="556" y1="112" x2="556" y2="210"/>
+     </g>
+     <path d="M70 200 H100 V120 H148 V200 H196 V120 H436 V200 H484 V120 H532 V200 H630" fill="none" stroke="#3aa655" stroke-width="3.5" stroke-linejoin="round"/>
+     <g stroke="currentColor" stroke-width="1.5">
+      <line x1="148" y1="262" x2="196" y2="262"/><line x1="148" y1="255" x2="148" y2="269"/><line x1="196" y1="255" x2="196" y2="269"/>
+     </g>
+     <text x="206" y="267" font-family="Literata, serif" font-size="14" fill="currentColor">one bit: 93 instruction times, 831 µs</text>
+     <text x="70" y="318" font-family="Literata, serif" font-size="14" fill="currentColor">The lowest bit goes first. Q on is a 0 and the start bit;</text>
+     <text x="70" y="338" font-family="Literata, serif" font-size="14" fill="currentColor">the dashed lines are where the receiver looks.</text>
+    </svg>
+    <figcaption>The letter A as the Q terminal receives it: ten bits, 8.3 ms.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#framing">Framing</a><a href="#onechar">Sending A</a><a href="#putc">PUTC</a><a href="#strings">Strings</a><a href="#terminal">The Q terminal</a><a href="#ascii">ASCII</a><a href="#wrong">Wrong speeds</a><a href="#faster">How fast</a><a href="#lines">A line a second</a><a href="#keys">Keys to text</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="framing"><div class="wrap"><div class="col">
+ <h2>A character on one wire</h2>
+ <p>Q is one bit of output. Chapter 1 lit the Q LED and chapter 4 blinked it. Here the 1802 switches it a thousand times a second or more, and a receiver at the other end of the wire turns the pattern back into bytes. The scheme is asynchronous serial, which terminals, modems and teleprinters used for decades before the 1802 and long after it, and it suits a machine with no serial hardware because it asks for none. There is no clock wire and no handshake. Sender and receiver agree on a speed beforehand, and the receiver recovers every bit from where the edges fall in time.</p>
+ <p>Between characters the line rests in a state called <em>mark</em>, which stands for a 1. A character begins with a <em>start bit</em>, one bit's length of the other state, <em>space</em>, which stands for a 0; its leading edge is what the receiver times everything else from. The eight data bits follow, the lowest first, each held for the same length. Last comes a <em>stop bit</em> of mark, at least one bit long, which puts the line back at rest and guarantees that the next start bit begins with an edge. Eight data bits, no parity bit and one stop bit is written <em>8N1</em>, and it is the only framing this book uses. A character costs ten bits on the wire for eight bits of data.</p>
+ <p>The speed is given in <em>baud</em>, which on a line with two states is bits per second. The card's Q terminal takes 1200, 2400, 4800 or 9600 baud. At 1200 a bit lasts 833 µs and a character 8.3 ms, so even a sender that never pauses gets no more than 120 characters a second through.</p>
+ <p>The receiver's side of the agreement explains why serial is a timing problem for the sender. The card's decoder (<code>model/qterm.js</code>, a port of the firmware's) waits for the start edge, looks again half a bit later to make sure the line is still at space, so that a short glitch is not taken for a character, and then samples the line once a bit: data bit 0 at 1.5 bits after the edge, bit 7 at 8.5, the stop bit at 9.5. Each sample is meant to fall in the middle of its bit, as far as it can be from the edges on both sides. The receiver does not look at the sender's edges again until the next start bit. If the two ends disagree about the length of a bit, the disagreement adds up across the character, and by the stop bit's sample it has to be less than half a bit. Half a bit in nine and a half is 5.3 %, which is how far apart the two clocks can be. A UART chip keeps that time with a crystal and a counter. The ELF II has neither, so every microsecond of every bit has to come from counting the 1802's instruction times.</p>
+ <p>One more convention concerns which way up the signal is. On an RS-232 line mark is a negative voltage and space a positive one, and the line drivers that connect a logic signal to such a line invert it. An 1802 with an RS-232 driver on Q would therefore hold Q off at rest and turn Q on for space. The card's Q terminal follows the same rule (<a href="https://github.com/jhitesma/cosmac-vdp/blob/main/SPEC.md">SPEC</a> 3.5). Q off is mark, the resting line or a 1. Q on is space, the start bit or a 0. On the ELF II's front panel this means the Q LED is dark while nothing is sent and flickers while text goes out.</p>
+</div></div></section>
+
+<section id="onechar"><div class="wrap"><div class="col">
+ <h2>Sending A by hand</h2>
+ <p>The capital A is <code>0x41</code> (the section on ASCII says why), in binary <code>0100 0001</code>. Taken from the lowest bit up, its bits are 1, 0, 0, 0, 0, 0, 1, 0. Framed, that is Q on for the start bit, off for bit 0, on for bits 1 to 5, off for bit 6, on for bit 7 and off for the stop bit and whatever rest follows, the waveform at the top of this page. A program that makes it needs <code>SEQ</code>, <code>REQ</code> and a way to wait exactly one bit between them.</p>
+ <p>A second at 1.79 MHz holds 111,861 instruction times, so a bit at 1200 baud lasts 93.2 of them. A program can only wait whole instruction times (and the half that <code>NOP</code> adds, which comes back at the end of the chapter), and 93 is the nearest. It makes a bit 831.4 µs instead of 833.3, which is 1,202.8 baud, 0.2 % fast, a small part of the receiver's 5.3 %.</p>
+ <div class="listing" data-file="onechar.asm" data-cap="Listing 9.1, onechar.asm. One character, written out bit by bit: each SEQ or REQ sets the line for one bit, and the fast call to WAITB fills the rest of the bit's 93 instruction times."><pre>; onechar.asm (chapter 9): the letter A sent on Q one bit at a time,
+; written out in full: a start bit, the eight bits of 0x41 from the
+; lowest up, and a stop bit, each 93 instruction times long.
+; The Q terminal clears the card's screen and shows A at the top left.
+
+BITW    = 29                    ; WAITB's count: a bit is 6 + 3 x 29 = 93
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI HIGH(WAITB)
+        PHI R7
+        LDI LOW(WAITB)
+        PLO R7
+        SEQ                     ; start bit
+        SEP R7
+        REQ                     ; bit 0 of 0x41 = 0100 0001 is 1
+        SEP R7
+        SEQ                     ; bit 1: 0
+        SEP R7
+        SEQ                     ; bit 2: 0
+        SEP R7
+        SEQ                     ; bit 3: 0
+        SEP R7
+        SEQ                     ; bit 4: 0
+        SEP R7
+        SEQ                     ; bit 5: 0
+        SEP R7
+        REQ                     ; bit 6: 1
+        SEP R7
+        SEQ                     ; bit 7: 0
+        SEP R7
+        REQ                     ; stop bit
+        SEP R7
+        IDL
+
+; WAITB: a fast call on R7. With the SEQ or REQ before the SEP R7 it
+; makes one bit: 1 + 1 + 2 + 3 x BITW + 1 + 1 instruction times.
+        SEP R3
+WAITB:  LDI BITW
+        PLO RE
+WB1:    DEC RE
+        GLO RE
+        BNZ WB1
+        BR WAITB-1</pre></div>
+ <p>The program starts with <code>book/lib/scrt.asm</code>, as every program from chapter 8 on does, though it makes no SCRT call; <code>WAITB</code> is a fast call on R7, in the shape chapter 8 gave it, with <code>SEP R3</code> immediately before the entry and <code>BR WAITB-1</code> at the end so that R7 is left pointing at the entry for the next call. The arithmetic of one bit runs from one <code>SEQ</code> or <code>REQ</code> to the next. The <code>SEQ</code> or <code>REQ</code> itself is 1 instruction time, <code>SEP R7</code> 1, <code>LDI</code> and <code>PLO</code> 2, the loop 3 for each of its 29 turns, 87, then <code>BR</code> 1 and <code>SEP R3</code> 1. That is 6 + 3 × 29 = 93, and the constant <code>BITW</code> is chosen to make it so.</p>
+ <p>Bits 1 to 5 are five <code>SEQ</code>s in a row, although Q is already on after the first of them. The four that change nothing are there to occupy their bits' places in time. The program is a schedule of what the line should be doing in each 831 µs slot, and an instruction that leaves Q as it is still marks the start of a slot.</p>
+ <p>Assemble and run it with Ctrl+Enter. The card's banner disappears and an A stands alone at the top left of the screen. On the model the program takes 954 instruction times from reset to its <code>IDL</code>; 930 of them are the ten bits. If you want to see the waveform rather than its result, run it with Step and watch the Q LED and the register panel's Q. It comes on, goes off, comes on and stays on for five <code>SEQ</code>s, and so on through the figure.</p>
+ <p>Twenty lines of code to send the ten bits of one letter is not a way to print text, and the bits are the only part that changes from one character to the next. A routine can take them out of a byte one at a time with <code>SHR</code>, and that routine is <code>PUTC</code>.</p>
+</div></div></section>
+
+<section id="putc"><div class="wrap"><div class="col">
+ <h2>PUTC, line by line</h2>
+ <p><code>PUTC</code> sends the character in D. It is in <code>book/lib/putc.asm</code>, which every program in Part II copies whole, and it is the first shared routine written for timing rather than for what it computes.</p>
+ <div class="listing" data-from="hello.asm" data-cap="Excerpt from hello.asm. PUTC, as book/lib/putc.asm has it. BITN sets the length of every bit."><pre>; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5</pre></div>
+ <p>On entry <code>PHI RF</code> parks the character in RF.1, where the loop will shift it, and RF.0 is set to 8 to count the data bits. RE holds the delay count. Both are scratch registers under the book's conventions, which every shared routine may change, so <code>PUTC</code> needs no saving and restoring. <code>SEQ</code> begins the start bit.</p>
+ <p>The loop at <code>PC1</code> handles one data bit a turn. It begins by waiting. <code>LDI BITN</code> and <code>PLO RE</code> load the count, and <code>DEC RE</code>, <code>GLO RE</code>, <code>BNZ PC2</code> run <code>BITN</code> times at 3 instruction times a turn. Then <code>GHI RF</code>, <code>SHR</code>, <code>PHI RF</code> take the next bit out of the character. <code>SHR</code> moves bit 0 of D into DF and shifts the rest down, so eight turns deliver the bits lowest first, which is the order 8N1 wants, and the shifted byte goes back to RF.1 for the next turn. <code>BDF PC3</code> picks between two paths, <code>SEQ</code> for a 0 and <code>REQ</code> for a 1.</p>
+ <p>The two paths have to cost the same, because the difference would move the next edge. The 0 path is <code>BDF</code> not taken, <code>SEQ</code>, <code>BR PC4</code>. The 1 path is <code>BDF</code> taken, <code>REQ</code>, and a <code>BR PC4</code> that branches to the very next address. That branch does nothing but take one instruction time, and without it every 1 would come one instruction time sooner than a 0. Then <code>PC4</code> counts the bit off with <code>DEC RF</code>, <code>GLO RF</code>, <code>BNZ PC1</code>, which works on the 16-bit RF but never borrows from RF.1, since RF.0 stops at 0.</p>
+ <p>From one <code>SEQ</code> or <code>REQ</code> to the next, around the loop, the instruction times add up as follows.</p>
+ <table>
+  <thead><tr><th>Instructions</th><th class="n">Instruction times</th></tr></thead>
+  <tbody>
+   <tr><td><code>SEQ</code> or <code>REQ</code></td><td class="n">1</td></tr>
+   <tr><td><code>BR PC4</code></td><td class="n">1</td></tr>
+   <tr><td><code>GLO RF</code> (the pad), <code>DEC RF</code>, <code>GLO RF</code>, <code>BNZ PC1</code></td><td class="n">4</td></tr>
+   <tr><td><code>LDI BITN</code>, <code>PLO RE</code></td><td class="n">2</td></tr>
+   <tr><td><code>DEC RE</code>, <code>GLO RE</code>, <code>BNZ PC2</code>, <code>BITN</code> times</td><td class="n">3 × <code>BITN</code></td></tr>
+   <tr><td><code>GHI RF</code>, <code>SHR</code>, <code>PHI RF</code>, <code>BDF PC3</code></td><td class="n">4</td></tr>
+   <tr class="sum"><td>one bit</td><td class="n">12 + 3 × <code>BITN</code></td></tr>
+  </tbody>
+ </table>
+ <p>With <code>BITN</code> = 27 that is 93. The lone <code>GLO RF</code> marked "pad" at <code>PC4</code> is there for this sum. The delay loop moves the total in steps of 3, so the fixed part of the loop decides which totals are reachable at all. Without the pad the fixed part is 11 and the totals are 92, 95 and so on, which miss 93.2 by more. The pad is a <code>GLO RF</code> because <code>GLO</code> takes one instruction time and changes only D, which at that point is about to be overwritten anyway. <code>NOP</code> would be the obvious instruction for doing nothing, but it belongs to the <code>0xC_</code> group and takes 1.5 instruction times (chapter 4).</p>
+ <p>The start bit and the last data bit are outside the loop's rhythm, and both need padding of their own. From the start bit's <code>SEQ</code> to the first data edge the 1802 runs the part of the loop that comes before an edge, <code>LDI</code>, <code>PLO</code>, the delay, <code>GHI</code>, <code>SHR</code>, <code>PHI</code>, <code>BDF</code>, which is 87 instruction times, plus the edge itself; the five <code>GLO RF</code>s after <code>SEQ</code> bring it to 93. After the eighth data edge the loop falls out through <code>BNZ PC1</code> instead of going round, so the 1802 runs the edge itself, <code>BR</code>, the pad, <code>DEC</code>, <code>GLO</code> and <code>BNZ</code> (6), the delay at <code>PC5</code> with its <code>LDI</code> and <code>PLO</code> (83), and four more pads (4) before the stop bit's <code>REQ</code>, 93 again. The stop bit is then held by the delay at <code>PC6</code>, after which <code>SEP R5</code> returns. Whatever the caller does before its next <code>PUTC</code> only lengthens the stop bit, which a receiver accepts, because a stop bit has a minimum length and no maximum.</p>
+ <p>The test of <code>book/lib/putc.asm</code> checks the result on the model. Inside every character, every edge comes a whole number of bits of 93 instruction times after the one before. A call of <code>PUTC</code> measured from its <code>SEP R4</code> to the instruction after the call's two address bytes takes 957 instruction times, 8.56 ms: 18 for <code>SEP R4</code> and <code>CALL</code>, 15 for <code>SEP R5</code> and <code>RET</code>, and 924 in the routine. With the <code>LDI</code> that usually loads the character in front of the call it is 958, the figure later chapters quote. Called back to back, <code>PUTC</code> sends a little under 117 characters a second, against the 120 the line could carry at 1200 baud.</p>
+</div></div></section>
+
+<section id="strings"><div class="wrap"><div class="col">
+ <h2>Strings, PRINT and PUTS</h2>
+ <p>Text in memory is a run of character codes, one byte each. The book ends every string with a 0 byte, so a routine that prints one needs only its address and stops when it loads the 0. The assembler's <code>.db "TEXT"</code> stores the codes, and the program adds the 0 as a number after them. The other common choice, a count in front of the text, limits a string to 255 characters and has to be kept right when the text changes. A zero-ended string cannot contain a 0, and text never needs to, since code 0 is not a character anyone prints.</p>
+ <p>The shared file <code>book/lib/print.asm</code> has two routines that print such strings. <code>PRINT</code> takes the string from the program itself, placed right after the call.</p>
+ <div class="listing" data-from="hello.asm" data-cap="Excerpt from hello.asm. PRINT and PUTS, as book/lib/print.asm has them; both call PUTC for each character."><pre>; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+ <p><code>PRINT</code> is a use of SCRT that chapter 8 prepared for. When <code>CALL</code> enters a routine, it leaves the link register R6 pointing at the byte after the two address bytes of the call, which is where <code>RET</code> will resume the caller. For <code>PRINT</code> that address holds the string's first character. <code>LDA R6</code> loads it and moves R6 on, <code>BZ PR9</code> stops at the 0, and anything else goes to <code>PUTC</code>. When the 0 has been read R6 points one byte past it, and <code>RET</code> resumes the caller there, at the first instruction after the string. Chapter 8's <code>SHOWN</code> read two bytes of arguments the same way; <code>PRINT</code> reads as many as the string has.</p>
+ <p>The nested call to <code>PUTC</code> needs R6 too, as its own link register. <code>CALL</code> pushes the old R6 on the stack before it takes R6 over, and <code>PUTC</code>'s <code>RET</code> pops it back, so after each character <code>PRINT</code> finds R6 where it left it, pointing at the next one. A program that keeps a value in R6 across an SCRT call would lose it in the same way <code>PRINT</code> does not.</p>
+ <p>Because the string sits in the instruction stream, the 0 at its end matters twice. Leave it out and <code>PRINT</code> sends the bytes of the instructions after the string as text, until it happens to load a 0, and then returns into the middle of whatever code it stopped in.</p>
+ <p><code>PUTS</code> is the same loop on R8, for a string whose address is computed or kept in a table. It leaves R8 at the byte after the 0, so strings stored one after another can be sent by calling <code>PUTS</code> again without loading R8 between them. It changes R8, which a caller that wants the address afterwards has to keep elsewhere.</p>
+ <div class="listing" data-file="hello.asm" data-cap="Listing 9.2, hello.asm. A line of text and the 1802 stops: the startup, one PRINT with its inline string, and the two shared files."><pre>; hello.asm (chapter 9): one line of text to the Q terminal, by PRINT,
+; which sends each character with PUTC. Then the 1802 stops.
+; The card's screen clears and shows HELLO FROM THE ELF II.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "HELLO FROM THE ELF II", 13, 10, 0
+        IDL
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+ <p>Run it, and the banner gives way to <code>HELLO FROM THE ELF II</code> on the top row. The program takes 22,135 instruction times from reset to <code>IDL</code>, 0.198 s, and the Q LED flickers for about that long. Through <code>PRINT</code> each character costs 960 instruction times, the 957 of the <code>PUTC</code> call and <code>LDA</code>, <code>BZ</code> and <code>BR</code>. When the last data bit is a 0, as in H, the stop bit between two characters lasts 123 instruction times, the delay at <code>PC6</code> and everything from <code>PUTC</code>'s return to the next start bit.</p>
+</div></div></section>
+
+<section id="terminal"><div class="wrap"><div class="col">
+ <h2>The Q terminal</h2>
+ <p>What appears on the screen is the work of the card, which watches Q and decodes it as SPEC 3.5 describes. In the emulator this Q terminal is always on, and the model in <code>model/qterm.js</code> is what the emulator runs. On a real ELF II with the card the same text appears on the HDMI screen and on the card's USB console.</p>
+ <p>The terminal starts at 1200 baud and finds other speeds by itself. While it decodes a character, an interval between two edges shorter than three quarters of a bit at its current speed, and within 30 % of a bit at a faster one, switches it to the faster speed, and the character in progress is decoded again from its start, so nothing is lost. A character needs one such short interval for the switch to happen, which any lone 0 or lone 1 between bits of the other value provides. After a second with Q idle, or after two framing errors in a row, it goes back to 1200. A program can therefore change speed without announcing it, and exercises 5 and 6 rely on that.</p>
+ <p>Text goes into the card's power-on text map, the 80 × 30 screen of layer 1 at VRAM <code>0x00000</code>, two bytes a character (the code, then the attribute <code>0x47</code>, light grey on blue). The first character the terminal receives clears the whole map, banner included, and puts the cursor at the top left. After that it treats a few codes as commands rather than characters.</p>
+ <table>
+  <thead><tr><th>Code</th><th>Name</th><th>What the Q terminal does</th></tr></thead>
+  <tbody>
+   <tr><td><code>13</code></td><td>CR, carriage return</td><td>cursor to column 0 of the same row</td></tr>
+   <tr><td><code>10</code></td><td>LF, line feed</td><td>cursor to column 0 of the next row; on the bottom row, the screen scrolls up a row and the bottom row is cleared</td></tr>
+   <tr><td><code>8</code></td><td>BS, backspace</td><td>cursor one column left, unless it is in column 0; the character there stays until something is written over it</td></tr>
+   <tr><td><code>9</code></td><td>TAB</td><td>spaces up to the next column that is a multiple of 8</td></tr>
+   <tr><td><code>27</code></td><td>ESC, escape</td><td>starts an escape sequence; <code>ESC c</code> resets the card and the terminal</td></tr>
+  </tbody>
+ </table>
+ <p>A character written in column 79 leaves the cursor past the edge, and the next one goes to column 0 of the next row. Every other code, including those below 32 that are not in the table, is drawn as the card's font has it, which follows code page 437 (SPEC 5); code 7, which on a teleprinter rang a bell, prints a small dot. Many terminals move down without returning to column 0 on LF alone; this one does both, but the book's programs still send CR LF, which any terminal reads correctly.</p>
+ <p>The same decoder understands two graphics languages. A GS byte (<code>0x1D</code>) puts it into Tektronix 4014 mode, where the following bytes are coordinates of vectors drawn on a 640 × 480 bitmap; <code>ESC P p</code> enters ReGIS, DEC's graphics language for its VT340 terminals, with lines, circles, fills and text in sixteen colors. Both are sent with <code>PUTC</code> and nothing else. They are not taught in this book; <code>web/examples/tekdemo.asm</code> and <code>regisdemo.asm</code>, both in the emulator's examples, show what they do, and SPEC 3.5 lists the commands.</p>
+</div></div></section>
+
+<section id="ascii"><div class="wrap"><div class="col">
+ <h2>ASCII</h2>
+ <p>The codes the terminal turns into letters are ASCII's, the American Standard Code for Information Interchange, first published in 1963. It assigns the numbers 0 to 127, seven bits. Codes 0 to 31 and 127 are control codes, such as CR and LF above, meant to make a teleprinter do something rather than print. Code 32 is the space and 33 to 126 are the printable characters, laid out with regularities that programs lean on.</p>
+ <p>The digits are <code>0x30</code> to <code>0x39</code>, so a digit's value is its code's low nibble. Adding <code>0x30</code> to a value from 0 to 9 makes its character, and subtracting it turns the character back into the value. The capitals run from <code>0x41</code> (A) to <code>0x5A</code> (Z), and each small letter is its capital plus <code>0x20</code>, <code>0x61</code> to <code>0x7A</code>. Case is therefore one bit, bit 5, and <code>ANI 0xDF</code> makes a letter a capital while <code>ORI 0x20</code> makes it small. The digits and the letters are not next to each other, though. Seven codes, <code>:</code> to <code>@</code>, lie between <code>9</code> and <code>A</code>, and converting a hex digit to its character takes two cases.</p>
+ <p>The next program prints the printable part as a table, and needs that conversion to label the rows and columns. <code>HEXCH</code> does it for one nibble.</p>
+ <div class="listing" data-from="ascii.asm" data-cap="Excerpt from ascii.asm. HEXCH: a value 0 to 15 in D becomes its hex digit character."><pre>; HEXCH: D (0-15) becomes its hex digit in ASCII, '0'-'9' or 'A'-'F'.
+HEXCH:  SMI 10
+        BDF HX1                 ; DF = 1, no borrow: D was 10 or more
+        ADI 10 + 0x30           ; 0-9 become 0x30-0x39
+        SEP R5
+HX1:    ADI 0x41                ; 10-15 become 0x41-0x46
+        SEP R5</pre></div>
+ <p><code>SMI 10</code> subtracts 10, and DF says which case applies. After a subtraction DF = 1 means there was no borrow (chapter 5), so D was 10 or more and the digit is a letter. D now holds 0 to 5, and <code>ADI 0x41</code> makes it A to F. With a borrow, D held 0 to 9 and now holds that minus 10, modulo 256; <code>ADI 10 + 0x30</code> undoes the subtraction and adds <code>0x30</code> in one instruction, the assembler working out the sum, <code>0x3A</code>. <code>HEXCH</code> returns the character in D rather than printing it, so the same routine serves a program that wants to store the character, or compare it. Chapter 10's <code>PUTDIG</code> does the same conversion and sends the result.</p>
+ <div class="listing" data-file="ascii.asm" data-cap="Listing 9.3, ascii.asm. The printable ASCII characters in rows of 16, with the low hex digit across the top and each row's code at its left."><pre>; ascii.asm (chapter 9): the printable ASCII characters, 0x20 to 0x7E,
+; as a table of 16 a line. Each line starts with the code of its first
+; character in hex; the column heading gives the low digit.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "    ", 0               ; over the row codes
+        LDI 0
+        PLO R7                  ; the column heading's digit
+MA1:    GLO R7
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        INC R7
+        GLO R7
+        XRI 16
+        BNZ MA1
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        LDI 0x20
+        PLO R7                  ; R7.0 = the next character to show
+MA2:    GLO R7                  ; a new row: its code's high digit
+        SHR
+        SHR
+        SHR
+        SHR
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "0  ", 0            ; and its low digit, always 0
+MA3:    GLO R7
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        INC R7
+        GLO R7
+        XRI 0x7F                ; 0x7F, DEL, is not printable: stop
+        BZ MA4
+        GLO R7
+        ANI 0x0F
+        BNZ MA3                 ; until the code ends in 0 again
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        BR MA2
+MA4:    SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        IDL
+
+; HEXCH: D (0-15) becomes its hex digit in ASCII, '0'-'9' or 'A'-'F'.
+HEXCH:  SMI 10
+        BDF HX1                 ; DF = 1, no borrow: D was 10 or more
+        ADI 10 + 0x30           ; 0-9 become 0x30-0x39
+        SEP R5
+HX1:    ADI 0x41                ; 10-15 become 0x41-0x46
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+ <p>The main loop keeps the next character in R7.0. A row starts when the character's low nibble is 0. Its label is the high digit, from four <code>SHR</code>s and <code>HEXCH</code>, followed by a literal <code>0</code> and two spaces from <code>PRINT</code>. The literal is safe because rows always start at a code ending in 0. The inner loop at <code>MA3</code> prints characters until the low nibble comes round to 0 again, except at the end. The code after <code>0x7E</code> is <code>0x7F</code>, DEL, a control code, and the loop stops there with the last row one short. The table takes 1.33 s to print.</p>
+ <figure>
+  <img src="img/ch09-serial/ascii.png" width="240" height="120" alt="The card's text screen showing the printable ASCII table: a header row 0123456789ABCDEF, then rows labelled 20 to 70 holding space to tilde.">
+  <figcaption>The top left of the card's screen after ascii.asm, from the model. Row <code>40</code>, column <code>1</code> is A, <code>0x41</code>.</figcaption>
+ </figure>
+</div></div></section>
+
+<section id="wrong"><div class="wrap"><div class="col">
+ <h2>Wrong speeds</h2>
+ <p><code>BITN</code> is the one number that sets <code>PUTC</code>'s speed, and changing it is the quickest way to find out what the receiver will forgive. The next listing is <code>hello.asm</code> with <code>BITN</code> = 25 instead of 27.</p>
+ <div class="listing" data-file="wrongbaud.asm" data-cap="Listing 9.4, wrongbaud.asm. hello.asm with BITN = 25: each bit is 87 instruction times, and the Q terminal, still at 1200 baud, reads every character wrong."><pre>; wrongbaud.asm (chapter 9): hello.asm with one number changed, BITN
+; 25 for 27, so every bit is 87 instruction times instead of 93 and
+; the line goes out 7 % fast. The Q terminal still hears 1200 baud and
+; gets every character wrong: HELLO arrives as 88 85 8C 8C 8F.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "HELLO FROM THE ELF II", 13, 10, 0
+        IDL
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 25
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+ <p>Run it. The banner goes, because the terminal did receive characters, but the top row holds a line of accented letters, and the CR LF at the end did not move the cursor.</p>
+ <figure>
+  <img src="img/ch09-serial/wrongbaud.png" width="240" height="40" alt="The card's text screen showing a row of accented characters starting ê à î î Å.">
+  <figcaption>The top left of the screen after wrongbaud.asm. The first five codes received are <code>88 85 8C 8C 8F</code>, drawn from code page 437 as ê à î î Å.</figcaption>
+ </figure>
+ <p>A bit of 87 instruction times is 6.7 % shorter than the terminal's 93.2 (the rate is 7.1 % fast), more than its 5.3 %, and the figure below shows where that goes wrong. The receiver's samples are 93.2 apart, the sender's bits 87. The error grows by 6.2 instruction times a bit, and by the sample meant for data bit 6, 7.5 bits after the start edge, the receiver is 699 instruction times in. The sender's bit 6 ended at 696, 8 × 87, so the sample reads bit 7 instead, 8.04 of the sender's bits after the start edge. The sample for bit 7, at 792, reads the stop bit, which began at 783 and is always 1. The stop bit's own sample lands in the long rest after it and reads 1 as a stop bit should, so the terminal sees no framing error and takes the wrong byte as good.</p>
+ <figure>
+  <svg viewBox="0 0 640 220" role="img" aria-label="Sender bits of 87 instruction times drawn as cells, start, d0 to d7, stop, and the receiver's samples every 93.2 drawn as lines: the samples for d6 and d7 fall in the sender's d7 and stop cells." font-family="Literata, serif" font-size="13">
+   <text x="40" y="26" fill="currentColor">sent: a bit every 87 instruction times (BITN = 25)</text>
+   <g fill="none" stroke="currentColor" stroke-opacity=".5">
+    <rect x="40" y="40" width="53.9" height="44"/><rect x="93.9" y="40" width="53.9" height="44"/><rect x="147.9" y="40" width="53.9" height="44"/>
+    <rect x="201.8" y="40" width="53.9" height="44"/><rect x="255.8" y="40" width="53.9" height="44"/><rect x="309.7" y="40" width="53.9" height="44"/>
+    <rect x="363.6" y="40" width="53.9" height="44"/><rect x="417.6" y="40" width="53.9" height="44"/><rect x="471.5" y="40" width="53.9" height="44"/>
+    <rect x="525.5" y="40" width="53.9" height="44"/><rect x="579.4" y="40" width="40" height="44" stroke-dasharray="4 3"/>
+   </g>
+   <g font-family="JetBrains Mono, monospace" font-size="12" fill="currentColor" text-anchor="middle">
+    <text x="67" y="67">start</text><text x="120.9" y="67">d0</text><text x="174.8" y="67">d1</text><text x="228.8" y="67">d2</text>
+    <text x="282.7" y="67">d3</text><text x="336.7" y="67">d4</text><text x="390.6" y="67">d5</text><text x="444.5" y="67">d6</text>
+    <text x="498.5" y="67">d7</text><text x="552.4" y="67">stop</text><text x="600" y="67" opacity=".6">rest</text>
+   </g>
+   <g stroke="#3aa655" stroke-width="2" stroke-dasharray="4 3">
+    <line x1="68.9" y1="34" x2="68.9" y2="128"/><line x1="126.7" y1="34" x2="126.7" y2="128"/><line x1="184.5" y1="34" x2="184.5" y2="128"/>
+    <line x1="242.3" y1="34" x2="242.3" y2="128"/><line x1="300.1" y1="34" x2="300.1" y2="128"/><line x1="357.9" y1="34" x2="357.9" y2="128"/>
+    <line x1="415.7" y1="34" x2="415.7" y2="128"/><line x1="589.1" y1="34" x2="589.1" y2="128"/>
+   </g>
+   <g stroke="#c4262e" stroke-width="2.5">
+    <line x1="473.5" y1="34" x2="473.5" y2="128"/><line x1="531.3" y1="34" x2="531.3" y2="128"/>
+   </g>
+   <g font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">
+    <text x="68.9" y="146" fill="#3aa655">start</text><text x="126.7" y="146" fill="#3aa655">d0</text><text x="184.5" y="146" fill="#3aa655">d1</text>
+    <text x="242.3" y="146" fill="#3aa655">d2</text><text x="300.1" y="146" fill="#3aa655">d3</text><text x="357.9" y="146" fill="#3aa655">d4</text>
+    <text x="415.7" y="146" fill="#3aa655">d5</text><text x="473.5" y="146" fill="#c4262e">d6</text><text x="531.3" y="146" fill="#c4262e">d7</text>
+    <text x="589.1" y="146" fill="#3aa655">stop</text>
+   </g>
+   <text x="40" y="176" fill="currentColor">sampled: every 93.2, from half a bit after the start edge (1200 baud)</text>
+   <text x="40" y="198" fill="currentColor">The samples for d6 and d7 read the sender's d7 and its stop bit.</text>
+  </svg>
+  <figcaption>Where the Q terminal samples a character sent with <code>BITN</code> = 25. Every sample before d6 still lands inside the right bit.</figcaption>
+ </figure>
+ <p>Every byte therefore arrives with its bit 7 in place of bit 6 and a 1 in place of bit 7. Because ASCII's bit 7 is always 0, the terminal receives each code ANDed with <code>0x3F</code> and ORed with <code>0x80</code>. H, <code>0x48</code>, becomes <code>0x88</code>, the space <code>0x20</code> becomes <code>0xA0</code>, and CR and LF become <code>0x8D</code> and <code>0x8A</code>, which are not control codes and print as ì and è. <code>book/test/ch09-serial.test.mjs</code> checks that rule against every byte the model's terminal decodes.</p>
+ <p>A sender that is too slow fails differently. With <code>BITN</code> = 30 a bit is 102 instruction times, 9.4 % long (the rate 8.6 % slow). The stop bit's sample, 9.5 receiver bits or 886 instruction times after the start edge, now falls 8.68 sender bits in, inside data bit 7, which in ASCII is a 0. A stop bit that reads 0 is a framing error, and the terminal drops the character. Every character of the line fails that way, 23 framing errors, and nothing at all is printed. Since the terminal never receives a character, it never clears the screen, and the banner stays where it was.</p>
+ <p>Trying each <code>BITN</code> from 24 to 30 in <code>hello.asm</code> gives the following on the model.</p>
+ <table>
+  <thead><tr><th class="n">BITN</th><th class="n">A bit</th><th class="n">Against 1200 baud</th><th>What the terminal shows</th></tr></thead>
+  <tbody>
+   <tr class="bad"><td class="n">24</td><td class="n">84</td><td class="n">11.0 % fast</td><td>one wrong character, <code>0x15</code></td></tr>
+   <tr class="bad"><td class="n">25</td><td class="n">87</td><td class="n">7.1 % fast</td><td>every character wrong, as above</td></tr>
+   <tr><td class="n">26</td><td class="n">90</td><td class="n">3.6 % fast</td><td>the right text</td></tr>
+   <tr><td class="n">27</td><td class="n">93</td><td class="n">0.2 % fast</td><td>the right text</td></tr>
+   <tr><td class="n">28</td><td class="n">96</td><td class="n">2.9 % slow</td><td>the right text</td></tr>
+   <tr class="bad"><td class="n">29</td><td class="n">99</td><td class="n">5.8 % slow</td><td>nothing, and the banner stays</td></tr>
+   <tr class="bad"><td class="n">30</td><td class="n">102</td><td class="n">8.6 % slow</td><td>nothing, and the banner stays</td></tr>
+  </tbody>
+ </table>
+ <p>Measured as the length of a bit, the values that work are within 3.5 % of 93.2 and the ones that fail are 6.2 % or more away from it, on the slow side as on the fast, which is where the 5.3 % of the first section puts the boundary. At 1200 baud three values of <code>BITN</code> work, which is a comfortable margin for a routine that is exact to the instruction time. It is also the margin the 1802's clock has to stay inside, and the ELF II's clock is a 3.579545 MHz crystal divided by two, far more stable than that. An 1802 clocked by a resistor and a capacitor instead of a crystal would have to be measured and <code>BITN</code> set to match.</p>
+</div></div></section>
+
+<section id="faster"><div class="wrap"><div class="col">
+ <h2>How fast an 1802 can send</h2>
+ <p>At 2400 baud a bit is 46.6 instruction times, at 4800 it is 23.3 and at 9600 it is 11.65. With <code>BITN</code> = 4, <code>PUTC</code>'s bit is 12 + 12 = 24 instruction times, 2.9 % slow for 4800, and <code>hello.asm</code> with that one change prints correctly, the terminal switching itself to 4800 in the first character. Neither neighbor works, 3 being 11.0 % fast and 5 13.7 % slow, because at that speed one step of <code>BITN</code> is an eighth of a bit.</p>
+ <p>Nothing faster is reachable with <code>PUTC</code>'s loop. The smallest useful <code>BITN</code> is 1, which makes a bit of 15 instruction times, 7,457 baud, a speed no terminal uses. <code>BITN</code> = 0 does not make 12, because <code>DEC RE</code> takes the count from 0 to <code>0xFF</code> before <code>GLO RE</code> tests it, so the delay loop runs 256 times and the bit is 12 + 768 = 780 instruction times long. And 9600 baud's 11.65 is less than the 12 of the loop's fixed part alone. The fixed part could shrink, since several of its instructions are there only to make the total come out right, but the delay loop can only go. Exercise 6 does that.</p>
+ <p>A faster line does not shorten a program's printing in proportion. A character through <code>PRINT</code> costs 960 instruction times at 1200 baud, of which 33 are the SCRT call and return. That overhead stays when the bits get shorter, and at 9600 it is a large part of each character.</p>
+</div></div></section>
+
+<section id="lines"><div class="wrap"><div class="col">
+ <h2>A line a second</h2>
+ <p>The project's own Q terminal demonstration, <code>web/examples/qterm.asm</code>, prints numbered lines for ever with a <code>putc</code> of its own. Rewritten with the book's routines, and slowed to a line a second so that it can be watched, it becomes the next listing.</p>
+ <div class="listing" data-file="lines.asm" data-cap="Listing 9.5, lines.asm. A numbered line a second, for ever; the hex display shows the number of the line just printed."><pre>; lines.asm (chapter 9): a numbered line of text once a second, for
+; ever, with the line number in hex on the hex display as well. After
+; 30 lines the Q terminal scrolls the screen up a line for each new one.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0
+        PLO R7                  ; the line number
+MA1:    SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "ELF II ON Q, LINE ", 0
+        GLO R7
+        SHR
+        SHR
+        SHR
+        SHR
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        GLO R7
+        ANI 0x0F
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        INC R7
+        LDI 81                  ; the rest of the second
+        SEP R4
+        .db HIGH(DELAY), LOW(DELAY)
+        BR MA1
+
+; HEXCH: D (0-15) becomes its hex digit in ASCII, '0'-'9' or 'A'-'F'.
+HEXCH:  SMI 10
+        BDF HX1                 ; DF = 1, no borrow: D was 10 or more
+        ADI 10 + 0x30           ; 0-9 become 0x30-0x39
+        SEP R5
+HX1:    ADI 0x41                ; 10-15 become 0x41-0x46
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5
+
+; DELAY: wait D hundredths of a second (D = 0 waits 256). Each one is
+; 1,120 instruction times, 10.01 ms at 1.79 MHz. Uses RE, RF.
+DELAY:  PLO RF
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO RE
+DL2:    DEC RE
+        GLO RE
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO RE
+DL3:    DEC RE
+        GLO RE
+        BNZ DL3
+        DEC RF
+        GLO RF
+        BNZ DL1
+        SEP R5</pre></div>
+ <p>After printing the line and showing its number with the chapter 2 idiom <code>STR R2 / OUT 4 / DEC R2</code>, the program calls <code>DELAY</code> for the rest of the second. How much is the rest has to be worked out from what the printing costs, and the simplest way to know that is to measure it. With <code>LDI 80</code> in front of the <code>DELAY</code> call, one pass of the loop on the model takes 110,904 instruction times. <code>DELAY</code> with D = n costs 1 + 1,120 n + 1, and the call around it 33 more, so the printing and the bookkeeping take 110,904 − 35 − 89,600 = 21,269. For a pass of one second, 111,861 instruction times, n would have to be (111,861 − 21,269 − 35) / 1,120 = 80.85. The listing rounds it to 81, and a pass then takes 112,024 instruction times, 1.0015 s, 0.15 % slow, which adds up to 5.3 s an hour.</p>
+ <p>Run it, and a line appears every second while the hex display counts <code>00</code>, <code>01</code>, <code>02</code> in step. The thirtieth line, number <code>1D</code>, is printed on the bottom row, and its LF scrolls the screen up a row and leaves the cursor on a cleared bottom row; from then on every line does the same. After line <code>1F</code> the top row holds line <code>03</code>, 29 lines are in view, and the bottom row is empty, waiting for the next.</p>
+ <p>Most of the 21,269 instruction times of printing are spent in <code>PUTC</code>'s delay loops, 830 of every 957 a character, for 22 characters of which 18 are the string, two the hex digits and two CR and LF. While the 1802 sends, it does nothing else, and a program that has to watch the keypad or keep time does so between characters, which the next program does.</p>
+</div></div></section>
+
+<section id="keys"><div class="wrap"><div class="col">
+ <h2>Keys to text</h2>
+ <p>Input stays on the keypad. The Q terminal only receives, and nothing in this ELF II brings serial in (a receive routine would sample an EF line in the same way the card samples Q, but no program in this book needs one). The keypad, read with <code>KEYED</code> from chapter 8, becomes a typewriter that sends hex digits.</p>
+ <div class="listing" data-file="keyecho.asm" data-cap="Listing 9.6, keyecho.asm. Each new key is printed as its hex digit, and IN starts a new line."><pre>; keyecho.asm (chapter 9): each key pressed on the keypad is printed as
+; its hex digit; IN starts a new line. A key pressed a third time in a
+; row does not change the keypad byte, so it prints nothing.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(KEYED), LOW(KEYED)
+        BZ MA2                  ; no new key
+        SMI 1                   ; KEYED gives the key + 1
+        SEP R4
+        .db HIGH(HEXCH), LOW(HEXCH)
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+MA2:    BN4 MAIN                ; IN not pressed: look again
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+MA3:    B4 MA3                  ; wait for IN to be let go
+        BR MAIN
+
+; HEXCH: D (0-15) becomes its hex digit in ASCII, '0'-'9' or 'A'-'F'.
+HEXCH:  SMI 10
+        BDF HX1                 ; DF = 1, no borrow: D was 10 or more
+        ADI 10 + 0x30           ; 0-9 become 0x30-0x39
+        SEP R5
+HX1:    ADI 0x41                ; 10-15 become 0x41-0x46
+        SEP R5
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5
+
+; KEYED: did the keypad byte change? D = the last key + 1 if it did,
+; else 0. INP 4 also stores the byte at M(R2). Uses RE, RF.
+KEYED:  INP 4
+        PLO RE
+        LDI HIGH(KEYB)
+        PHI RF
+        LDI LOW(KEYB)
+        PLO RF
+        LDN RF                  ; the byte last seen
+        STR R2
+        GLO RE
+        STR RF                  ; remember the new one
+        XOR
+        BZ KD9
+        GLO RE
+        ANI 0x0F
+        ADI 1
+KD9:    SEP R5
+KEYB:   .db 0</pre></div>
+ <p><code>KEYED</code> returns the key plus one, so that key 0 is not mistaken for no key, and <code>SMI 1</code> takes the one off again before <code>HEXCH</code> and <code>PUTC</code>. IN is EF4, tested with <code>BN4</code> on every pass of the loop. When it is down the program prints CR LF and then waits at <code>MA3</code> until it is let go. Without that wait a press would print a CR LF on every pass of the loop for as long as the button is held, and a press lasts many passes. A pass with no new key and IN down costs about 2,000 instruction times, most of them the two characters, so a press of a tenth of a second spans five or six.</p>
+ <p>Press 4, 6, 7, 7 and 7, and the screen shows <code>4677</code>. The keypad byte went from <code>46</code> to <code>67</code> to <code>77</code> on the first two 7s and stayed <code>77</code> on the third, so <code>KEYED</code> saw no change and printed nothing, the third-press problem of chapter 6. Press IN, then 1 and A, and they appear at the start of the next row. In the emulator the keyboard's Space is IN.</p>
+ <p>While <code>PUTC</code> sends a digit the program is not reading the keypad, for 8.56 ms. Nothing is lost by it, because the 74C922 and 74C173 hold the last two keys until the next press, and <code>KEYED</code> reads the byte when <code>PUTC</code> returns. Only a second key within the same 8.56 ms would hide the first.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>Draw Q for the capital K, <code>0x4B</code>, sent by <code>PUTC</code>, from the start bit to the stop bit, and give the time of each edge in instruction times after the start edge.</p>
+   <details><summary>Answer</summary><p><code>0x4B</code> is <code>0100 1011</code> in binary, so the data bits, lowest first, are 1, 1, 0, 1, 0, 0, 1, 0. Q is on for the start bit, off for two bits, on for one, off for one, on for two, off for one, on for one, then off for the stop bit. The edges come at 0 (on), 93 (off), 279 (on), 372 (off), 465 (on), 651 (off), 744 (on) and 837 (off, the stop bit). There are eight edges for ten bits, since a bit that equals the one before makes none.</p></details></li>
+  <li><p>How long does a full 80-character line with CR LF take to print with <code>PUTS</code>, from the <code>SEP R4</code> of the call to the instruction after it?</p>
+   <details><summary>Answer</summary><p>Each of the 82 characters costs 960 instruction times: the 957 of a <code>PUTC</code> call and <code>PUTS</code>'s own <code>LDA</code>, <code>BZ</code> and <code>BR</code>. Add 18 for the call of <code>PUTS</code>, 2 for the <code>LDA</code> and <code>BZ</code> that find the 0, and 15 for the return, and the total is 82 × 960 + 35 = 78,755 instruction times, 0.70 s. The model measures exactly that. The 80 characters fill a row exactly, so the next character would wrap; the CR LF after them does the moving instead.</p></details></li>
+  <li><p>A program prints <code>"AB"</code>, 8, <code>"C"</code>, 13, <code>"D"</code>. What does the top row of the screen show?</p>
+   <details><summary>Answer</summary><p><code>DC</code>. After A and B the cursor is in column 2; BS moves it to column 1 without erasing, C overwrites the B, CR returns to column 0, and D overwrites the A.</p></details></li>
+  <li><p>Write a program that prints the alphabet backwards, Z to A, then CR LF, and stops.</p>
+   <details><summary>A solution</summary>
+    <p>The capitals are consecutive codes, so a register counts down from Z and the loop ends at the code before A, <code>0x40</code>. <code>XRI</code> sets D to 0 when the two are equal, which leaves the count in R7 intact for the next pass.</p>
+    <div class="listing" data-file="ex4-backwards.asm" data-cap="Exercise 9.4, a solution."><pre>; ex4-backwards.asm (chapter 9, exercise 4): the alphabet backwards,
+; Z to A, then CR LF, and the 1802 stops.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   LDI 0x5A                ; 'Z'
+        PLO R7
+MA1:    GLO R7
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        DEC R7
+        GLO R7
+        XRI 0x40                ; the code before 'A': done
+        BNZ MA1
+        SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db 13, 10, 0
+        IDL
+
+; PUTC: send D on Q as one 8N1 character at 1200 baud (1.79 MHz), for
+; the card's Q terminal. Q on is a start bit or a 0. Every bit lasts
+; 12 + 3 x BITN = 93 instruction times, 831 us. Uses RE, RF.
+BITN    = 27
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads: the start bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last data bit is 93 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+   </details></li>
+  <li><p>Write a <code>PUTC</code> for 2400 baud, give its bit length and its error, and test it by changing <code>hello.asm</code> to use it. The Q terminal will find the speed itself.</p>
+   <details><summary>A solution</summary>
+    <p>A bit at 2400 baud is 46.6 instruction times. <code>BITN</code> = 11 gives 12 + 33 = 45, 3.6 % fast, and 12 gives 48, 2.9 % slow; both decode, but 46.6 sits between them. A <code>NOP</code> adds 1.5, so <code>BITN</code> = 11 and one <code>NOP</code> in the loop make 46.5, 415.7 µs, 2,405.6 baud, 0.2 % fast. The start bit needs the same <code>NOP</code> after its five pads. The last data bit does not need one of its own, because the <code>NOP</code> placed after <code>PC4</code>'s pad runs on the last pass too. The routine keeps the name <code>PUTC</code> so that <code>PRINT</code> calls it unchanged. Every edge on the model is a whole number of bits of 46.5 instruction times after the one before, and <code>hello.asm</code> takes 11,405.5 instruction times instead of 22,135.</p>
+    <div class="listing" data-file="ex5-putc2400.asm" data-cap="Exercise 9.5, a solution."><pre>; ex5-putc2400.asm (chapter 9, exercise 5): hello.asm at 2400 baud.
+; PUTC here is a new version, under the old name so that PRINT finds
+; it: BITN 11 and a NOP in every bit. The Q terminal finds the new
+; speed by itself.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "HELLO FROM THE ELF II", 13, 10, 0
+        IDL
+
+; PUTC at 2400 baud: every bit is 12 + 3 x BITN + 1.5 = 46.5
+; instruction times, 415.7 us, 2,405.6 baud (0.2 % fast). Uses RE, RF.
+BITN    = 11
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        GLO RF                  ; 5 pads and a NOP: the start bit is 46.5
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+        NOP
+PC1:    LDI BITN
+        PLO RE
+PC2:    DEC RE
+        GLO RE
+        BNZ PC2
+        GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC3
+        SEQ                     ; 0: Q on
+        BR PC4
+PC3:    REQ                     ; 1: Q off
+        BR PC4
+PC4:    GLO RF                  ; pad
+        NOP                     ; and 1.5 more: 46.5 a bit
+        DEC RF
+        GLO RF
+        BNZ PC1
+        LDI BITN
+        PLO RE
+PC5:    DEC RE
+        GLO RE
+        BNZ PC5
+        GLO RF                  ; 4 pads: the last bit is 46.5 too
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit
+        LDI BITN
+        PLO RE
+PC6:    DEC RE                  ; hold it for at least a bit
+        GLO RE
+        BNZ PC6
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+   </details></li>
+  <li><p>A harder one: write a <code>PUTC</code> for 9600 baud, 11.65 instruction times a bit. The delay loop has to go, and so does anything else in the bit loop that is not needed. Work out where <code>NOP</code>'s 1.5 instruction times help. Then measure what the faster bits save in <code>hello.asm</code>, and explain why it is less than eight times.</p>
+   <details><summary>A solution</summary>
+    <p>Without the delay the bit loop is <code>GHI RF</code>, <code>SHR</code>, <code>PHI RF</code>, <code>BDF</code>, <code>SEQ</code> or <code>REQ</code>, <code>BR</code>, <code>DEC RF</code>, <code>GLO RF</code>, <code>BNZ</code>: 9 instruction times. The <code>BR</code> that equalizes the two paths has to stay. A <code>NOP</code> and a <code>GLO RF</code> bring it to 11.5, 102.8 µs a bit, 9,727 baud, 1.3 % fast; padding to 12 would be 2.9 % slow, also inside the tolerance, but further off. The start bit needs 6.5 instruction times of pads between its <code>SEQ</code> and the loop (a <code>NOP</code> and five <code>GLO RF</code>s), and the last data bit four <code>GLO RF</code>s. The stop bit needs no wait at all, because <code>SEP R5</code>, <code>RET</code>, <code>PRINT</code>'s loop and the next <code>CALL</code> hold Q off for 40 instruction times before the next start bit.</p>
+    <div class="listing" data-file="ex6-putc9600.asm" data-cap="Exercise 9.6, a solution."><pre>; ex6-putc9600.asm (chapter 9, exercise 6): hello.asm at 9600 baud,
+; with a PUTC that has no delay loop at all. Every bit is 11.5
+; instruction times; NOP, at 1.5, supplies the half.
+
+; ---- Startup: R2 the stack, R3 the PC, R4 CALL, R5 RETURN (SCRT)
+STACK   = 0x7FFF
+
+        .org 0
+        DIS                     ; X = P = 0, interrupts off
+        .db 0x00
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        LDI HIGH(CALL)
+        PHI R4
+        LDI LOW(CALL)
+        PLO R4
+        LDI HIGH(RET)
+        PHI R5
+        LDI LOW(RET)
+        PLO R5
+        LDI HIGH(MAIN)
+        PHI R3
+        LDI LOW(MAIN)
+        PLO R3
+        SEX R2
+        SEP R3                  ; on to MAIN, with R3 as the PC
+
+; ---- SCRT: call with SEP R4 / .db HIGH(sub), LOW(sub); return with SEP R5
+        SEP R3
+CALL:   PHI RF
+        SEX R2
+        GHI R6
+        STXD
+        GLO R6
+        STXD
+        GHI R3
+        PHI R6
+        GLO R3
+        PLO R6
+        LDA R6
+        PHI R3
+        LDA R6
+        PLO R3
+        GHI RF
+        BR CALL-1
+        SEP R3
+RET:    PHI RF
+        SEX R2
+        GHI R6
+        PHI R3
+        GLO R6
+        PLO R3
+        INC R2
+        LDA R2
+        PLO R6
+        LDN R2
+        PHI R6
+        GHI RF
+        BR RET-1
+
+MAIN:   SEP R4
+        .db HIGH(PRINT), LOW(PRINT)
+        .db "HELLO FROM THE ELF II", 13, 10, 0
+        IDL
+
+; PUTC at 9600 baud: every bit is 11.5 instruction times, 102.8 us,
+; 9,727 baud (1.3 % fast). Uses RF only.
+PUTC:   PHI RF                  ; the bits to send
+        LDI 8
+        PLO RF                  ; bits left
+        SEQ                     ; start bit
+        NOP                     ; 6.5 of pads: the start bit is 11.5
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+        GLO RF
+PC1:    GHI RF
+        SHR                     ; DF = the next bit, LSB first
+        PHI RF
+        BDF PC2
+        SEQ                     ; 0: Q on
+        BR PC3
+PC2:    REQ                     ; 1: Q off
+        BR PC3
+PC3:    NOP                     ; 2.5 of pads: 11.5 a bit
+        GLO RF
+        DEC RF
+        GLO RF
+        BNZ PC1
+        GLO RF                  ; 4 pads: the last bit is 11.5
+        GLO RF
+        GLO RF
+        GLO RF
+        REQ                     ; stop bit: RET and the next call hold it
+        SEP R5
+
+; PRINT: send the zero-ended string that follows the call
+;         SEP R4 / .db HIGH(PRINT), LOW(PRINT) / .db "text", 0
+; and return to the byte after its 0. Uses RE, RF.
+PRINT:  LDA R6
+        BZ PR9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PRINT
+PR9:    SEP R5
+
+; PUTS: send the zero-ended string at R8; R8 is left just past the 0.
+; Uses RE, RF.
+PUTS:   LDA R8
+        BZ PS9
+        SEP R4
+        .db HIGH(PUTC), LOW(PUTC)
+        BR PUTS
+PS9:    SEP R5</pre></div>
+    <p>On the model <code>hello.asm</code> takes 3,355.5 instruction times with this routine and 22,135 with the 1200-baud one, 6.6 times faster for bits eight times shorter. A character through <code>PRINT</code> now costs 143.5 instruction times: 103.5 for the start bit and the eight data bits, and 40 for the stop bit, which is all SCRT's call and return and <code>PRINT</code>'s loop. At 1200 baud the same 40 were hidden inside a stop bit of 93 instruction times.</p>
+   </details></li>
+  <li><p>Take the five <code>GLO RF</code> pads out after the start bit's <code>SEQ</code> in <code>hello.asm</code> and run it. Does it still print the line? Explain the result, then explain why the pads are worth keeping.</p>
+   <details><summary>Answer</summary><p>It prints the line correctly. The start bit becomes 88 instruction times instead of 93, and every later edge of the character moves 5 instruction times earlier relative to the start edge. That is an offset of 5.4 % of a bit, the same at every sample, and each sample still lands well inside its bit; it even works at 4800 baud with <code>BITN</code> = 4, where the 5 are 21 % of a bit. But the offset uses up part of the same half-bit margin that the speed error needs, and it grows in proportion as bits get shorter. In the 9600-baud routine of exercise 6 the start bit's pads are 6.5 of its 11.5 instruction times, and with them taken out the model's terminal prints garbage. Keeping every edge on the grid leaves the whole margin to the one error that cannot be avoided, the difference between 93 and 93.2.</p></details></li>
+ </ol>
+ <p>Chapter 10 prints numbers, in hex and in decimal, through <code>PUTC</code> and <code>PRINT</code>. Its <code>PUTDIG</code> is <code>HEXCH</code> followed by a call of <code>PUTC</code>.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch08-subroutines.html" rel="prev">← Chapter 8: Subroutines without a call instruction</a> · <a href="index.html">Contents</a> · <a href="ch10-numbers.html" rel="next">Chapter 10: Printing numbers →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch09-serial/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>

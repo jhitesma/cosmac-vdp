@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arithmetic in D · Programming the 1802</title>
+<meta name="claude:search" content="Arithmetic in D · Programming the 1802: a chapter of a book on programming the CDP1802 microprocessor in assembly language on an AVI ELF II with the COSMAC VDP video card. Long-form text with code listings to type in and run, diagrams, screenshots and exercises with worked answers. A retro computing and 8-bit assembly tutorial.">
+<meta name="description" content="Chapter 5 of a book on programming the RCA CDP1802 on an AVI ELF II: addition and subtraction with DF, signed bytes, masks, decimal counting, multiplication by shift and add, and the xorshift16 random generator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="book.css">
+<style>
+td.t{font:13px/1.5 "JetBrains Mono",monospace}
+table.trace td{font:13px/1.4 "JetBrains Mono",monospace;padding:5px 10px}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hero">
+   <div>
+    <div class="kicker">Chapter 5 · Part I: The bare machine</div>
+    <h1>Arithmetic in D</h1>
+    <p class="stand">The 1802 computes in one 8-bit register against one byte of memory. With that and a one-bit flag the programs add and subtract numbers of any width, compare signed and unsigned bytes, multiply, count in decimal on a hex display and generate <b>the random bytes SNAKE runs on</b>.</p>
+   </div>
+   <figure class="shot">
+    <svg viewBox="0 0 640 360" role="img" aria-label="Diagram: D and the byte M(R(X)) or the immediate byte M(R(P)) enter the ALU; the 8-bit result returns to D and the ninth bit goes to DF, which also feeds back into ADC, SMB, SHRC and SHLC.">
+     <g font-family="Literata, serif" fill="none" stroke="currentColor" stroke-width="2">
+      <rect x="40" y="40" width="200" height="70" rx="8"/>
+      <rect x="400" y="40" width="200" height="70" rx="8"/>
+      <path d="M150 170 L490 170 L420 260 L220 260 Z"/>
+      <rect x="230" y="300" width="180" height="46" rx="8"/>
+      <rect x="500" y="290" width="90" height="56" rx="8" stroke="#3aa655"/>
+      <path d="M140 110 V168 M500 110 V168" />
+      <path d="M320 260 V298" />
+      <path d="M232 323 H40 V75 H38" />
+      <path d="M440 240 H545 V288" stroke="#3aa655"/>
+      <path d="M590 318 H624 V204 H484" stroke="#3aa655" stroke-dasharray="6 5"/>
+     </g>
+     <g fill="currentColor" stroke="none">
+      <path d="M140 170 l-7 -12 h14 z M500 170 l-7 -12 h14 z M320 300 l-7 -12 h14 z M40 75 l12 -7 v14 z"/>
+      <path d="M545 290 l-7 -12 h14 z M484 204 l12 -7 v14 z" fill="#3aa655"/>
+     </g>
+     <g font-family="JetBrains Mono, monospace" fill="currentColor" text-anchor="middle">
+      <text x="140" y="84" font-size="30" font-weight="600">D</text>
+      <text x="500" y="72" font-size="19">M(R(X))</text>
+      <text x="500" y="98" font-size="14" opacity=".75">or M(R(P)), immediate</text>
+      <text x="320" y="222" font-size="22" font-weight="600">+  −  AND OR XOR</text>
+      <text x="320" y="330" font-size="18">result → D</text>
+      <text x="545" y="326" font-size="24" font-weight="600" fill="#3aa655">DF</text>
+     </g>
+     <g font-family="Literata, serif" fill="currentColor" font-size="14" opacity=".8">
+      <text x="452" y="260">bit 8, or no borrow</text>
+      <text x="620" y="222" text-anchor="end">into ADC, SMB, SHRC ...</text>
+      <text x="52" y="140">8 bits</text>
+     </g>
+    </svg>
+    <figcaption>Every arithmetic and logic instruction combines D with one byte of memory and leaves the result in D. DF catches the bit that does not fit.</figcaption>
+   </figure>
+  </div>
+ </div>
+</header>
+
+<nav><div class="wrap scroll">
+ <a href="#operand">The memory operand</a><a href="#carry">Carry</a><a href="#subtract">Borrow and comparison</a><a href="#signed">Signed bytes</a><a href="#logic">Masks</a><a href="#decimal">Decimal</a><a href="#multiply">Multiplying</a><a href="#random">Random numbers</a><a href="#exercises">Exercises</a>
+</div></nav>
+
+<main>
+<section id="operand"><div class="wrap"><div class="col">
+ <h2>One register and one byte of memory</h2>
+ <p>Chapter 3 used D as a place to pass bytes through on their way from one register half to another. It is also the only place the 1802 computes. The sixteen registers can be counted up and down with <code>INC</code> and <code>DEC</code>, but no instruction adds one register to another, or compares two of them. Every addition, subtraction and logical operation takes D as one operand and a byte of memory as the other, and puts its result back in D. The byte of memory is M(R(X)), the byte the register named by X points at, or, in the immediate forms, the byte that follows the opcode in the program. Since R(P) points at that byte while the instruction runs, RCA writes it M(R(P)), and the instruction steps the program counter over it, the same way <code>LDI</code> has done since chapter 2.</p>
+ <p>An add that named two registers would not fit in one byte (chapter 2), so RCA fixed one operand as D and the other as M(R(X)), and set X with a separate instruction, <code>SEX</code>, which stays set across any number of operations. With no register to name, the low nibble of an arithmetic opcode is free to say which operation it is, and the whole family fits in the <code>0xF_</code> row and half of the <code>0x7_</code> row.</p>
+ <p>The layout of that row makes table 5.1 below much shorter to learn than it looks. Bit 3 of the opcode chooses between the memory form and the immediate form, so <code>0xF4</code> is <code>ADD</code> and <code>0xFC</code> is <code>ADI</code>, <code>0xF7</code> is <code>SM</code> and <code>0xFF</code> is <code>SMI</code>, and <code>0xF0</code>, <code>LDX</code>, is the memory twin of <code>LDI</code> at <code>0xF8</code>. The carrying versions sit in the same columns of the 0x7_ row, with <code>ADC</code> at <code>0x74</code> and <code>ADCI</code> at <code>0x7C</code>. The one place the pattern breaks is column 6. A shift has no second operand, so there is nothing for an immediate form to take, and the slot holds the shift in the other direction instead. <code>SHR</code> is <code>0xF6</code>, <code>SHL</code> is <code>0xFE</code>, and their carrying versions <code>SHRC</code> and <code>SHLC</code> are <code>0x76</code> and <code>0x7E</code>. (RCA's own manuals also call those two <code>RSHR</code> and <code>RSHL</code>; the book's assembler knows only <code>SHRC</code> and <code>SHLC</code>.)</p>
+ <table>
+  <caption class="note" style="caption-side:bottom;text-align:left;padding-top:8px">Table 5.1. The instructions of this chapter. Every one takes 2 machine cycles, one instruction time. An immediate form also does R(P) + 1 → R(P), stepping over its operand byte.</caption>
+  <thead><tr><th>Instruction</th><th>Opcode</th><th>What it does</th><th>Machine cycles</th></tr></thead>
+  <tbody>
+   <tr><td><code>LDX</code></td><td><code>0xF0</code></td><td class="t">M(R(X)) → D</td><td>2</td></tr>
+   <tr><td><code>OR</code> / <code>ORI</code></td><td><code>0xF1</code> / <code>0xF9</code></td><td class="t">M(R(X)) OR D → D / M(R(P)) OR D → D</td><td>2</td></tr>
+   <tr><td><code>AND</code> / <code>ANI</code></td><td><code>0xF2</code> / <code>0xFA</code></td><td class="t">M(R(X)) AND D → D / M(R(P)) AND D → D</td><td>2</td></tr>
+   <tr><td><code>XOR</code> / <code>XRI</code></td><td><code>0xF3</code> / <code>0xFB</code></td><td class="t">M(R(X)) XOR D → D / M(R(P)) XOR D → D</td><td>2</td></tr>
+   <tr><td><code>ADD</code> / <code>ADI</code></td><td><code>0xF4</code> / <code>0xFC</code></td><td class="t">M(R(X)) + D → DF, D / M(R(P)) + D → DF, D</td><td>2</td></tr>
+   <tr><td><code>ADC</code> / <code>ADCI</code></td><td><code>0x74</code> / <code>0x7C</code></td><td class="t">M(R(X)) + D + DF → DF, D / M(R(P)) + D + DF → DF, D</td><td>2</td></tr>
+   <tr><td><code>SD</code> / <code>SDI</code></td><td><code>0xF5</code> / <code>0xFD</code></td><td class="t">M(R(X)) − D → DF, D / M(R(P)) − D → DF, D</td><td>2</td></tr>
+   <tr><td><code>SDB</code> / <code>SDBI</code></td><td><code>0x75</code> / <code>0x7D</code></td><td class="t">M(R(X)) − D − (NOT DF) → DF, D / the same with M(R(P))</td><td>2</td></tr>
+   <tr><td><code>SM</code> / <code>SMI</code></td><td><code>0xF7</code> / <code>0xFF</code></td><td class="t">D − M(R(X)) → DF, D / D − M(R(P)) → DF, D</td><td>2</td></tr>
+   <tr><td><code>SMB</code> / <code>SMBI</code></td><td><code>0x77</code> / <code>0x7F</code></td><td class="t">D − M(R(X)) − (NOT DF) → DF, D / the same with M(R(P))</td><td>2</td></tr>
+   <tr><td><code>SHR</code></td><td><code>0xF6</code></td><td class="t">shift D right; LSB(D) → DF; 0 → MSB(D)</td><td>2</td></tr>
+   <tr><td><code>SHRC</code></td><td><code>0x76</code></td><td class="t">shift D right; LSB(D) → DF; DF → MSB(D)</td><td>2</td></tr>
+   <tr><td><code>SHL</code></td><td><code>0xFE</code></td><td class="t">shift D left; MSB(D) → DF; 0 → LSB(D)</td><td>2</td></tr>
+   <tr><td><code>SHLC</code></td><td><code>0x7E</code></td><td class="t">shift D left; MSB(D) → DF; DF → LSB(D)</td><td>2</td></tr>
+  </tbody>
+ </table>
+ <p>Most of the programs below combine two values that are both in registers, and the standard way to do it uses the stack pointer. R2 points at the first free byte of the stack, the byte chapter 2 set aside as scratch that nothing else uses, so a program may write anything there at any time. To add R8.0 into R7.0:</p>
+ <div class="listing" data-from="add16.asm" data-cap="Excerpt from add16.asm. The second operand goes through the free byte at M(R2)."><pre>SUM:    GLO R8                  ; low bytes first: their carry goes to DF
+        STR R2
+        GLO R7
+        ADD
+        PLO R7</pre></div>
+ <p>With X = 2 throughout, which is the book's convention from chapter 2 on, <code>STR R2</code> parks the operand where <code>ADD</code> will look for it. Four instructions do the work of what another CPU would call "add register to register", and the fifth puts the result away. When an operand is used over and over, as the multiplicand is in <code>mul8.asm</code> further on, one <code>STR R2</code> before the loop serves every pass, and each use costs only the <code>ADD</code> itself.</p>
+ <p><code>LDX</code> reads M(R(X)) back into D. With X = 2 it does the same as <code>LDN R2</code>, and either is fine; <code>LDX</code> is the one to use in code that should work whatever X names, and chapter 7 introduces its post-incrementing twin <code>LDXA</code>, which is the one that matters for walking memory.</p>
+ <p>Table 5.2 is the book's complete list of what changes DF. Sixteen opcodes write it, the twelve adds and subtractions of table 5.1 and its four shifts. No instruction sets or clears DF on its own, so a program that needs a known DF makes it with one of these: <code>SMI 0</code> leaves DF = 1 and D as it was, and <code>LDI 0</code> followed by <code>SHL</code> leaves DF = 0. Every other instruction leaves DF exactly as it was, so a program can compute a carry, move bytes around for a while and use the carry several instructions later. <code>add16.asm</code> below does that twice, and later chapters lean on it without listing the instructions again.</p>
+ <table>
+  <caption class="note" style="caption-side:bottom;text-align:left;padding-top:8px">Table 5.2. DF and the instruction set. Only the instructions in the first row change DF.</caption>
+  <thead><tr><th></th><th>Instructions</th></tr></thead>
+  <tbody>
+   <tr><td>Change DF</td><td><code>ADD</code> <code>ADI</code> <code>ADC</code> <code>ADCI</code> <code>SD</code> <code>SDI</code> <code>SDB</code> <code>SDBI</code> <code>SM</code> <code>SMI</code> <code>SMB</code> <code>SMBI</code> <code>SHR</code> <code>SHRC</code> <code>SHL</code> <code>SHLC</code></td></tr>
+   <tr><td>Leave DF alone</td><td>everything else: the loads and stores (<code>LDI</code>, <code>LDN</code>, <code>LDA</code>, <code>LDX</code>, <code>STR</code> and the rest), the logical operations <code>AND</code>, <code>OR</code>, <code>XOR</code> and their immediate forms, the register moves <code>GLO</code>, <code>GHI</code>, <code>PLO</code>, <code>PHI</code>, <code>INC</code> and <code>DEC</code>, <code>SEP</code> and <code>SEX</code>, <code>SEQ</code> and <code>REQ</code>, <code>OUT</code> and <code>INP</code>, and every branch and skip, including <code>BDF</code> and <code>BNF</code>, which only read it</td></tr>
+  </tbody>
+ </table>
+</div></div></section>
+
+<section id="carry"><div class="wrap"><div class="col">
+ <h2>Adding with carry</h2>
+ <p><code>ADD</code> forms the sum of D and M(R(X)) as a 9-bit number. The low eight bits go to D and the ninth bit, the carry, goes to DF. Adding <code>0x9C</code> and <code>0xF7</code> by hand in binary, the way you add decimal numbers on paper, gives:</p>
+ <div class="listing" data-kind="other" data-cap="0x9C + 0xF7 in binary. The ninth bit is DF."><pre>       1001 1100      0x9C    156
+     + 1111 0111      0xF7    247
+     -----------
+     1 1001 0011     0x193    403
+     ^
+     DF = 1, D = 0x93</pre></div>
+ <p>A carry is how a sum wider than one byte is built. A 16-bit number is two bytes, and adding two of them is two byte additions, low bytes first, with the carry out of the low byte added into the high byte. That second addition is <code>ADC</code>, add with carry, which adds DF as a third operand. Its immediate form <code>ADCI</code> does the same with the byte after the opcode. With <code>0x3A9C + 0xE5F7</code>, the low bytes are the example above, and the high bytes give <code>0x3A + 0xE5 + 1 = 0x120</code>, so D = <code>0x20</code> and DF = 1 again, a carry out of bit 15, so the true sum <code>0x12093</code> needs 17 bits.</p>
+ <div class="listing" data-file="add16.asm" data-cap="Listing 5.1, add16.asm. Adds NUMA and NUMB, shows the sum a byte at a time, and shows the final carry on Q."><pre>; add16.asm (chapter 5): adds two 16-bit numbers a byte at a time.
+; The display shows the high byte of the sum; press IN for the low byte.
+; Q lights if the sum carried out of 16 bits.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(NUMA)          ; R9 walks the four bytes of data
+        PHI R9
+        LDI LOW(NUMA)
+        PLO R9
+        LDA R9                  ; R7 = NUMA
+        PHI R7
+        LDA R9
+        PLO R7
+        LDA R9                  ; R8 = NUMB
+        PHI R8
+        LDA R9
+        PLO R8
+SUM:    GLO R8                  ; low bytes first: their carry goes to DF
+        STR R2
+        GLO R7
+        ADD
+        PLO R7
+        GHI R8                  ; high bytes, plus that carry
+        STR R2
+        GHI R7
+        ADC
+        PHI R7
+        BNF SUMHI               ; DF = the carry out of bit 15
+        SEQ
+SUMHI:  GHI R7
+        STR R2
+        OUT 4
+        DEC R2
+PRESS:  BN4 PRESS               ; wait for IN
+FREE:   B4 FREE                 ; and for its release
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+NUMA:   .db 0x3A, 0x9C          ; 0x3A9C, high byte first
+NUMB:   .db 0xE5, 0xF7          ; 0xE5F7</pre></div>
+ <p>Type it into the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and press Ctrl+Enter. The display shows <code>20</code> and the Q LED lights. Press IN and the display shows <code>93</code>; the CPU stops at <code>IDL</code>. Change the two <code>.db</code> lines to try other numbers. <code>0x00FF + 0x0001</code> shows <code>01</code> and then <code>00</code> with Q dark, because the carry out of the low byte went into the high byte and no further.</p>
+ <p>The numbers are stored high byte first, which matters only to the code that loads them. <code>LDA R9</code> reads a byte and moves R9 on, so four <code>LDA</code>s in a row read the bytes in memory order, and the program puts the first of each pair in the high half. The book stores 16-bit values high byte first everywhere (SNAKE's random seed is the same), which is also the order RCA's long branches use for their address bytes.</p>
+ <p>The addition proper is the ten instructions from <code>SUM</code> to <code>PHI R7</code>, ten instruction times. Each further byte of width costs five more, for fetching one operand, storing it with <code>STR R2</code>, fetching the other, the <code>ADC</code> and putting the result back. Nothing between the <code>ADD</code> and the <code>ADC</code> touches DF, and nothing between the <code>ADC</code> and the <code>BNF</code> does either, so the carry the <code>BNF</code> tests is the one out of the high byte. The 1802 has no instruction that copies DF to Q; a branch over <code>SEQ</code> is how a program shows it.</p>
+ <p>Adding a constant to a register pair needs no stack byte at all, because the immediate forms carry the operand in the program. To add <code>0x0140</code> to R7 the program writes <code>GLO R7</code>, <code>ADI 0x40</code>, <code>PLO R7</code>, <code>GHI R7</code>, <code>ADCI 0x01</code>, <code>PHI R7</code>, six instruction times. <code>INC R7</code> is the special case of adding 1, in one instruction time, and it does not touch DF at all, so it counts in 16 bits and never reports an overflow. That difference is why loops count with <code>INC</code> and <code>DEC</code>, while sums that need to know whether they overflowed use <code>ADD</code>.</p>
+</div></div></section>
+
+<section id="subtract"><div class="wrap"><div class="col">
+ <h2>Subtraction, borrow and comparison</h2>
+ <p>The 1802 has two subtractions where most CPUs have one. <code>SM</code>, subtract memory, computes D − M(R(X)). <code>SD</code>, subtract D, computes M(R(X)) − D. The immediate forms are <code>SMI</code> (D minus the next byte) and <code>SDI</code> (the next byte minus D). Both leave the difference, modulo 256, in D, and both set DF the same way. <b>After a subtraction, DF = 1 means there was no borrow</b>, and DF = 0 means the subtraction borrowed, because the number taken away was the larger.</p>
+ <p>That sense follows from how a binary subtraction is done with an adder. Taking M from D is the same as adding the two's complement of M, which is NOT M plus 1 (the next section explains why). So D − M is D + (NOT M) + 1, and the carry out of that 9-bit sum is 1 exactly when D ≥ M. The 1802 puts that carry in DF as it stands. Take <code>0x05 − 0x07</code>. NOT <code>0x07</code> is <code>0xF8</code>, and <code>0x05 + 0xF8 + 1 = 0xFE</code> with no carry. D = <code>0xFE</code> and DF = 0, a borrow. The other way round, <code>0x07 − 0x05</code> is <code>0x07 + 0xFA + 1 = 0x102</code>, so D = <code>0x02</code> and DF = 1. The 6502 sets its carry flag the same way after a subtraction; the Z80 and the x86 invert it, so that their carry means "borrow". If you have written assembly for one of those, this is the convention to relearn.</p>
+ <p>The borrowing forms <code>SMB</code>, <code>SDB</code>, <code>SMBI</code> and <code>SDBI</code> subtract one more when DF is 0, which is what the next byte up needs after a borrow. A 16-bit subtraction is then the mirror of <code>add16.asm</code>, with <code>SM</code> on the low bytes and <code>SMB</code> on the high bytes, and DF at the end is 0 if the whole subtraction borrowed. Exercise 4 has you write it.</p>
+ <h3>Comparing</h3>
+ <p>Since the 1802 has no compare instruction, a comparison is a subtraction whose difference you may or may not want, followed by branches on what it left. After D − M:</p>
+ <table>
+  <thead><tr><th>If</th><th>then D</th><th>and DF</th><th>so branch with</th></tr></thead>
+  <tbody>
+   <tr><td>D = M</td><td><code>0x00</code></td><td>1</td><td><code>BZ</code></td></tr>
+   <tr><td>D &gt; M (unsigned)</td><td>not <code>0x00</code></td><td>1</td><td><code>BZ</code> first, then <code>BDF</code></td></tr>
+   <tr><td>D &lt; M (unsigned)</td><td>not <code>0x00</code></td><td>0</td><td><code>BNF</code></td></tr>
+  </tbody>
+ </table>
+ <p><code>BDF</code> alone means D ≥ M, and <code>BNF</code> alone means D &lt; M, which is often all a loop wants. The subtraction destroys D, so a program that needs the value again reloads it with <code>GLO</code> or <code>GHI</code>, which costs one instruction time and leaves DF alone. Comparing with a constant is <code>SMI</code>: "is R7.0 at least 100?" is <code>GLO R7</code>, <code>SMI 100</code>, <code>BDF</code>. The difference is often useful in its own right. The exercise 5 solution divides by 100 by subtracting 100 until the subtraction borrows, keeping each difference with <code>PLO R7</code> only on the branch where DF said it was valid:</p>
+ <div class="listing" data-from="ex5-todec.asm" data-cap="Excerpt from ex5-todec.asm. Counting hundreds: the difference is kept only when there was no borrow."><pre>HU1:    GLO R7
+        SMI 100
+        BNF HU2                 ; a borrow: fewer than 100 left
+        PLO R7
+        INC R8
+        BR HU1</pre></div>
+ <p>The two directions of subtraction exist because the memory operand always sits on the same side of the ALU. With only <code>SM</code>, a program that has x in D and wants 100 − x would have to store x, load 100 and subtract; <code>SDI 100</code> does it in one instruction. Exercise 3 asks you to find another use.</p>
+</div></div></section>
+
+<section id="signed"><div class="wrap"><div class="col">
+ <h2>Signed bytes</h2>
+ <p>A byte holds 256 patterns, and nothing in it says what they mean. Read as unsigned, they are 0 to 255. Read as two's complement, the usual signed reading, the patterns <code>0x00</code> to <code>0x7F</code> are 0 to 127 as before, and <code>0x80</code> to <code>0xFF</code> are −128 to −1. A pattern with bit 7 set stands for its unsigned value minus 256. <code>0xFF</code> is −1, <code>0xC0</code> is −64, and <code>0x80</code> is −128, the one value whose negative does not fit.</p>
+ <figure>
+  <svg viewBox="0 0 640 300" role="img" aria-label="A ring of byte values: 0x00 at the top, 0x40 at the right, 0x80 at the bottom, 0xC0 at the left. Outside the ring the unsigned readings 0, 64, 128, 192; inside the signed readings 0, 64, -128, -64. The break between 0x7F and 0x80 is where signed values wrap; the break between 0xFF and 0x00 is where unsigned values wrap.">
+   <g fill="none" stroke="currentColor" stroke-width="2">
+    <circle cx="320" cy="150" r="110"/>
+   </g>
+   <g stroke="currentColor" stroke-width="2">
+    <path d="M320 34 V48 M436 150 H422 M320 266 V252 M204 150 H218"/>
+   </g>
+   <path d="M306 34 L334 34" stroke="#3aa655" stroke-width="5"/>
+   <path d="M300 266 L340 266" stroke="#3aa655" stroke-width="5" stroke-dasharray="4 4"/>
+   <g font-family="JetBrains Mono, monospace" fill="currentColor" font-size="15" text-anchor="middle">
+    <text x="320" y="72">0x00</text>
+    <text x="398" y="155">0x40</text>
+    <text x="320" y="240">0x80</text>
+    <text x="242" y="155">0xC0</text>
+    <text x="378" y="92" font-size="13">0x20</text>
+    <text x="378" y="216" font-size="13">0x60</text>
+    <text x="262" y="216" font-size="13">0xA0</text>
+    <text x="262" y="92" font-size="13">0xE0</text>
+   </g>
+   <g font-family="Literata, serif" fill="currentColor" font-size="15">
+    <text x="345" y="26">unsigned: 255 → 0</text>
+    <text x="345" y="290">signed: 127 → −128</text>
+    <text x="450" y="146">64 / +64</text>
+    <text x="90" y="146">192 / −64</text>
+    <text x="450" y="168" font-size="13" opacity=".8">(unsigned / signed)</text>
+   </g>
+  </svg>
+  <figcaption>The same 256 patterns, read two ways. Adding 1 moves one step clockwise in either reading; the readings differ only in where the jump is.</figcaption>
+ </figure>
+ <p>Two's complement is the usual reading because it needs nothing new from the adder. <code>0xFF + 0x03</code> is <code>0x02</code> with DF = 1. Read unsigned, 255 + 3 overflowed to 2, and read signed, −1 + 3 is 2, correct. The same <code>ADD</code>, <code>SM</code> and <code>ADC</code> serve both readings, and the program decides which reading it means. To negate a signed byte, invert its bits and add one, <code>XRI 0xFF</code> then <code>ADI 1</code>, or in one instruction <code>SDI 0</code>, which computes 0 − D. To work out −56 by hand, start from 56, <code>0011 1000</code> in binary; inverted it is <code>1100 0111</code>, and one more is <code>1100 1000</code>, which is <code>0xC8</code>. Checked the other way, <code>0xC8</code> is 200, and 200 − 256 is −56.</p>
+ <p>What the program has to supply is everything that depends on the reading. DF reports unsigned overflow. Signed overflow, a sum that does not fit in −128 to 127, happens when the two operands have the same sign and the result has the other sign. <code>0x70 + 0x20 = 0x90</code> adds 112 and 32 and gets −112. Many CPUs keep a flag for that case; the 1802 does not, and a program that needs to know works it out from the sign bits. Comparison has the same gap. <code>SM</code> then <code>BDF</code> answers "D ≥ M" for unsigned bytes, and for signed bytes it is wrong whenever the signs differ. As signed bytes −112 (<code>0x90</code>) is less than 48 (<code>0x30</code>), but <code>0x90</code> as a pattern is the larger.</p>
+ <p>Two <code>XRI 0x80</code> instructions, one per operand, repair it. Flipping bit 7 moves −128 to −1 (<code>0x80</code> to <code>0xFF</code>) down to <code>0x00</code> to <code>0x7F</code> and 0 to 127 up to <code>0x80</code> to <code>0xFF</code>, keeping the order within each half. It is the same as adding 128 to every value, so afterwards the signed order and the unsigned order agree, and <code>SM</code> with <code>BDF</code> compares correctly. On the ring in the figure, it turns the ring half a revolution so that the signed jump lands where the unsigned one was.</p>
+ <div class="listing" data-file="signed.asm" data-cap="Listing 5.2, signed.asm. A signed comparison by flipping both sign bits; Q shows whether an unsigned comparison would have disagreed."><pre>; signed.asm (chapter 5): which of two signed bytes is larger?
+; The display shows 0A if NUMA is larger, 0B if NUMB is, 00 if they are
+; equal. Q lights when an unsigned comparison would say the opposite.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(NUMA)
+        PHI R9
+        LDI LOW(NUMA)
+        PLO R9
+        LDA R9                  ; A in R7.0
+        PLO R7
+        LDN R9                  ; B at M(R2)
+        STR R2
+        GLO R7
+        XOR                     ; bit 7 set: the signs differ
+        ANI 0x80
+        BZ BIAS
+        SEQ                     ; so unsigned order is the other way
+BIAS:   LDN R2                  ; B + 0x80 back at M(R2)
+        XRI 0x80
+        STR R2
+        GLO R7                  ; A + 0x80, less B + 0x80
+        XRI 0x80
+        SM
+        BZ SAME
+        BDF ABIG                ; no borrow: A is larger
+        LDI 0x0B
+        BR SHOW
+ABIG:   LDI 0x0A
+        BR SHOW
+SAME:   LDI 0
+SHOW:   STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+NUMA:   .db 0x90                ; -112
+NUMB:   .db 0x30                ; +48</pre></div>
+ <p>Run it as it stands and the display shows <code>0B</code> and Q lights. As signed bytes, −112 is smaller than 48, and the unsigned comparison of <code>0x90</code> with <code>0x30</code> would have said the opposite. Try other pairs by editing the two <code>.db</code> lines. <code>0x7F</code> and <code>0x80</code> (127 against −128) show <code>0A</code> with Q lit; <code>0xFF</code> and <code>0xFE</code> (−1 against −2) show <code>0A</code> with Q dark, because two negative numbers compare the same way in both readings; equal bytes show <code>00</code>.</p>
+ <p>The Q test rests on a short argument. Flipping bit 7 of both operands changes nothing when they have the same sign bit, since both move by the same 128 within the same half, and it swaps their order when the signs differ. So the two comparisons disagree exactly when the sign bits differ, which is what <code>XOR</code> then <code>ANI 0x80</code> detects. The program does that first, while A and B are still raw, and reuses the stack byte for the biased B afterwards with <code>LDN R2</code>.</p>
+ <p>Signed bytes are about to matter for addresses. Chapter 7 lays out a grid in memory with 64-byte rows, the layout SNAKE uses, and a move on such a grid is a step of −64 up or +64 down. Adding a signed byte to a 16-bit address means extending it to 16 bits first. A positive step adds <code>0x00</code> to the high byte with the carry, and a negative one adds <code>0xFF</code>, because −64 as a 16-bit number is <code>0xFFC0</code>. So the high byte's half of the addition is <code>ADCI 0x00</code> or <code>ADCI 0xFF</code> according to bit 7 of the step, and SNAKE's table of the four steps keeps both bytes, <code>0xC0</code> with <code>0xFF</code> for up and <code>0x40</code> with <code>0x00</code> for down.</p>
+</div></div></section>
+
+<section id="logic"><div class="wrap"><div class="col">
+ <h2>Masks</h2>
+ <p>The three logical operations work on each of the eight bit positions separately, with no carry between them, and they never change DF. In each, one operand is the data and the other a mask that says which bits to act on. <code>AND</code> keeps the bits where the mask has a 1 and clears the rest, so <code>ANI 0x0F</code> keeps the low nibble and <code>ANI 0x80</code> keeps only the sign bit. <code>OR</code> sets the bits where the mask has a 1, so <code>ORI 0x80</code> forces bit 7 on. <code>XOR</code> flips the bits where the mask has a 1, so <code>XRI 0xFF</code> inverts a byte and <code>XRI 0x80</code> flips its sign, as <code>signed.asm</code> used it.</p>
+ <p><code>XOR</code> has a second use as a test of equality. D XOR M is <code>0x00</code> exactly when D equals M, so <code>XOR</code> then <code>BZ</code> compares two bytes the way <code>SM</code> then <code>BZ</code> does, but without touching DF and without the question of which is larger. Chapter 6 tests whether the keypad byte has changed the same way. <code>XRI</code> compares with a constant, so <code>XRI 0x0A</code> followed by <code>BZ</code> branches when D is <code>0x0A</code>. With <code>AND</code> in front, the same idea tests part of a byte, and <code>signed.asm</code> asked whether two sign bits differ with three instructions:</p>
+ <div class="listing" data-from="signed.asm" data-cap="Excerpt from signed.asm. XOR leaves a 1 wherever the bytes differ; the mask keeps bit 7."><pre>        XOR                     ; bit 7 set: the signs differ
+        ANI 0x80
+        BZ BIAS</pre></div>
+ <p>A hex digit is a nibble, and the display shows a byte as its two nibbles, so splitting and joining nibbles comes up constantly on this machine. The low nibble is <code>ANI 0x0F</code>. The high nibble, moved down to the low position, is four <code>SHR</code>s, which shift zeros in from the top and need no mask. Joining two digits into one byte is the reverse. Four <code>SHL</code>s move the high digit into place, the result goes to the stack byte, and <code>OR</code> with the low digit fills in the bottom. The end of exercise 5's solution does that, to put a tens digit and a units digit side by side on the display.</p>
+</div></div></section>
+
+<section id="decimal"><div class="wrap"><div class="col">
+ <h2>Counting in decimal on a hex display</h2>
+ <p>The hex display shows each nibble of a byte as a digit 0 to F. If a program keeps every nibble in the range 0 to 9, the display reads as two decimal digits. That representation, one decimal digit per nibble, is binary-coded decimal, BCD. The byte <code>0x47</code> then means forty-seven, not seventy-one. Some CPUs have an instruction that repairs a binary sum into BCD; the 1802 has none, so the program does the repair itself.</p>
+ <p>For counting up by one the repair is small. Add 1 to the byte. If the low nibble has become <code>0xA</code>, the units digit has passed 9, and the byte must go from <code>x</code>A to (<code>x</code>+1)0. Adding 6 does that, because a nibble counts to 16 and a decimal digit to 10, and the 6 values in between, <code>0xA</code> to <code>0xF</code>, are the ones to skip. <code>0x0A + 6</code> is <code>0x10</code>, and <code>0x3A + 6</code> is <code>0x40</code>. After 99 the same step gives <code>0x9A + 6 = 0xA0</code>, a tens digit of ten, which for a two-digit counter means start again at 00.</p>
+ <div class="listing" data-file="decimal.asm" data-cap="Listing 5.3, decimal.asm. A two-digit decimal counter on the hex display, one count a second."><pre>; decimal.asm (chapter 5): the display counts 00 to 99 once a second,
+; in decimal. Each digit is a nibble that never goes past 9 (binary-
+; coded decimal), so the hex display reads as a decimal one.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI 0                   ; the count: two decimal digits in R7.0
+        PLO R7
+SHOW:   GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        LDI 100                 ; a second is 100 hundredths
+        PLO R8
+DL1:    LDI 0                   ; 256 turns of 3
+        PLO R9
+DL2:    DEC R9
+        GLO R9
+        BNZ DL2
+        LDI 115                 ; 115 more
+        PLO R9
+DL3:    DEC R9
+        GLO R9
+        BNZ DL3
+        DEC R8
+        GLO R8
+        BNZ DL1
+        GLO R7                  ; one more
+        ADI 1
+        PLO R7
+        ANI 0x0F                ; units digit 10?
+        XRI 0x0A
+        BNZ SHOW
+        GLO R7                  ; 6 more turns 0x0A into 0x10
+        ADI 6
+        PLO R7
+        XRI 0xA0                ; and after 99 comes 00
+        BNZ SHOW
+        PLO R7                  ; D = 0 here
+        BR SHOW</pre></div>
+ <p>Run it and the display counts <code>00</code>, <code>01</code>, ..., <code>09</code>, <code>10</code>, one count a second, never showing a letter; after <code>99</code> it shows <code>00</code> and goes round again.</p>
+ <p>Each test in the increment uses <code>XRI</code> as an equality test, as the previous section described, because the question is "is it exactly this value" and the answer must not depend on DF. The <code>ANI 0x0F</code> isolates the units digit first, so that <code>0x1A</code>, <code>0x2A</code> and the rest all match <code>0x0A</code>. On the last branch D is already 0, the result of <code>XRI 0xA0</code> on <code>0xA0</code>, and <code>PLO R7</code> stores that 0 without a separate <code>LDI</code>.</p>
+ <p>The wait is chapter 4's hundredth of 1,120 instruction times, a hundred of them, counted in R8. Those 112,000, with the 4 instruction times of showing the count, the 2 of loading 100 and the 6 of an ordinary increment, make 112,012 instruction times from one count to the next. A second is 111,861 instruction times, so each count is 1.00135 s, 0.135 % slow. The counts that carry into the tens digit take 5 instruction times longer, and the step from 99 to 00 takes 7 longer, so a full lap of 100 counts takes 11,201,252 instruction times, 100.136 s. A clock built this way loses about two minutes a day; chapter 13 counts the card's frames instead.</p>
+ <p>BCD works well for counters and for scores, which are only ever incremented and shown. It is awkward for general arithmetic. Adding two BCD bytes needs a repair for each digit, and detecting a carry out of the low digit needs a carry out of bit 3, which the 1802 does not report. Chapter 10 converts binary to decimal when printing, and also keeps a score directly as ASCII digits, which is BCD's idea carried one step further.</p>
+</div></div></section>
+
+<section id="multiply"><div class="wrap"><div class="col">
+ <h2>Shifts and multiplication</h2>
+ <p><code>SHL</code> moves every bit of D one place left, puts a 0 in bit 0 and sends the old bit 7 to DF. For an unsigned byte that is multiplication by 2, with DF holding the bit that no longer fits. <code>SHR</code> moves the bits right, puts a 0 in bit 7 and sends the old bit 0 to DF, which divides an unsigned byte by 2 and leaves the remainder in DF. Chapter 4 used <code>SHR</code> only to set DF for a branch; here the shifted value matters too.</p>
+ <p><code>SHLC</code> and <code>SHRC</code> shift in DF instead of a 0, and still send the bit that falls out to DF. They are rotations of nine bits, D and DF together, and they are how a shift spreads across bytes, the bit that leaves one byte going through DF into the next. To shift R7 left as a 16-bit number, shift the low byte with <code>SHL</code> and the high byte with <code>SHLC</code>; to shift it right, start at the high byte with <code>SHR</code> and continue into the low byte with <code>SHRC</code>.</p>
+ <figure>
+  <svg viewBox="0 0 640 170" role="img" aria-label="SHRC applied to R7.1 and then to R7.0: DF enters bit 7 of R7.1, bit 0 of R7.1 goes to DF, then DF enters bit 7 of R7.0 and bit 0 of R7.0 goes to DF.">
+   <g fill="none" stroke="currentColor" stroke-width="2">
+    <rect x="20" y="60" width="60" height="44" rx="6" stroke="#3aa655"/>
+    <rect x="120" y="60" width="200" height="44" rx="6"/>
+    <rect x="360" y="60" width="200" height="44" rx="6"/>
+    <path d="M50 60 V36 H130 V58"/>
+    <path d="M310 104 V132 H50 V106" stroke="#3aa655"/>
+    <path d="M310 60 V36 H370 V58" stroke-dasharray="5 4"/>
+    <path d="M550 104 V146 H600" />
+   </g>
+   <g fill="currentColor">
+    <path d="M130 60 l-6 -11 h12 z M50 104 l-6 11 h12 z M370 60 l-6 -11 h12 z M600 146 l-11 -6 v12 z"/>
+   </g>
+   <g font-family="JetBrains Mono, monospace" fill="currentColor" font-size="17" text-anchor="middle">
+    <text x="50" y="88" fill="#3aa655" font-weight="600">DF</text>
+    <text x="220" y="88">R7.1</text>
+    <text x="460" y="88">R7.0</text>
+    <text x="134" y="124" font-size="12">7</text>
+    <text x="306" y="124" font-size="12">0</text>
+    <text x="374" y="124" font-size="12">7</text>
+    <text x="546" y="124" font-size="12">0</text>
+   </g>
+   <g font-family="Literata, serif" fill="currentColor" font-size="14">
+    <text x="80" y="28">1: GHI R7, SHRC, PHI R7</text>
+    <text x="380" y="28">2: GLO R7, SHRC, PLO R7</text>
+    <text x="318" y="54" font-size="12">via DF</text>
+    <text x="440" y="165">bit 0 of R7.0 → DF</text>
+   </g>
+  </svg>
+  <figcaption>Shifting the 17 bits of DF, R7.1 and R7.0 right by one place: two <code>SHRC</code>s, the bit between the bytes passing through DF.</figcaption>
+ </figure>
+ <p>Shifts make multiplication by a constant cheap. Ten times x is 8x + 2x, so <code>SHL</code> once gives 2x, two more <code>SHL</code>s give 8x, and an <code>ADD</code> of the saved 2x gives 10x, as long as the result fits in the byte.</p>
+ <p>Multiplying two variables is long multiplication, done in binary. In decimal, each digit of the multiplier selects a multiple of the multiplicand from 0 to 9 times, shifted into place. In binary each digit is 0 or 1, so each partial product is either nothing or the multiplicand itself, shifted. An 8-bit multiplier means eight partial products to add, and the sum fits in 16 bits, since 255 × 255 is 65,025.</p>
+ <p>The arrangement that suits the 1802 keeps the whole product in one register pair and moves the product rather than the multiplicand. R7.1 starts at 0 and R7.0 holds the multiplier. On each of eight passes, the program looks at bit 0 of R7.0. If it is a 1, it adds the multiplicand to R7.1, and the carry of that addition, in DF, is bit 8 of the running sum. Then the 17 bits of DF, R7.1 and R7.0 shift right one place, as in the figure. The multiplier bit used on this pass falls out of the bottom, the next one moves into bit 0 for the next pass, and the lowest bit of the running product moves into the top of R7.0, into the space the multiplier has vacated. After eight passes the multiplier is gone and R7 holds the 16-bit product.</p>
+ <div class="listing" data-file="mul8.asm" data-cap="Listing 5.4, mul8.asm. An 8 x 8 multiply, 16-bit product, by shift and add. The product builds in R7 while the multiplier shifts out of it."><pre>; mul8.asm (chapter 5): 8 x 8 -&gt; 16 multiply by shift and add.
+; The display shows the high byte of MCAND x MPLIER; press IN for the
+; low byte. 200 x 123 = 24,600, which is 0x6018.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(MCAND)
+        PHI R9
+        LDI LOW(MCAND)
+        PLO R9
+        LDA R9                  ; the multiplicand stays at M(R2)
+        STR R2
+        LDN R9                  ; R7 = 0x00, then the multiplier
+        PLO R7
+        LDI 0
+        PHI R7
+        LDI 8                   ; one pass per multiplier bit
+        PLO R8
+ML1:    GLO R7                  ; DF = the multiplier's next bit
+        SHR
+        BNF ML2                 ; a 0 adds nothing, and leaves DF = 0
+        GHI R7
+        ADD
+        PHI R7                  ; DF = the add's carry, the product's bit 8
+ML2:    GHI R7                  ; carry, high and low, right one bit
+        SHRC
+        PHI R7
+        GLO R7
+        SHRC
+        PLO R7
+        DEC R8
+        GLO R8
+        BNZ ML1
+DONE:   GHI R7
+        STR R2
+        OUT 4
+        DEC R2
+PRESS:  BN4 PRESS               ; wait for IN
+FREE:   B4 FREE                 ; and for its release
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+MCAND:  .db 200
+MPLIER: .db 123</pre></div>
+ <p>Run it and the display shows <code>60</code>; press IN and it shows <code>18</code>. That is <code>0x6018</code>, 24,600, which is 200 × 123. Edit <code>MCAND</code> and <code>MPLIER</code> to check other products; 255 × 255 shows <code>FE</code> and <code>01</code>.</p>
+ <p>The table follows the loop through 13 × 11, where 11 is <code>0000 1011</code> in binary. The column "bit" is the multiplier bit each pass tests, and the last column is R7 after the pass's shift. The product, 143, is <code>0x8F</code>.</p>
+ <table class="trace">
+  <thead><tr><th>Pass</th><th>bit</th><th>R7.1</th><th>R7.0</th><th>R7</th></tr></thead>
+  <tbody>
+   <tr><td>1</td><td>1</td><td>0000 0110</td><td>1000 0101</td><td><code>0x0685</code></td></tr>
+   <tr><td>2</td><td>1</td><td>0000 1001</td><td>1100 0010</td><td><code>0x09C2</code></td></tr>
+   <tr><td>3</td><td>0</td><td>0000 0100</td><td>1110 0001</td><td><code>0x04E1</code></td></tr>
+   <tr><td>4</td><td>1</td><td>0000 1000</td><td>1111 0000</td><td><code>0x08F0</code></td></tr>
+   <tr><td>5</td><td>0</td><td>0000 0100</td><td>0111 1000</td><td><code>0x0478</code></td></tr>
+   <tr><td>6</td><td>0</td><td>0000 0010</td><td>0011 1100</td><td><code>0x023C</code></td></tr>
+   <tr><td>7</td><td>0</td><td>0000 0001</td><td>0001 1110</td><td><code>0x011E</code></td></tr>
+   <tr><td>8</td><td>0</td><td>0000 0000</td><td>1000 1111</td><td><code>0x008F</code></td></tr>
+  </tbody>
+ </table>
+ <p>The loop is short for two reasons. The multiplicand is stored at M(R2) once, before the loop, and since nothing in the loop moves R2 or writes there, every <code>ADD</code> finds it in place. The test of the multiplier bit is <code>SHR</code> on a copy of R7.0 in D, which puts the bit in DF for <code>BNF</code> and throws the shifted copy away. When the bit is 0, that same <code>SHR</code> has left DF = 0, which is the bit 8 the shift at <code>ML2</code> needs for a pass that added nothing, so the skipped path needs no instruction to clear DF.</p>
+ <p>A pass that skips the add costs 12 instruction times and a pass that adds costs 15, so the loop from <code>ML1</code> to <code>DONE</code> takes 96 + 3k instruction times, where k is the number of 1 bits in the multiplier. For 123, <code>0111 1011</code> in binary with six 1 bits, that is 114 instruction times, about 1 ms; any 8-bit multiply takes between 96 (multiplier 0) and 120 (multiplier 255). The constant cases above are much cheaper, which is why a program multiplies by 64 or by 10 with shifts and keeps a loop like this for when neither factor is known in advance.</p>
+</div></div></section>
+
+<section id="random"><div class="wrap"><div class="col">
+ <h2>Pseudo-random numbers</h2>
+ <p>A game needs numbers the player cannot predict, and a CPU computes the same thing every time from the same state. The usual compromise is a pseudo-random generator, a state of a few bytes and a step that scrambles it so thoroughly that the sequence of states passes for random, though it repeats in the end and is fixed by its starting value, the seed. SNAKE uses xorshift16, a 16-bit member of the family of xorshift generators George Marsaglia described. Its state x is 16 bits, never zero, and one step is three shifts and three exclusive-ors:</p>
+ <div class="listing" data-kind="other" data-cap="One step of xorshift16, in C-like notation on a 16-bit x."><pre>x ^= x &lt;&lt; 7;
+x ^= x &gt;&gt; 9;
+x ^= x &lt;&lt; 8;</pre></div>
+ <p>Each line can be undone. After x ^= x &lt;&lt; 7 the low 7 bits of x are as they were, those give back the next 7, and so on up, so a step never maps two states to one, and zero only ever comes from zero. The nonzero states therefore fall into closed cycles, and for these three shift amounts there is only one, through all 65,535 of them. From any nonzero seed the generator visits every nonzero 16-bit value once before it repeats.</p>
+ <p>On the 1802 the state is two bytes, high and low, and shifts by 7, 9 and 8 places would be expensive done one place at a time with the 1802's shifts. A shift by 8 is a move of a whole byte, though, and the other two are within one place of it, so each costs at most one shift instruction. Taking the three lines from the last to the first, which is from the simplest to the hardest, with <code>hi</code> and <code>lo</code> the two bytes:</p>
+ <p><b>x ^= x &lt;&lt; 8.</b> Shifting left 8 moves <code>lo</code> into the high byte and leaves zeros in the low byte. So the step is <code>hi ^= lo</code>, and <code>lo</code> is unchanged.</p>
+ <p><b>x ^= x &gt;&gt; 9.</b> Shifting right 9 is a byte move the other way, <code>hi</code> into the low byte, and then one place more, so the low byte receives <code>hi &gt;&gt; 1</code> and the high byte zeros. So the step is <code>lo ^= hi &gt;&gt; 1</code>, one <code>SHR</code>.</p>
+ <p><b>x ^= x &lt;&lt; 7.</b> A shift left by 7 is a shift left by 8 followed by a shift right by 1. The high byte of x &lt;&lt; 7 is <code>lo</code> shifted right one place with bit 0 of <code>hi</code> entering at the top, which is <code>SHR</code> of <code>hi</code> (to put its bit 0 in DF) followed by <code>SHRC</code> of <code>lo</code>. The low byte of x &lt;&lt; 7 is bit 0 of <code>lo</code> moved to bit 7, with zeros elsewhere. <code>SHR</code> of <code>lo</code> puts that bit in DF, and <code>SHRC</code> of a zero moves it to the top. The high byte has to be done first, because it reads the old <code>lo</code>.</p>
+ <div class="listing" data-file="xorshift.asm" data-cap="Listing 5.5, xorshift.asm. Each IN shows the low byte of the next xorshift16 state, from the seed 0xACE1."><pre>; xorshift.asm (chapter 5): each press of IN shows the next pseudo-random
+; byte. The generator is xorshift16 from the seed AC E1, the sequence
+; SNAKE uses; R7 holds its 16-bit state.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI 0xAC                ; the seed: anything but 0
+        PHI R7
+        LDI 0xE1
+        PLO R7
+PRESS:  BN4 PRESS               ; wait for IN
+FREE:   B4 FREE                 ; and for its release
+STEP:   GHI R7                  ; high ^= (high &lt;&lt; 7 | low &gt;&gt; 1)
+        SHR
+        GLO R7
+        SHRC
+        STR R2
+        GHI R7
+        XOR
+        PHI R7
+        GLO R7                  ; low ^= low &lt;&lt; 7
+        SHR
+        LDI 0
+        SHRC
+        STR R2
+        GLO R7
+        XOR
+        PLO R7
+        GHI R7                  ; low ^= high &gt;&gt; 1
+        SHR
+        STR R2
+        GLO R7
+        XOR
+        PLO R7
+        STR R2                  ; high ^= low
+        GHI R7
+        XOR
+        PHI R7
+SHOW:   GLO R7                  ; the low byte, as RAND will return it
+        STR R2
+        OUT 4
+        DEC R2
+        BR PRESS</pre></div>
+ <p>Run it and press IN repeatedly. The display shows <code>0F</code>, <code>A5</code>, <code>34</code>, <code>72</code>, <code>51</code>, <code>8E</code>, <code>F5</code>, <code>09</code>, and so on; reset and the same bytes come again in the same order, because the seed is the same. SNAKE places its apples with this generator, from this seed; when a game starts it mixes the frame count and the time the title page waited into the seed, so that two games differ.</p>
+ <p>Each <code>XOR</code> reads its operand from the stack byte, so every block stores one value with <code>STR R2</code> and combines it with the byte it changes. The only constant needed is the 0 in <code>LDI 0</code>, which supplies the zeros shifted into the low byte of x &lt;&lt; 7; <code>LDI</code> does not touch DF, so the bit the <code>SHR</code> left there survives into the <code>SHRC</code>. The step, from <code>STEP</code> to <code>SHOW</code>, is 26 instructions and 26 instruction times, 232 µs, small enough to call for every random choice a game makes.</p>
+ <p>The program shows the low byte because that is what chapter 8's <code>RAND</code> returns in D. <code>RAND</code> is these same 26 lines with the state kept in RE instead of R7 and stored back to two bytes of memory, <code>SEED</code>, between calls, so that a program can keep its registers for other things.</p>
+</div></div></section>
+
+<section id="exercises"><div class="wrap"><div class="col">
+ <h2>Exercises</h2>
+ <ol class="ex">
+  <li><p>Give D and DF after each sequence. (a) <code>LDI 0x80</code>, <code>ADI 0x80</code>. (b) <code>LDI 0x05</code>, <code>SMI 0x07</code>. (c) <code>LDI 0x05</code>, <code>SDI 0x07</code>. (d) <code>LDI 0x00</code>, <code>SMI 0x00</code>. (e) <code>LDI 0x81</code>, <code>SHL</code>, and then <code>SHRC</code>. (f) Sequence (b), then <code>LDI 0xFF</code>, <code>ANI 0x0F</code>.</p>
+   <details><summary>Answer</summary><p>(a) D = <code>0x00</code>, DF = 1, since 128 + 128 = 256 is all carry. (b) D = <code>0xFE</code>, DF = 0, a borrow. (c) <code>SDI</code> computes 7 − 5, so D = <code>0x02</code>, DF = 1. (d) D = <code>0x00</code>, DF = 1; subtracting zero never borrows. (e) After <code>SHL</code>, D = <code>0x02</code> and DF = 1; <code>SHRC</code> brings the 1 back into bit 7 and drops the 0 of bit 0 into DF, so D = <code>0x81</code>, DF = 0, the starting byte again. (f) D = <code>0x0F</code>, and DF is still 0 from (b), since neither <code>LDI</code> nor <code>ANI</code> changes it.</p></details></li>
+  <li><p>Write the two's complement of 1, 64, 128 and 56 as bytes, and say what signed value <code>0xC8</code> and <code>0x80</code> stand for. Which of your four bytes is odd, and why?</p>
+   <details><summary>Answer</summary><p>−1 is <code>0xFF</code>, −64 is <code>0xC0</code>, −56 is <code>0xC8</code>. The byte for 128 comes out as <code>0x80</code>, its own complement, because 128 does not fit in a signed byte, and <code>0x80</code> is −128, whose negative does not fit either. So <code>SDI 0</code> on <code>0x80</code> gives <code>0x80</code> again (with DF = 0). <code>0xC8</code> stands for −56.</p></details></li>
+  <li><p>The 1802 has both <code>SM</code> (D − M) and <code>SD</code> (M − D). Give a case besides 100 − x where <code>SD</code> or <code>SDI</code> saves instructions, and explain why a CPU whose arithmetic takes its second operand from a register would not need both.</p>
+   <details><summary>Answer</summary><p>Negation is one. <code>SDI 0</code> gives −D in one instruction, where <code>XRI 0xFF</code> and <code>ADI 1</code> take two. Another is a limit check where the limit is already in memory and the value has been computed into D, where <code>SD</code> gives limit − value without storing the value and reloading the limit. The 1802's ALU always has D on one side and memory on the other, and its result always goes to D, so the order of the operands is fixed by where they are; without <code>SD</code>, half the subtractions would need an extra store and load to swap them. A CPU with two register operands chooses the order by naming the registers.</p></details></li>
+  <li><p>Write a program that computes NUMA − NUMB for 16-bit numbers, with the high byte of the difference on the display, IN, then the low byte, and Q lit if the subtraction borrowed. Instead of copying NUMB to the stack byte, point X at NUMB itself for the subtraction (set it back to 2 afterwards). With <code>0x1234 − 0x5678</code> the display should show <code>BB</code>, then <code>BC</code>, with Q lit.</p>
+   <details><summary>A solution</summary>
+    <p>Both pointers start at the low bytes, which come second in memory, and step down with <code>DEC</code>. Q lights on DF = 0, the reverse of <code>add16.asm</code>.</p>
+    <div class="listing" data-file="ex4-sub16.asm" data-cap="Exercise 5.4, a solution."><pre>; ex4-sub16.asm (chapter 5, exercise 4): NUMA - NUMB, 16 bits, with X
+; pointing into the numbers themselves. The display shows the high byte
+; of the difference, IN the low; Q lights on a borrow (NUMB was larger).
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(NUMA+1)        ; RA at A's low byte
+        PHI RA
+        LDI LOW(NUMA+1)
+        PLO RA
+        LDI HIGH(NUMB+1)        ; R9 at B's low byte
+        PHI R9
+        LDI LOW(NUMB+1)
+        PLO R9
+        SEX R9                  ; X = 9 while the operands come from NUMB
+        LDN RA                  ; low: A - B
+        SM
+        PLO R7
+        DEC RA
+        DEC R9
+        LDN RA                  ; high: A - B - borrow
+        SMB
+        PHI R7
+        SEX R2                  ; X = 2 again
+        BDF NOBOR               ; DF = 0: a borrow out of bit 15
+        SEQ
+NOBOR:  GHI R7
+        STR R2
+        OUT 4
+        DEC R2
+PRESS:  BN4 PRESS               ; wait for IN
+FREE:   B4 FREE                 ; and for its release
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+NUMA:   .db 0x12, 0x34          ; 0x1234, high byte first
+NUMB:   .db 0x56, 0x78          ; 0x5678</pre></div>
+   </details></li>
+  <li><p>Write a program that shows the byte at <code>NUM</code> in decimal, the hundreds digit first (<code>02</code> for 255), and after IN the tens and units as two BCD digits (<code>55</code>). Use repeated subtraction, and join the two digits with shifts and <code>OR</code>.</p>
+   <details><summary>A solution</summary>
+    <p>Subtracting 100 until the subtraction borrows counts the hundreds, at most two of them; subtracting 10 the same way counts the tens, and what is left is the units digit. Chapter 10's decimal printing starts from this idea.</p>
+    <div class="listing" data-file="ex5-todec.asm" data-cap="Exercise 5.5, a solution."><pre>; ex5-todec.asm (chapter 5, exercise 5): the byte at NUM in decimal.
+; The display shows the hundreds digit (255, 0xFF, shows 02); press IN for
+; the tens and units (55).
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(NUM)
+        PHI R9
+        LDI LOW(NUM)
+        PLO R9
+        LDN R9                  ; R7.0 = what is left to count
+        PLO R7
+        LDI 0                   ; R8.0 counts hundreds
+        PLO R8
+HU1:    GLO R7
+        SMI 100
+        BNF HU2                 ; a borrow: fewer than 100 left
+        PLO R7
+        INC R8
+        BR HU1
+HU2:    GLO R8
+        STR R2
+        OUT 4
+        DEC R2
+PRESS:  BN4 PRESS               ; wait for IN
+FREE:   B4 FREE                 ; and for its release
+        LDI 0                   ; R8.0 counts tens
+        PLO R8
+TE1:    GLO R7
+        SMI 10
+        BNF TE2                 ; fewer than 10 left: R7.0 is the units
+        PLO R7
+        INC R8
+        BR TE1
+TE2:    GLO R8                  ; tens to the high nibble
+        SHL
+        SHL
+        SHL
+        SHL
+        STR R2
+        GLO R7                  ; units in the low one
+        OR
+        STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+NUM:    .db 0xFF                ; 255</pre></div>
+   </details></li>
+  <li><p>In <code>xorshift.asm</code>, set the seed to <code>0x0000</code> (both <code>LDI</code>s). What does the display show, and why does the generator's period come out as 65,535 rather than 65,536?</p>
+   <details><summary>Answer</summary><p>It shows <code>00</code> after every press. Every operation in the step is a shift or an exclusive-or, and both map zero to zero, so a zero state stays zero for ever. Because the step can be undone, no other state can lead to zero, so the remaining 65,535 states form the single cycle; that is why the seed must not be zero. SNAKE, after mixing the time into its seed, sets bit 0 of the high byte with <code>ORI 1</code> to rule zero out.</p></details></li>
+  <li><p><b>Harder.</b> Write an 8-bit divide by shift and subtract, DIVIDEND divided by a nonzero DIVISOR, the quotient on the display, IN, then the remainder (200 ÷ 7 shows <code>1C</code>, then <code>04</code>). It is the long division of school, in binary, and the mirror of <code>mul8.asm</code>. Keep the remainder in R7.1 and the dividend in R7.0, shift the pair left one place a pass, and on each pass try subtracting the divisor from R7.1, putting a 1 into the quotient bit that the shift left empty when it goes. Watch for the remainder growing to nine bits before the subtraction.</p>
+   <details><summary>A solution</summary>
+    <p>Each pass shifts R7 left one place with <code>SHL</code> on the low byte and <code>SHLC</code> on the high. The dividend's top bit moves into the remainder and a 0 moves into the bottom of R7.0, where the new quotient bit will go. If the divisor fits into the remainder, the program keeps the difference and sets that bit with <code>INC R7</code>, which cannot carry because the bit was 0. The case to watch is a remainder of 128 or more before the shift. The shift then pushes a ninth bit into DF, the true remainder is 256 or more and certainly larger than the divisor, and the subtraction must be kept whatever DF the <code>SM</code> leaves, since the 8-bit difference is still the right one. After eight passes the dividend has been shifted out and replaced by the quotient.</p>
+    <div class="listing" data-file="ex7-divide.asm" data-cap="Exercise 5.7, a solution."><pre>; ex7-divide.asm (chapter 5, exercise 7): DIVIDEND / DIVISOR by shift
+; and subtract. The display shows the quotient; press IN for the
+; remainder. 200 / 7 is 28 remainder 4: 1C, then 04.
+
+STACK   = 0x7FFF
+
+        .org 0
+        LDI HIGH(STACK)
+        PHI R2
+        LDI LOW(STACK)
+        PLO R2
+        SEX R2
+        LDI HIGH(DIVIDEND)
+        PHI R9
+        LDI LOW(DIVIDEND)
+        PLO R9
+        LDA R9                  ; R7.0 = the dividend, becoming the quotient
+        PLO R7
+        LDN R9                  ; the divisor stays at M(R2)
+        STR R2
+        LDI 0                   ; R7.1 = the remainder
+        PHI R7
+        LDI 8                   ; one pass per quotient bit
+        PLO R8
+DV1:    GLO R7                  ; remainder and dividend left one bit
+        SHL
+        PLO R7
+        GHI R7
+        SHLC
+        PHI R7
+        BNF DV2                 ; no ninth bit: try the divisor
+        SM                      ; a ninth bit: it always goes
+        BR DV3
+DV2:    SM
+        BNF DV4                 ; a borrow: it did not go
+DV3:    PHI R7
+        INC R7                  ; quotient bit 1 (bit 0 was 0)
+DV4:    DEC R8
+        GLO R8
+        BNZ DV1
+        GLO R7
+        STR R2
+        OUT 4
+        DEC R2
+PRESS:  BN4 PRESS               ; wait for IN
+FREE:   B4 FREE                 ; and for its release
+        GHI R7
+        STR R2
+        OUT 4
+        DEC R2
+        IDL
+
+DIVIDEND:
+        .db 200
+DIVISOR:
+        .db 7</pre></div>
+   </details></li>
+ </ol>
+ <p>Chapter 6 reads the keypad, which comes in as one byte holding two hex digits, so it splits and compares nibbles with the masks of this chapter, and its guessing game draws its secret number from the xorshift step above.</p>
+</div></div></section>
+</main>
+
+<footer><div class="wrap"><div class="col">
+ <p><a href="ch04-branches.html" rel="prev">← Chapter 4: Branches, loops and time</a> · <a href="index.html">Contents</a> · <a href="ch06-keypad.html" rel="next">Chapter 6: The keypad and the IN button →</a></p>
+ <p>The programs in this chapter are in <code>book/examples/ch05-arithmetic/</code> in the COSMAC VDP repository. They run in the <a href="https://jhitesma.github.io/cosmac-vdp/emulator/">emulator</a> and on an AVI ELF II; every number quoted here was measured on the project's reference model.</p>
+</div></div></footer>
+
+<script>
+{
+for (const box of document.querySelectorAll('.listing')) {
+ const pre = box.querySelector('pre'), raw = pre.textContent;
+ const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+ pre.innerHTML = raw.split('\n').map(line => {
+  const i = line.indexOf(';');
+  let code = i < 0 ? line : line.slice(0, i), com = i < 0 ? '' : line.slice(i);
+  code = esc(code).replace(/^([A-Z_0-9]+:)/, '<span class="l">$1</span>');
+  return code + (com ? `<span class="c">${esc(com)}</span>` : '');
+ }).join('\n');
+ const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = box.dataset.cap; box.append(cap);
+ const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Copy';
+ b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(raw); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy'; }
+  setTimeout(() => (b.textContent = 'Copy'), 1600);
+ });
+ box.prepend(b);
+}
+}
+</script>
+</body>
+</html>
