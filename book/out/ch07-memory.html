@@ -317,7 +317,7 @@ CK4:    DEC RC
 
 <section id="stack"><div class="wrap"><div class="col">
  <h2>A stack at the top of RAM</h2>
- <p>Every program in this book from chapter 2 on starts by putting <code>0x7FFF</code>, the last byte of the ELF II's 32 KB, in R2. Until now R2 has served one purpose, as the place where <code>STR R2 / OUT 4 / DEC R2</code> parks a byte on its way to the display. R2 is the book's stack pointer, and it always <strong>points at the first free byte</strong>, the one the next push will write. Everything above R2, up to <code>0x7FFF</code>, is on the stack. Everything at R2 and below is free.</p>
+ <p>Every program in this book from chapter 2 on starts by putting <code>0x7FFF</code>, the last byte of the AVI ELF II's 32 KB, in R2. Until now R2 has served one purpose, as the place where <code>STR R2 / OUT 4 / DEC R2</code> parks a byte on its way to the display. R2 is the book's stack pointer, and it always <strong>points at the first free byte</strong>, the one the next push will write. Everything above R2, up to <code>0x7FFF</code>, is on the stack. Everything at R2 and below is free.</p>
  <p>With X = 2, a push is one instruction. <code>STXD</code> writes D at M(R2), which is free, and steps R2 down to the byte below, which is free again, so the rule holds after every push. A pop is two. <code>IRX</code> steps R2 up to the top byte on the stack, and <code>LDX</code> reads it into D. R2 now points at the byte just popped, and by the rule that byte is free. It still holds the value, but the next push will overwrite it.</p>
  <figure>
   <svg viewBox="0 0 640 250" role="img" aria-label="Three views of the top five bytes of RAM, 0x7FFF at the top. At the start all are free and R2 points at 0x7FFF. After pushing 1, 2 and 3 with STXD, 0x7FFF holds 01, 0x7FFE 02, 0x7FFD 03, and R2 points at 0x7FFC. After IRX and LDX, D is 03 and R2 points at 0x7FFD, which still holds 03 but is free.">
@@ -455,8 +455,8 @@ SQUARES:
  <p>A table indexed by a whole byte has 256 entries and fills a page exactly. Then no masking is needed, because any byte is a valid index. The next program counts the 1 bits in the keypad byte, and instead of storing 256 answers in the source, it computes them when it starts.</p>
  <div class="listing" data-file="ones.asm" data-cap="Listing 7.5, ones.asm. Builds a 256-entry table of bit counts at 0x0100, then looks up the INP 4 byte in it for ever."><pre>; ones.asm (chapter 7): builds a 256-byte table of how many bits are
 ; 1 in each byte, then shows the count for the INP 4 byte, over and
-; over. Flip the emulator's switches, or press keys: 4 then 6 makes
-; the byte 0x46, binary 0100 0110, and the display shows 03.
+; over. Press keys: 4 then 6 makes the byte 0x46, binary 0100 0110,
+; and the display shows 03.
 
 STACK   = 0x7FFF
 ONES    = 0x0100                ; the table: a whole page
@@ -493,7 +493,7 @@ ON2:    INP 4                   ; the byte, also put at M(R2)
         OUT 4
         DEC R2
         BR ON2</pre></div>
- <p>Press 4 and then 6. The keypad byte is <code>0x46</code>, binary <code>0100 0110</code>, and the display shows <code>03</code>. The emulator's eight toggle switches set the same byte one bit at a time, so flipping them up one by one counts <code>01</code>, <code>02</code> and so on up to <code>08</code>.</p>
+ <p>Press 4 and then 6. The keypad byte is <code>0x46</code>, binary <code>0100 0110</code>, and the display shows <code>03</code>. Press F twice and the byte is <code>0xFF</code>, all eight bits, and the display shows <code>08</code>; 8 and then 1 make <code>0x81</code> and show <code>02</code>, and 0 twice shows <code>00</code>.</p>
  <p>The table is built by a recurrence. The bits of n are the bits of n / 2 (n shifted right by one) plus its lowest bit, so ONES[n] = ONES[n / 2] + (n AND 1). Because n / 2 is smaller than n, its entry has already been written by the time n needs it, and the whole table follows from ONES[0] = 0. The 1802 computes both parts of the recurrence with one instruction, since <code>SHR</code> leaves n / 2 in D and the bit shifted out in DF. <code>PLO R8</code> turns D into a pointer to ONES[n / 2], <code>LDN R8</code> fetches it, and <code>ADCI 0</code> adds DF. Neither <code>PLO</code> nor <code>LDN</code> changes DF, which is what lets the bit wait two instructions. The loop ends when <code>INC R7</code> carries R7 out of the page and its low byte comes back to 0, so the table's alignment also serves as its end test.</p>
  <p>An entry costs 9 instruction times. The 255 entries and the twelve instructions before the loop take 2,307 instruction times from reset until the program reaches its display loop, 20.6 ms, after which every lookup is one <code>LDN</code>. Computing the count on demand instead would mean a loop of eight shifts, eight adds and a counter for every lookup; the table trades 256 bytes of RAM for that time.</p>
  <p>Here <code>ONES</code> is a constant, <code>0x0100</code>, not a label on <code>.db</code> bytes, because the program writes the table itself and nothing needs to be assembled there.</p>
@@ -526,7 +526,7 @@ ON2:    INP 4                   ; the byte, also put at M(R2)
   </svg>
   <figcaption>An 8 × 8 grid in rows of 64 bytes. Each row starts 64 bytes after the one above, so four rows fill a page.</figcaption>
  </figure>
- <p>The cost is the 56 bytes after each row that the grid never uses, 448 of the 512 bytes the grid spans. They buy an address calculation made of shifts and masks, and with 32 KB of RAM and programs of a few hundred bytes the ELF II can afford them.</p>
+ <p>The cost is the 56 bytes after each row that the grid never uses, 448 of the 512 bytes the grid spans. They buy an address calculation made of shifts and masks, and with 32 KB of RAM and programs of a few hundred bytes the AVI ELF II can afford them.</p>
  <div class="listing" data-file="grid.asm" data-cap="Listing 7.6, grid.asm. A marker on an 8 x 8 grid: the keypad's cross moves it, IN marks a cell, Q shows a marked cell."><pre>; grid.asm (chapter 7): an 8 x 8 grid at 0x7000, a byte a cell in rows
 ; of 64 bytes. 9 4 6 1 move a marker up, left, right and down; the
 ; display shows its row and column (row in the high digit). IN marks
@@ -670,7 +670,7 @@ GR2:    LDI 0
 
 <section id="map"><div class="wrap"><div class="col">
  <h2>Laying out 32 KB</h2>
- <p>The 1802's addresses are sixteen bits, so it can address 64 KB. The ELF II has 32 KB of RAM, <code>0x0000</code> to <code>0x7FFF</code>, and the book's programs live entirely inside it. The emulator gives a program 64 KB, so a program that wanders above <code>0x7FFF</code> works in the emulator and fails on the ELF II; the book's test bench rejects any program that touches those addresses. The layout this book uses is the one in the figure at the top of the chapter:</p>
+ <p>The 1802's addresses are sixteen bits, so it can address 64 KB. The AVI ELF II has 32 KB of RAM, <code>0x0000</code> to <code>0x7FFF</code> (the board can be set for less, down to 256 bytes, but the book assumes all of it), and the book's programs live entirely inside it. The emulator gives a program 64 KB, so a program that wanders above <code>0x7FFF</code> works in the emulator and fails on the AVI ELF II; the book's test bench rejects any program that touches those addresses. The layout this book uses is the one in the figure at the top of the chapter:</p>
  <ul>
   <li>the program at <code>0x0000</code>, because the 1802 starts at R0 = 0 after a reset and that is where every program loads;</li>
   <li>its tables right after the code, each aligned to a page with <code>.page</code> where the lookup needs it;</li>

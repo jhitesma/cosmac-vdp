@@ -20,6 +20,43 @@ Write only about this machine. Every fact below is checked in the model or
 cited from SPEC.md, `model/test/elfgame.js` or the AVI ELF II schematics as
 the repository quotes them.
 
+### Platform facts
+
+The book's owner set these; every edit must respect them.
+
+1. **The machine is an AVI ELF II** (Rev D variant,
+   https://github.com/awasson/AVI-ELF-II), a modern recreation of the
+   Netronics ELF II, not the original ELF II. What it has that the
+   original did not: 32 KB of on-board RAM (it can be set for less, down
+   to 256 bytes; the original ELF II had no 32K), modern keyswitches with
+   improved debounce on the keypad, and several display options, including
+   optional raised boards for an address display and the data display.
+   Where the text means something AVI-specific (32 KB, for one), say
+   "AVI ELF II". Do not credit the original with AVI
+   features, and do not invent other differences.
+2. **No toggle switches.** The AVI ELF II has none (the Popular
+   Electronics ELF and the 1802 Membership Card do). Its input is the hex
+   keypad (`INP 4`) and the IN button (EF4). The emulator shows eight
+   toggle switches because it serves those other Elfs too; on it the
+   switches and the keypad set the same INP 4 byte. The book never asks the
+   reader to use the switches. Where they could confuse, one sentence says
+   they are there for switch-panel Elfs and that AVI ELF II programs leave
+   them alone. (The test harness's `switches()` and `{ switches }` set the
+   INP 4 byte outright; tests may use them to set a starting byte, not to
+   stand for something the reader does.)
+3. **The Q LED is not always fitted.** Do not say the AVI ELF II has a Q
+   LED. Say "the emulator's Q LED" or "the Q LED, if your board has one",
+   and where it helps point out that the card's Q terminal and the
+   emulator's register panel also show Q.
+4. **The hex display is the two-digit data display on `OUT 4`.** The
+   original ELF had only that. Some AVI ELF IIs (the author's among them)
+   also have a four-digit address display beside it; it is not an output
+   port, programs cannot write to it, and the book does not use it. Mention
+   it at most once outside chapter 1 (chapter 6 does).
+
+The card works with many 1802 systems; the book's focus on the AVI ELF II
+is deliberate.
+
 - **CPU:** RCA CDP1802 at 1.79 MHz: 1,789,773 Hz, the 3.579545 MHz
   colorburst crystal divided by 2 (`model/test/elfgame.js`).
 - **RAM:** 32 KB, 0x0000-0x7FFF. Programs load at 0x0000. The emulator has
@@ -45,8 +82,8 @@ the repository quotes them.
   (0x66 stays 0x66) and is invisible. 9 4 6 1 make a cross around 5,
   which the games use for up, left, right, down.
 - **IN button:** EF4. `B4` branches while it is held.
-- **Q:** the 1802's Q output, with an LED on the ELF II. On this machine Q
-  also reaches the card, whose **Q terminal** decodes it as serial text.
+- **Q:** the 1802's Q output, with an LED if the board has one fitted
+  (not every AVI ELF II does). On this machine Q also reaches the card, whose **Q terminal** decodes it as serial text.
 - **EF lines:** EF4 is IN. EF2 is the card's /FLAG (by default low, so
   `B2` taken, during the vertical blank; SPEC 4.5). EF1 and EF3 are the
   card's loader lines on the real ELF II and read 0 in the emulator. Part I
@@ -73,8 +110,9 @@ the repository quotes them.
 - **The emulator**, https://jhitesma.github.io/cosmac-vdp/emulator/
   (`web/index.html`): a source editor (Ctrl+Enter assembles and runs from
   0000; Tab inserts 8 spaces), the card's screen, the hex display and Q
-  LED, eight toggle switches and the ELF II keypad (both feed the same
-  INP 4 byte: a keypad key shifts it, a switch flips one bit), the IN
+  LED, eight toggle switches (for switch-panel Elfs; the AVI ELF II has
+  none, and the book never uses them) and the AVI ELF II keypad (both feed
+  the same INP 4 byte: a keypad key shifts it, a switch flips one bit), the IN
   button (Space on the keyboard; arrows give 9 4 6 1), Pause/Run, Step,
   Reset, a clock menu (1.79 MHz, 3.2, 6.4, as fast as it goes), the
   register panel (P, X, D, DF, IE, Q, T, R0-RF), and two tabs: "About this
@@ -82,8 +120,8 @@ the repository quotes them.
   "Listing" (addresses and bytes). Its Q terminal is always on: Q
   serial appears on the card's text screen.
 - **A real AVI ELF II** with the card. Short programs can be keyed in
-  through the ELF II's LOAD mode as its manual describes (do not invent
-  the switch procedure; say "as the ELF II manual describes"). Longer ones
+  through the AVI ELF II's LOAD mode as its manual describes (do not invent
+  the procedure; say "as the ELF II manual describes"). Longer ones
   are loaded from a PC by the card's loader (SPEC 3.4,
   `tools/vdp-dmaload.py` or cosmac-loader with an Intel HEX file from
   `tools/asm1802.py SRC OUT.hex`). On hardware the Q terminal's text shows
@@ -530,7 +568,7 @@ The `Elf` object:
 | `until(fn, { frames })`, `untilPC(label)`, `untilIdle()` | step until a condition (default limit 600 frames); return whether it happened |
 | `cyclesBetween(fromLabel, toLabel)` | machine cycles from reaching one to reaching the other (halve for instruction times) |
 | `work({ waitFrom, waitTo, frames })` | instruction times of work in each frame, excluding time with the PC in [waitFrom, waitTo) |
-| `key(k)`, `keys('946', { gap })`, `switches(byte)` | the keypad (shifts the INP 4 byte), the toggle switches (sets it) |
+| `key(k)`, `keys('946', { gap })`, `switches(byte)` | the keypad (shifts the INP 4 byte); `switches` sets the byte outright (the emulator's toggle switches; never a reader action) |
 | `pressIN(frames, after)`, `holdIN(down)` | the IN button |
 | `hex`, `hexLog` | the display now; every `OUT 4` with its machine cycle |
 | `q`, `qLog` | Q now; every change of Q with its machine cycle |
@@ -752,8 +790,8 @@ unused, except that its screen shows the power-on banner.
 - **Introduces:** `INP n`, and its side effect: it stores the byte at
   M(R(X)) as well as in D (so X must point somewhere harmless); the
   keypad's hardware as section 1 describes it (MM74C922 and 74C173, no
-  key-down line), the layout, and what the emulator's keypad and switches
-  do to the same byte; two ways to read it: (a) a key is a change of the
+  key-down line), the layout, and what the emulator's keypad does to the
+  byte (its switches, for other Elfs, are left alone); two ways to read it: (a) a key is a change of the
   byte, compared with the byte last seen (`KEYED`'s logic, inline here),
   with the consequence that the third press of the same key in a row is
   invisible; (b) two keys then IN make a byte, read whole when IN is
@@ -1303,7 +1341,7 @@ What should change in it, in the review pass (not by chapter writers):
 - No serial input, no keyboard, no joystick, no sound: the ELF II here has
   the keypad, IN, the hex display and Q, and the card has no input.
 - No sprites: the card's sprite registers are reserved (SPEC 4.2, 7).
-- Do not describe the ELF II's LOAD-mode switch procedure, its monitor
+- Do not describe the ELF II's LOAD-mode procedure, its monitor
   (if any), its schematic or its connectors beyond what section 1 says;
   refer to the ELF II manual.
 - Do not quote the blitter's speed on hardware: the spec sets none.

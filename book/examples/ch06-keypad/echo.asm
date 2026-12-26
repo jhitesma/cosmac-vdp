@@ -1,6 +1,6 @@
 ; echo.asm (chapter 6): the hex display shows the keypad byte, always.
 ; Press keys: the last one appears on the right, the one before it on
-; the left. The toggle switches change the same byte.
+; the left. A third press of the same key changes nothing.
 
 STACK   = 0x7FFF
 

@@ -112,11 +112,11 @@ test('ones.asm: the table is right; 46 shows 03; 9 an entry, 2,307 to the displa
   for (let n = 0; n < 256; n++) assert.equal(e.peek(0x0100 + n), popcount(n));
   e.keys('46');
   assert.equal(e.hex, 3);
-  e.switches(0xFF); e.run({ frames: 2 });
+  e.keys('FF');
   assert.equal(e.hex, 8);
-  e.switches(0b10000001); e.run({ frames: 2 });
+  e.keys('81');
   assert.equal(e.hex, 2);
-  e.switches(0); e.run({ frames: 2 });
+  e.keys('00');
   assert.equal(e.hex, 0);
 });
 
@@ -365,12 +365,6 @@ test('grid.asm: 5 between repeats makes the third press count; Q comes back on a
   e.keys('6', { gap: 10 }); assert.equal(e.q, 0);
   e.keys('4', { gap: 10 }); assert.equal(e.q, 1); assert.equal(e.hex, 0x30);
   assert.equal(e.term, '');
-});
-
-test('ones.asm: switches up one at a time count 01 to 08', () => {
-  const e = elf(src('ones.asm'));
-  e.run({ frames: 3 });
-  for (let i = 1; i <= 8; i++) { e.switches((1 << i) - 1); e.run({ frames: 2 }); assert.equal(e.hex, i); }
 });
 
 test('the page: every listing is its example file', { skip: !existsSync(join(BOOK, 'out', S + '.html')) }, () => {

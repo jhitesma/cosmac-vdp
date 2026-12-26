@@ -1,7 +1,7 @@
 ; ones.asm (chapter 7): builds a 256-byte table of how many bits are
 ; 1 in each byte, then shows the count for the INP 4 byte, over and
-; over. Flip the emulator's switches, or press keys: 4 then 6 makes
-; the byte 0x46, binary 0100 0110, and the display shows 03.
+; over. Press keys: 4 then 6 makes the byte 0x46, binary 0100 0110,
+; and the display shows 03.
 
 STACK   = 0x7FFF
 ONES    = 0x0100                ; the table: a whole page

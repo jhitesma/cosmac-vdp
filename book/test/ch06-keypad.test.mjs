@@ -37,7 +37,7 @@ test('the INP 4 opcodes and the table: INP n is 0x68 + n, OUT n 0x60 + n', () =>
     0xFB, 0x02, 0x32, r.syms.CRR & 0xFF]);
 });
 
-test('echo.asm: 4 then 6 shows 46; switches set the same byte; 4 instruction times a pass', () => {
+test('echo.asm: 4 then 6 shows 46; a third 6 changes nothing; 1 then A; 4 instruction times a pass', () => {
   const e = elf(src('echo.asm'));
   e.run({ frames: 2 });
   assert.equal(e.hex, 0x00);
@@ -47,11 +47,9 @@ test('echo.asm: 4 then 6 shows 46; switches set the same byte; 4 instruction tim
   assert.equal(e.hex, 0x66);
   e.keys('6');
   assert.equal(e.hex, 0x66);
-  e.switches(e.io.byte ^ 0x80); e.run({ frames: 2 });   // the switch marked 7
-  assert.equal(e.hex, 0xE6);
-  e.switches(0x81); e.run({ frames: 2 });
-  assert.equal(e.hex, 0x81);
-  e.keys('A');                               // a key shifts the switches' byte too
+  e.keys('1');                               // the 6 moves into the left digit
+  assert.equal(e.hex, 0x61);
+  e.keys('A');
   assert.equal(e.hex, 0x1A);
   assert.equal(e.cyclesBetween('EC1', 'EC1') / 2, 4);
   assert.equal(Math.floor(IT_PER_S / 4), 27965);
@@ -126,8 +124,8 @@ test('keycount.asm: 7 three times counts two; 0 first from 00 is invisible', () 
   const s = elf(src('keycount.asm'), { switches: 0x46 });
   s.run({ frames: 5 });
   assert.equal(s.hex, 0);
-  // a switch flipped is a change, so it counts
-  s.switches(0x47); s.run({ frames: 2 });
+  // the first key after that is a change, so it counts
+  s.keys('7');
   assert.equal(s.hex, 1);
   // a pass with no change: 8 instruction times, 71.5 us
   assert.equal(s.cyclesBetween('KC1', 'KC1') / 2, 8);
