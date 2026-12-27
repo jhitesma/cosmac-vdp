@@ -225,6 +225,15 @@ static void status(void) {
                    (unsigned long)bins[k][3], (unsigned long)bins[k][4], (unsigned long)bins[k][5],
                    (unsigned long)bins[k][6]);
         printf("    landed while a service ran: %lu\n", (unsigned long)b.mid_service);
+        if (b.prof_n) {
+            static const char *const seg[6] = {"to the word", "word + blit checks", "INP checker",
+                                               "applying", "staging", "meters"};
+            printf("    a service's first cycle, CPU cycles on average (longest), %lu timed:", (unsigned long)b.prof_n);
+            for (int k = 0; k < 6; k++)
+                printf("%s %s %lu (%lu)", k ? "," : "", seg[k], (unsigned long)(b.prof_sum[k] / b.prof_n),
+                       (unsigned long)b.prof_max[k]);
+            printf("\n");
+        }
     }
     if (b.inp_wrong) {
         printf("  wrong INPs: %lu late (the bus had what was staged as it was driven), %lu never staged then;"

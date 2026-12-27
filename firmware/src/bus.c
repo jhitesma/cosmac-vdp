@@ -93,6 +93,10 @@ static struct { uint32_t t, us; uint8_t d; } hist[HIST_N];
 static uint32_t hist_n;
 static volatile uint32_t mcyc_ticks = 300;  // a host machine cycle (8 clocks) + the stamp's lag, in ticks
 static uint32_t drain_applied;          // cycles applied by the drain running now
+// Where a service's first cycle spends its CPU cycles (console s): from
+// service() entry, at each step of the first drain's first word
+static uint32_t svc_c0;                 // service()'s entry, DWT cycles
+static bool prof_on;                    // this drain's first word is being timed
 static bool drain_ours;                 // one of them was ours
 static int doorbell;
 static vdp_t *card;
@@ -416,6 +420,13 @@ static bool __not_in_flash_func(blit_step)(vdp_t *v, bool in_service) {
     return more;
 }
 
+static inline void __not_in_flash_func(prof)(int k, uint32_t *at) {
+    uint32_t c = m33_hw->dwt_cyccnt, d = c - *at;
+    st.prof_sum[k] += d;
+    if (d > st.prof_max[k]) st.prof_max[k] = d;
+    *at = c;
+}
+
 // Apply the waiting cycles in order; true if one has to wait behind a blit.
 static bool __not_in_flash_func(drain)(vdp_t *v) {
     uint32_t wr = ring_wr();
@@ -423,12 +434,17 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
     if (waiting > st.ring_max) st.ring_max = waiting;
     drain_applied = 0;
     drain_ours = false;
+    uint32_t pc = svc_c0;
+    bool timing = prof_on && rd != wr;
+    prof_on = false;
+    if (timing) prof(0, &pc);                   // 0: service() entry to its first drain's first word
     while (rd != wr) {
         uint32_t w = ring[rd];
         if (v->busy && !bus_event_now(v, w)) return true;
         rd = (rd + 1) % RING_N;
         st.cycles++;
         bool starts = bus_starts_blit(v, w);
+        if (timing) prof(1, &pc);               // 1: the word read, the blit checks
         uint32_t busy = starts ? (uint32_t)BUS_ST_BUSY << 8 : 0;
         if (starts && inp_on) stage(bus_stage(v) | busy);
         if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !v->busy) {
@@ -453,15 +469,23 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
                 }
             }
         }
+        if (timing) prof(2, &pc);               // 2: the INP checker
         drain_applied++;
         if (bus_event(v, w)) {
             st.ours++;
             drain_ours = true;
+            if (timing) prof(3, &pc);           // 3: applying it (bus_event)
             // stage its answer now: the host's next INP can be ~1.4 us away
             // (SPEC 3.2 at 6.4 MHz), sooner than the rest of the service
             if (inp_on) stage(bus_stage(v) | busy);
+            if (timing) prof(4, &pc);           // 4: the answer worked out and staged
             lat_note(stamp_of(rd == 0 ? RING_N - 1 : rd - 1));
+            if (timing) {
+                prof(5, &pc);                   // 5: the meters
+                st.prof_n++;
+            }
         }
+        timing = false;
         if (starts) {                                   // its first step: a small one is done here
             st.blits++;
             st.blit_bytes += (uint64_t)v->blt.w * v->blt.h;
@@ -480,6 +504,8 @@ static void __not_in_flash_func(service)(void) {
     gpio_put(VDP_SERVICE_PIN, 1);
 #endif
     uint32_t c0 = m33_hw->dwt_cyccnt;
+    svc_c0 = c0;
+    prof_on = true;
     svc_t = stamp_now();
     svc_path = svc_src;
     uint32_t now = time_us_32();
@@ -734,6 +760,8 @@ void bus_clear_stats(void) {
         st.path_n[p] = 0;
         for (int i = 0; i < 7; i++) st.path_bin[p][i] = 0;
     }
+    st.prof_n = 0;
+    for (int k = 0; k < 6; k++) st.prof_sum[k] = st.prof_max[k] = 0;
     st.mid_service = st.wrong_first = st.wrong_after_ours = st.wrong_late = st.wrong_never = 0;
     restore_interrupts(save);
 }

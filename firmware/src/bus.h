@@ -73,6 +73,12 @@ typedef struct {
     uint8_t never_got, never_want;
     uint16_t never_effect;              // the answer in effect before it (0x100: none known)
     uint32_t never_ago_ns;              // staged this long before its TPB (~0: unknown, over 400 us)
+    // A service's first cycle of ours, in CPU cycles: service() entry to its
+    // first word, the word and blit checks, the INP checker, applying it,
+    // working out and staging the answer, the meters (sums and the longest)
+    uint32_t prof_n;
+    uint64_t prof_sum[6];
+    uint32_t prof_max[6];
     struct {
         uint32_t us;                    // its length by the microsecond timer
         uint32_t at_ms;                 // when (ms since boot)
