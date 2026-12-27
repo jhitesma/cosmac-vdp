@@ -1941,6 +1941,13 @@ copper side at strip 8/18 and 9/18 (under U6's socket; the row above has
 the N2 and N2_N links over it). The clock stays on the card's own module
 (user: the final card both clocks the Elf and makes the video); the second
 Core2350B is for the 6.4 MHz test host (Q-28), not built yet.
+**2026-12-27, the gate on the scope (user wired it; A16 still in, Y
+unloaded):** U6 3Y at the top step, 6.4619 MHz (252 MHz / 39): 0 to 5 V
+(base -0.27 V, top 4.97 V), 78 / 76 ns high / low, edges of a few ns. So the
+fitted 74HC27 takes the 3.3 V GPIO at full speed. About 1.6 V of ringing
+on each edge with the probe's long ground lead (`build/scope/clock-y-6m4.png`);
+to look at again on CLOCK itself, where C10 (330 pF) and R30 load it.
+Next: pull A16, the lead to socket pin 5, and the run.
 **Possible experiment on the stripboard, tabled 2026-12-07 (user) until
 the current build is tested:** pull A16 (check whether it is socketed: if
 not, it's a board mod; with it out the Elf won't run without the card); a
