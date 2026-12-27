@@ -209,6 +209,40 @@ Then two builds (fbdd85c, fe8eb5b) put meters in `s`; busworst on the Elf:
   INP checker 37 (221), applying 96 (225), working out and staging 124
   (149): ~394 to staged, ~1.56 us, plus the meters 184 (209) after it.
   No single hog: the whole path is slow. Target: ~150 cycles to staged.
+**2026-12-27 (night, no bench): a timing model, and the lean path.**
+- `model/cardtiming.js` (4c63d22) simulates core 0's bus service (the PIO
+  interrupt, the line doorbell, the drains, costs in clk_sys cycles, a
+  seeded jitter for SRAM contention); `Machine({ timing })` answers each
+  INP P from what had been staged by then. Fitted to tonight's runs: 0 /
+  0.36 / 15.7 / 35.5 % wrong (bench 0 / 0.09 / 16.6 / 31.6 at 1.79, 4.0,
+  6.0 and 6.0 with the profile). The fitted `pre` (150 cycles) is ~0.58 of
+  the profile's own figure, so changes are scaled by that; the fit can't
+  tell where the rest of the time goes (the read point in the 1802's
+  execute cycle and the IRQ entry trade off). The meter's "landed while a
+  service ran" is probably inflated (a stamp can land just after the
+  service's entry stamp): not used for the fit.
+- Predictions, busworst % wrong at 4 / 5 / 6 / 6.46 / 8 MHz: tonight's
+  firmware 0.39 / 13.6 / 15.4 / 20.0 / 79.5; the lean PIO path (fixes 1 +
+  3, `FW_LEAN`) 0 / 0 / 0.09 / 0.34 / 1.5 (at twice its estimated cost: 0 /
+  0.14 / 0.75 / 2.4); with the doorbell left at the same priority 1.7 at 6;
+  + fix 4 about the same (T1/T2, select then read, are what is left); + fix
+  5 (select by DMA) 0 everywhere to 8 MHz. `tools/q28-timing.mjs` runs
+  these; `model/test/cardtiming.test.js` keeps the fit and the predictions.
+- Built (3266929, 5bd8714; make test passes, not yet on the card): the PIO
+  interrupt only drains, applies and stages, then waits for a word still on
+  its way (bounded) instead of another interrupt; the checker (now against
+  the answer staged before the cycle) and the meters run after each answer
+  is staged; the doorbell is at priority 0x40, its drain, raster and restage
+  with interrupts off, its slow side with them on; `vdp_bus_cycle()` applies
+  a cycle and works out the next answer in one call (selects and STATUS
+  inline). The profile's segments are now: to the word, word + checks,
+  applying + the answer, staging, checker + meters, the whole PIO handler.
+- **Next on the bench:** flash, busworst at 4.0, 5.0, 6.0 and 6.46 MHz (`c`,
+  a minute or two, `s`); then LIFE-4 and out2 at 6.46 (no regressions: 0
+  late lines, loads, the Q terminal). Compare with the predictions; if the
+  lean path lands near them, refit and decide on fix 5 (T1/T2) or on the
+  spec's clock. Fix 2 (preemptible blit steps) is still open: steps of up to
+  1.8 us run with interrupts off.
 
 ## 🟠 Before building hardware
 
