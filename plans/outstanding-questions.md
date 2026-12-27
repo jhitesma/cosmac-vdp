@@ -188,6 +188,27 @@ before the BLT_OP write is applied); the checker 90,281 wrong of 1.17M INPs
 (7.7 %, last `bus 10, meant 00, staged 00`); staging 9.73M cycles, 46 %
 within 1.4 us, 3,353 over 10 us and the longest 422 us (cycles waited
 behind blits: 506 us). LIFE-4 at the same clock: 125,028 INPs, none wrong.
+**2026-12-27 (night), Fable's review and the diagnostic builds.** A
+read-only review (Fable) ranked the fixes: (1) a fast PIO interrupt that
+only applies and stages, the rest at a lower priority; (2) blit steps
+with interrupts on; (3) a trimmed path; (4) each port's next answer
+(stream byte, BUSY) staged ahead in the two spare FJOIN_RX_GET registers,
+for 6.4 MHz; (5) select -> read by a DMA lookup; not a core of its own.
+Then two builds (fbdd85c, fe8eb5b) put meters in `s`; busworst on the Elf:
+- 1.8 MHz: 2.76M cycles, 0 wrong; TPB -> service entry 0.3-0.5 us for
+  2.29M, entry -> staged 1-1.5 us for 1.75M and 1.5-2 for 0.70M. The line
+  interrupt applied only 14k cycles: its tick is not the cause.
+- 4.0 MHz: 541 wrong of 587k INPs (0.09 %), every one late, every one the
+  first in its drain; 584k of 1.58M cycles landed while a service ran.
+- 6.0 MHz: 362,514 wrong of 2.18M (16.6 %), every one late (the bus had
+  what was staged as it was driven), none never staged: so (f), `bus 10,
+  meant 00`, is staging, not the drive. Cycles applied after a blit (the
+  "other" path) are the 430+ us tail.
+- The profile (6 MHz, CPU cycles of a service's first cycle, average and
+  longest): entry to the word 81 (90), word and blit checks 56 (75), the
+  INP checker 37 (221), applying 96 (225), working out and staging 124
+  (149): ~394 to staged, ~1.56 us, plus the meters 184 (209) after it.
+  No single hog: the whole path is slow. Target: ~150 cycles to staged.
 
 ## 🟠 Before building hardware
 
