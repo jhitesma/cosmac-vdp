@@ -38,6 +38,12 @@ static volatile uint64_t sum_cycles[2];
 // work as hard as a heavy picture whatever the host shows, and the bus can
 // be checked under that load (Q-15)
 static volatile uint32_t burn;
+// Added to card->frames in the claim test. A frame's commit can be lost (core
+// 0 held over a frame: service() moves the raster to the line, a frame
+// short), and then no line could be claimed in time again: every line late
+// until a restart (bench, 2026-12-27). At each frame's first line,
+// card->frames + frame_off must be the frame shown + 1.
+static volatile uint32_t frame_off, n_resyncs;
 
 static const void *__not_in_flash_func(line_src)(uint32_t y) {
     uint32_t t = shown + 1;
@@ -45,6 +51,13 @@ static const void *__not_in_flash_func(line_src)(uint32_t y) {
         t += (y + DVI_HEIGHT - t % DVI_HEIGHT) % DVI_HEIGHT;
     shown = t;
     n_lines++;
+    if (y == 0) {
+        uint32_t off = t / DVI_HEIGHT + 1 - card->frames;
+        if (off != frame_off) {
+            frame_off = off;
+            n_resyncs++;
+        }
+    }
     if (done[t % NBUF] != t) {
         n_late[claimed[t % NBUF] == t ? who[t % NBUF] : 2]++;
         // Late: send the line above again if it was drawn (its slot is the
@@ -58,7 +71,7 @@ bool __not_in_flash_func(video_render_one)(uint32_t ahead) {
     uint32_t save = spin_lock_blocking(lock);
     uint32_t s = shown, t = next;
     if ((int32_t)(t - (s + 1)) < 0) t = s + 1;              // fell behind: skip to the beam
-    if ((int32_t)(t - (s + NBUF - 1)) >= 0 || (int32_t)(t - (s + ahead)) < 0 || (int32_t)(t - DVI_HEIGHT * card->frames) >= 0) {
+    if ((int32_t)(t - (s + NBUF - 1)) >= 0 || (int32_t)(t - (s + ahead)) < 0 || (int32_t)(t - DVI_HEIGHT * (card->frames + frame_off)) >= 0) {
         spin_unlock(lock, save);
         return false;
     }
@@ -111,6 +124,7 @@ void video_stats(video_stats_t *s) {
         max_cycles[i] = 0;
     }
     for (int i = 0; i < 3; i++) s->late[i] = n_late[i];
+    s->resyncs = n_resyncs;
 }
 
 void video_clear_stats(void) {

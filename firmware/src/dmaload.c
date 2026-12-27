@@ -28,6 +28,12 @@ static int ch;
 static enum { IDLE, ARMED, LOADING, DONE, ABORTED } state;
 static const char *why = "";
 static uint32_t armed_at_us, timeout_us, started_us, window;
+// Armed with the host in RUN, nothing starts until /CLEAR has been low this
+// long: a RUN switch's contacts bounce on the way down, and bus_dmaload took a
+// bounce for RUN and loaded into a host still in reset (bench, 2026-12-27).
+#define RESET_SETTLE_US 20000
+static bool started_sm;
+static uint32_t clear_low_since;
 static uint32_t init_left;                  // bus_dmaload's report
 
 void dmaload_init(void) {
@@ -73,7 +79,7 @@ bool dmaload_arm(uint16_t host_khz, uint8_t timeout_s) {
     if (state == ARMED || state == LOADING) return false;
     if (host_khz == 0)                      // SPEC §3.4: the card's own figure (§4.7)
         host_khz = (uint16_t)(hostclk_last_hz() ? (hostclk_last_hz() + 500) / 1000 : hostclk_khz());
-    bus_lend_data_pins(true);
+    bus_lend_data_pins(true);               // SPEC §3.4: no INP answers while armed
     for (int i = 0; i < 8; i++) pio_gpio_init(PIO_DL, PIN_DOUT_BASE + i);
     pio_gpio_init(PIO_DL, PIN_DOE);
     uint64_t pins = 0xFFull << PIN_DOUT_BASE | 1ull << PIN_DOE | 1ull << PIN_LDR_DMA;
@@ -99,9 +105,9 @@ bool dmaload_arm(uint16_t host_khz, uint8_t timeout_s) {
     channel_config_set_write_increment(&d, false);
     channel_config_set_dreq(&d, pio_get_dreq(PIO_DL, SM, true));
     dma_channel_configure((uint)ch, &d, &PIO_DL->txf[SM], image, 65536, true);
-    pio_sm_set_enabled(PIO_DL, SM, true);
-    state = ARMED;
-    armed_at_us = time_us_32();
+    state = ARMED;                          // dmaload_task starts it (go) in RESET
+    started_sm = false;
+    armed_at_us = clear_low_since = time_us_32();
     timeout_us = (uint32_t)(timeout_s ? timeout_s : 60) * 1000000u;
     return true;
 }
@@ -116,10 +122,25 @@ void dmaload_cancel(void) {
     if (state == ARMED || state == LOADING) abort_load("cancelled");
 }
 
+// bus_dmaload runs once the host has been in RESET RESET_SETTLE_US: its first
+// wait (for /CLEAR low) passes at once and the load starts at RUN.
+static void go(void) {
+    pio_sm_set_enabled(PIO_DL, SM, true);
+    started_sm = true;
+}
+
 void dmaload_task(void) {
     uint32_t now = time_us_32();
     switch (state) {
     case ARMED:
+        if (!started_sm) {
+            if (gpio_get(PIN_CLEAR)) clear_low_since = now;      // RUN (or a bounce)
+            else if (now - clear_low_since >= RESET_SETTLE_US) go();
+            if (!started_sm) {
+                if (now - armed_at_us > timeout_us) abort_load("timeout, no RESET/RUN");
+                break;
+            }
+        }
         // bus_dmaload holds the count and a few bytes; it pulls them at RUN,
         // which shows as fewer bytes left to send
         if (!gpio_get(PIN_HOSTPWR) && (busy_wait_us(100), !gpio_get(PIN_HOSTPWR)))
@@ -149,7 +170,7 @@ unsigned dmaload_status(char *buf, unsigned size) {
     int n;
     switch (state) {
     case IDLE: n = snprintf(buf, size, "idle"); break;
-    case ARMED: n = snprintf(buf, size, "armed"); break;
+    case ARMED: n = snprintf(buf, size, started_sm ? "armed" : "armed, waiting for RESET (RUN down)"); break;
     case LOADING: n = snprintf(buf, size, "loading"); break;
     case DONE:
         n = snprintf(buf, size, "done, 65536 bytes; initialization cycle %s TPB",

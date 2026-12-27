@@ -123,6 +123,9 @@ struct App {
     results: Vec<Shown>,
     view: String,
     view_end: usize,
+    /// The console was the last thing clicked: keys go to the card even if
+    /// egui let its focus go (leaving the window and coming back).
+    console_active: bool,
     capture: Option<PathBuf>,
     hexes: Vec<String>,
     uf2s: Vec<String>,
@@ -284,6 +287,7 @@ impl App {
             results: vec![],
             view: String::new(),
             view_end: usize::MAX,
+            console_active: false,
             capture: None,
             hexes: vec![],
             uf2s: vec![],
@@ -453,7 +457,7 @@ impl App {
                 let n = dmaload::send(&mut p, &data, fill, clk, wait, &mut |f| {
                     let _ = t2.send(Msg::Progress(f));
                 })?;
-                let _ = tx.send(Msg::Say(format!("{n} bytes sent; armed: now RUN up on the Elf")));
+                let _ = tx.send(Msg::Say(format!("{n} bytes sent; armed: RUN down if it is up, then RUN up on the Elf")));
                 let t3 = tx.clone();
                 dmaload::wait(&mut p, &mut |s| { let _ = t3.send(Msg::Say(s)); }, &stop)
             })();
@@ -672,7 +676,7 @@ impl App {
                     ui.add(egui::ProgressBar::new(self.progress).desired_width(120.0));
                 }
             });
-            ui.label(egui::RichText::new("Elf II: JP9 on, M/P down, RUN down; Load, then RUN up when it says armed.").weak());
+            ui.label(egui::RichText::new("Elf II: JP9 on, M/P down; Load, then RUN down (if up) and RUN up when it says armed.").weak());
             ui.separator();
 
             ui.heading("Flash the card");
@@ -715,7 +719,7 @@ impl App {
             self.view = String::from_utf8_lossy(&l.buf[from..]).replace("\r\n", "\n").replace('\r', "");
         }
         ui.label(egui::RichText::new("Click the console and type: keys go straight to the card.").weak());
-        let mut focused = false;
+        let mut console_id = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
             let r = ui.add(
                 egui::TextEdit::multiline(&mut self.view.as_str())
@@ -724,9 +728,18 @@ impl App {
                     .desired_rows(30)
                     .id_salt("console"),
             );
-            focused = r.has_focus();
+            if r.clicked() || r.has_focus() {
+                self.console_active = true;
+            }
+            console_id = Some(r.id);
         });
-        if focused && self.con.is_open() {
+        // Another text box (Keys, Clock kHz, ...) takes the keys while it has focus,
+        // and clicking one hands the console's role over to it.
+        let other_text = ui.ctx().text_edit_focused() && ui.ctx().memory(|m| m.focused()) != console_id;
+        if other_text {
+            self.console_active = false;
+        }
+        if self.console_active && !other_text && self.con.is_open() {
             let events = ui.input(|i| i.events.clone());
             for e in events {
                 let b: Option<Vec<u8>> = match e {

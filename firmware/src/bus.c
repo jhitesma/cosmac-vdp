@@ -408,6 +408,11 @@ static void __not_in_flash_func(service)(void) {
         uint32_t lag = now - tick_us;
         if (lag < 0x80000000u && lag > st.tick_lag_max) st.tick_lag_max = lag;
     }
+    uint32_t jump = (target + VDP_FRAME_LINES - vdp_line(v)) % VDP_FRAME_LINES;
+    if (jump > 8) {                             // a stall: over a frame, and a commit is lost
+        st.line_jumps++;                        // (video.c puts the frame count right)
+        if (jump > st.line_jump_max) st.line_jump_max = jump;
+    }
     while (vdp_line(v) != target) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
 
     bool pwr = debounce(&pwr_pin, gpio_get(PIN_HOSTPWR), now, &st.pwr_blips);

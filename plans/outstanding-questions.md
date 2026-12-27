@@ -1065,6 +1065,15 @@ disruption (user). INP 2 mismatches 5 of 5753, all `bus 06, meant 07`:
 the STATUS race noted in Q-03, not the bus. Q's 902 framing errors are
 out2 blinking Q with its scroller, not a fault.
 
+**Raised 2026-12-27 (bench):** after a DMA load (SNAKE, armed with RUN up)
+the picture stayed broken (capture: colour bars) with 86 % of lines late on
+every screen, even after `p`; a restart cleared it. Likely a lost commit:
+core 0 held over a frame, service() moved the raster to the line a frame
+short, card->frames stayed one behind the tickets and no line could be
+claimed in time again. video.c now puts the frame count right at each
+frame's top (Status: resyncs), and Status counts raster jumps over 8 lines
+since boot. What held core 0 that long is not found; not seen again.
+
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI
 640 × 480 needs 5 × 25.2 MHz. The full card wants a faster CPU for bus capture,
@@ -1932,6 +1941,7 @@ staging 53 % over 1.4 us, the longest 4.46 us.
 At the top step, 6.46 MHz (CLKOUT 64, clk_sys / 39), still running:
 HOSTCLK 6461 kHz (every TPB seen, the 123 ns qualifier holds), 125,028
 INPs none wrong. Higher needs more steps in hostclk.c's table.
+OUT 2 at 6.46 MHz: no visual errors (the balls scene much faster).
 **Idea logged 2026-12-05 (user), to settle before the card's design is
 final:** the card could also clock the AVI Elf II itself, since the clock is
 on its bus header: a jumper selects the card's clock, which defaults to the

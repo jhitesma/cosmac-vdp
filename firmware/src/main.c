@@ -164,6 +164,8 @@ static void status(void) {
            (unsigned long)(vs.sum_cycles[0] / mhz / (vs.drawn[0] ? vs.drawn[0] : 1)),
            (unsigned long)(vs.sum_cycles[1] / mhz / (vs.drawn[1] ? vs.drawn[1] : 1)),
            (unsigned long)(vs.max_cycles[0] / mhz), (unsigned long)(vs.max_cycles[1] / mhz));
+    printf("  frame count resyncs: %lu; raster jumps over 8 lines: %lu, the most %lu lines (since boot)\n",
+           (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max);
     printf("  core 0: longest service %lu.%lu us, line tick waited %lu us at most, cycles waited %lu us behind"
            " a blit; %lu blits, %lu KB in %lu ms of CPU, longest %lu us, longest step %lu.%lu us\n",
            (unsigned long)(b.service_max / mhz), (unsigned long)(b.service_max * 10 / mhz % 10),
