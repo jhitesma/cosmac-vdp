@@ -2,70 +2,63 @@ I'm picking up the cosmac-vdp project (COSMAC VDP: a modern DVI video
 card for CDP1802 systems, RP2350B on a Waveshare Core2350B module).
 Before we do anything else, read these files in order:
 
-1. CLAUDE.md: commands, layout and the rules that matter (the model and the
-   firmware are now SPEC v0.3; `src/hostclk.c` is new).
-2. SPEC.md: the card's contract. New in v0.3: §4.7 the host clock, which
-   is `CLKOUT` (0x0F, 100 kHz units, power-on 18) and `HOSTCLK` (0x70-0x71,
-   10 kHz units, measured from TPB), and §3.4 `A` with 0 kHz. §3.2 is the
-   bus timing behind Q-28.
-3. plans/outstanding-questions.md: concerns ranked by severity. Read Q-13
-   (the clock: decided, built and run on the Elf from 1.8 to 6.46 MHz),
-   Q-28 (staging limits back-to-back reads to about 3 MHz; the busworst
-   baseline at 6.46 MHz) and Q-27 (its 2026-12-27 note on the stuck video).
+1. CLAUDE.md: commands, layout and the rules that matter (new:
+   `model/cardtiming.js` and `tools/q28-timing.mjs`, the bus timing model).
+2. SPEC.md: the card's contract. Changed last session: §2.3 defines video
+   timing in dots, lines and frames (800 × 525); the v1 card's clock is
+   25.2 MHz / 60.00 Hz, and the model now runs at 25.2 MHz (Q-04).
+3. plans/outstanding-questions.md: concerns ranked by severity. Read Q-28
+   in full, especially its 2026-12-27 night notes: Fable's ranked fixes, the
+   diagnostic runs at 1.8 / 4.0 / 6.0 MHz, the profile, the timing model's
+   fit and predictions, and the bench plan. Also Q-04, Q-07 and Q-14 (new
+   decisions), and plans/roadmap.md's new "Now" section.
 
 Then summarize:
 
-- Where we left off. Last commit: 7522799, which passes make test and
-  builds with make fw. **Main is 13 commits ahead of origin, unpushed**
-  (7c352c2 .. 7522799): the clock wiring guide, SPEC v0.3, HOSTCLK, the
-  bench results, and the load and video fixes. Push only when the user
-  says so. The book is on branch `book` (bccd4a3, pushed).
-- What was proven on the bench (2026-12-27):
-  - The Elf II runs on the card's clock (GPIO 0 through U6's spare NOR
-    gate to bus pin 6, with A16 pulled; see `bringup/clock.html`).
-  - HOSTCLK matches CLKOUT and the scope at every step.
-  - LIFE-4's key 6 and its status bar work.
-  - LIFE-4 and OUT 2 run cleanly up to 6.46 MHz. busworst does not:
-    7.7 % of INPs wrong there, and the first T5 errors.
-  - A load armed with RUN up used to come out wrong. RUN's contacts bounce
-    on the way down, and the card took a bounce for RUN. The fix: the
-    load waits for /CLEAR to be low for 20 ms; tested clean.
-  - The stuck video: once, every line was late until a restart (a lost
-    frame commit). video.c now repairs the frame count; it has not
-    recurred, and the stall behind it is not found.
-- Open threads:
-  - Q-28's staging under about 1 µs: the main job for any clock above
-    about 3 MHz. One 6.46 MHz error was `staged 00, bus 10`: perhaps a
-    drive-time limit, not staging.
-  - Tested by the user at the end of the session: the bench app
-    `build/vdp-bench-v03b.exe` (Clear, console focus, the armed wording)
-    and several loads armed with RUN up, all without problems.
-  - Busworst errors after LIFE-4 that the console `p` cleared, but not
-    `r`? The user was to repeat this; there is no answer yet.
-  - Book (branch `book`): the user edits chapter by chapter. v0.3 makes
-    the chapters' banner text "COSMAC VDP v0.2  256K" and ch12's id.asm
-    VERSION/CAPS values stale.
-  - Later:
-    - the second Core2350B as the 6.4 MHz test host (wire-wrapped, no
-      solder);
-    - a 47 Ω series resistor at the clock gate's output;
-    - republish the emulator artifact;
-    - a LIFE-4 PR back to cosmac-color-life.
-- First thing to be ready to discuss: what's outstanding, starting with
-  pushing main and how to attack Q-28's staging time.
+- Where we left off. Last commit: see `git log -1` (a session wrap after
+  0eb4b95); make test passes, make fw builds. **Main is 8 commits ahead of
+  origin, unpushed** (fbdd85c .. 0eb4b95, plus the wrap): push only when
+  the user says so.
+- What the bench showed (2026-12-27 night, busworst): every wrong INP was
+  late (staging), none was a drive fault. Q-28's (f) is answered. The cost
+  is spread over the whole path, ~394 CPU cycles (~1.56 us) from service
+  entry to the answer staged. The line tick is not the cause. 6.0 MHz:
+  16.6 % of INPs wrong; 4.0: 0.09 %; 1.8: 0.
+- Built overnight, **not yet run on the card** (build/fw/cosmac_vdp.uf2):
+  - the lean bus path (3266929): the PIO interrupt only applies and stages;
+    the line doorbell below it, at priority 0x40;
+  - `vdp_bus_cycle()` (5bd8714).
+  - The timing model predicts busworst clean to 5 MHz and ~0.1-0.3 % at
+    6-6.46 MHz, with T1/T2 (select, then read) left over. A DMA lookup for
+    selects (fix 5) would make it clean to 8 MHz.
+- First thing: the bench run in Q-28's last note: busworst at 4.0, 5.0,
+  6.0 and 6.46 MHz (`c`, a minute or two, `s`), then LIFE-4 and out2 at
+  6.46 for regressions. Compare with the predictions; then decide on fix 5,
+  fix 2 (blit steps with interrupts off, up to 1.8 us) or the spec's
+  guaranteed clock. 6.4 MHz has no source; the old plan was 8 MHz, and
+  5 V 1802s reach 7-10 MHz (Q-14).
+- Other open threads:
+  - Sprites are wanted, not deferred (Q-07): spec first.
+  - The book (branch `book`) is a roadmap task: the user edits chapter by
+    chapter. v0.3 made the banner text and ch12's id.asm values stale.
+  - How fast the Elf's own 1802 goes (Q-14).
+  - Busworst errors after LIFE-4 that `p` cleared but `r` didn't: not
+    repeated yet.
 
 Working notes:
-- The user's Elf is an AVI ELF II: no toggle switches, a 4-digit address
-  display. The clock is now the card's: the Elf boots at 1.8 MHz, and the
-  console's + / - step it.
-- Scope: a Rigol at 192.168.1.183:5555 (SCPI). Use `tools/scope-shot.ps1`,
-  or raw SCPI from the container. Open a fresh connection after a "measure
-  error!".
-- PIO2 is full (bus_dmaload takes 31 of 32 instructions), so check
-  `pio_can_add_program`: `pio_add_program` fails without stopping.
-- The bench app's exe may be locked on Windows while it runs: copy to a
-  new name.
-- Commit as you go and note what is untested. Spec changes are the
-  user's call.
+- The user's Elf is an AVI ELF II on the card's clock (boots at 1.8 MHz;
+  the console's + / - step it). The user pastes `s` output from the card's
+  console. The new firmware's `s` prints the staging by path, TPB to entry
+  and entry to staged, wrong INPs as late or never staged, and a profile
+  line. The profile's segments now: to the word, word + checks, applying +
+  the answer, staging, checker + meters, the whole PIO handler.
+- The timing model's costs are fitted, not measured one for one. Its `pre`
+  is ~0.58 of the profile's figure, so scale estimates by that. Refit with
+  the new run's numbers (the fit scripts were throwaway; `busworst()` in
+  tools/q28-timing.mjs is the harness).
+- PIO0 is full (32/32), PIO1 has 15 free, PIO2 1 free: fixes 4 and 5 need
+  room made (Fable: move tpb_count or bus_fetch).
+- Commit as you go and note what is untested. Spec changes are the user's
+  call.
 
 Don't propose code yet. After your summary, ask me how to proceed.

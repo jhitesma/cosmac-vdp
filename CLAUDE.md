@@ -22,7 +22,9 @@ module); the spec is the contract and hardware conforms to it.
   every line of those runs and on random layer setups, the blitter in
   steps against running it at once (each step within its budget: on the
   card a step runs with interrupts off), `busworst.asm` on the model's
-  Elf with gaps 00 as a DMA load leaves them (no errors), bring-up wiring
+  Elf with gaps 00 as a DMA load leaves them (no errors), and with the
+  card's bus timing (`model/cardtiming.js`, fitted to the bench, Q-28;
+  `node tools/q28-timing.mjs` sweeps clocks and designs), bring-up wiring
   and bus-card netlist checks, that their SVGs are current, the reference model's
   unit tests, and the conformance suite). Run it before every commit; CI runs the same thing and
   also builds the firmware.
@@ -236,7 +238,8 @@ module); the spec is the contract and hardware conforms to it.
   stage 1 test pattern, now only for `bringup/testpattern.png`. `test/`
   host tests.
 - `model/` the JavaScript reference model (ES modules, no dependencies):
-  `vdp.js` the card (SPEC.md v0.3), `machine.js` an 1802 host with the card
+  `vdp.js` the card (SPEC.md v0.3), `cardtiming.js` a timing model of the
+  v1 card's bus service (when each INP's answer is staged, Q-28), `machine.js` an 1802 host with the card
   on ports 2/3, `fonts.js` generated power-on fonts, `cpu1802.js` the CPU,
   `test/` unit tests, `emma/` the Emma 02 comparison
   (`shim.cpp` stubs Emma's GUI; `extract.py` copies its CPU code at build
