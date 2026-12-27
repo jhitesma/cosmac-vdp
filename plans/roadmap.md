@@ -25,7 +25,8 @@ Q-18) waits until the firmware meets SPEC §3.2's bus timing:
 1. Back-to-back accesses at the host's top clock (Q-28): a diagnostic
    build to find where the staging time goes, then the fixes, measured
    with busworst at each CLKOUT step; then the spec's guaranteed clock,
-   decided from the data (6.4 MHz has no source; the old plan was 8 MHz).
+   decided from the data (6.4 MHz: likely an average 1802's reach at 5 V,
+   Q-14; the old plan was 8 MHz).
 2. How fast the Elf's own 1802 goes before it fails (Q-14).
 3. **Sprites** (Q-07, registers 0x80-0xBF): wanted, not deferred. Spec
    first, then the model, then the firmware.

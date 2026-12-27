@@ -35,8 +35,9 @@ Then summarize:
   6.0 and 6.46 MHz (`c`, a minute or two, `s`), then LIFE-4 and out2 at
   6.46 for regressions. Compare with the predictions; then decide on fix 5,
   fix 2 (blit steps with interrupts off, up to 1.8 us) or the spec's
-  guaranteed clock. 6.4 MHz has no source; the old plan was 8 MHz, and
-  5 V 1802s reach 7-10 MHz (Q-14).
+  guaranteed clock. 6.4 MHz is probably where an average 1802 runs at
+  5 V (the user's reading of the overclocking data, Q-14); the old plan
+  was 8 MHz.
 - Other open threads:
   - Sprites are wanted, not deferred (Q-07): spec first.
   - The book (branch `book`) is a roadmap task: the user edits chapter by

@@ -2122,15 +2122,18 @@ board with a fast 1802 or a bus generator.
 **Action:** settle with Q-04 and Q-13 in SPEC v0.3; measure when hardware exists.
 **2026-12-27 (user): where 6.4 MHz came from.** The target in the
 first spec (v0.1, acbcf49, 2026-12-02, written from cosmac-color-life's
-video plans) has no recorded source; LIFE-4 there planned on an 8 MHz
-clock, which others have overclocked 1802s to. Herb Johnson's pages
-(retrotechnology.com/memship/1802_speed_tests.html and
-1802ACT_tests.html) do not mention 6.4 MHz: they report Harris
-CDP1802ACEs at 8-10 MHz at 4.5 V and some at 12 MHz at 5.0 V
-(Membership Card), Ian May's 18 chips at 6.7-8.9 MHz reliable at 5 V
-(EElf, on-chip oscillator), and an 1806 to ~14.7 MHz at 5 V. So 6.4 MHz
-is neither the plan's 8 MHz nor a 5 V rating (SPEC §4.7: 1802A 3.2 MHz,
-1802BC 5 MHz); the number the spec guarantees is open (Q-28).
+video plans) does not record how it was chosen. LIFE-4 there planned on
+an 8 MHz clock, which others have overclocked 1802s to, using Herb
+Johnson's pages (retrotechnology.com/memship/1802_speed_tests.html and
+1802ACT_tests.html). They report Harris CDP1802ACEs at 8-10 MHz at
+4.5 V and some at 12 MHz at 5.0 V (Membership Card), Ian May's 18 chips
+at 6.7-8.9 MHz reliable at 5 V (EElf, on-chip oscillator), and an 1806
+to ~14.7 MHz at 5 V. The user's reading: 6.4 MHz was probably picked
+from that data as a clock an average 1802 is likely to reach at the
+normal 5 V, short of the plan's 8 MHz; it sits just under the slowest of
+Ian May's chips, which fits. It is above the data sheets' 5 V ratings
+(SPEC §4.7: 1802A 3.2 MHz, 1802BC 5 MHz); the number the spec
+guarantees is open (Q-28).
 **2026-12-27 (user):** wants to find how fast the Elf's 1802 actually runs before it fails (the card's CLKOUT steps it; LIFE-4 and OUT 2 ran clean at 6.46 MHz, the top step so far, on a 1802ACE rated 3.2 MHz at 5 V). Separate from what the card guarantees (Q-28).
 
 ## ⚪ Minor
