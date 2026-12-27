@@ -106,6 +106,12 @@ export function assemble(src) {
     parsed.push([n, raw, mn, label, op]);
   });
 
+  const seen = new Map();   // a name defined twice is an error: the later one would silently win (Q-10)
+  for (const [n, , , label] of parsed) {
+    if (label === null) continue;
+    if (seen.has(label)) throw new Error(`line ${n}: ${label} already defined on line ${seen.get(label)}`);
+    seen.set(label, n);
+  }
   let out, listing;
   for (const pas of [1, 2]) {
     let pc = 0; out = new Map(); listing = [];

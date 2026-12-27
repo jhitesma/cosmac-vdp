@@ -50,7 +50,13 @@ const cases = {
   'unknown mnemonic': '        FOO  1\n',
   'undefined symbol': '        LDI  nothere\n',
   'overlap': '        .db 1\n        .org 0\n        .db 2\n',
+  'label defined twice': 'a:      NOP\n        BR   a\na:      NOP\n',
+  'label and = with one name': 'a = 5\na:      NOP\n',
+  'name set twice by =': 'a = 5\na = 6\n',
 };
+for (const name of ['label defined twice', 'label and = with one name', 'name set twice by =']) {
+  test(`${name} is an error`, () => assert.match(js(cases[name]).error, /already defined on line/));
+}
 for (const [name, src] of Object.entries(cases)) {
   test(`same result as asm1802.py: ${name}`, () => assert.deepEqual(js(src), python(src)));
 }

@@ -47,6 +47,11 @@ def assemble(src):
         mn = parts[0].upper() if parts else None
         op = parts[1].strip() if len(parts) > 1 else ''
         parsed.append((n, raw, mn, label, op))
+    seen = {}   # a name defined twice is an error: the later one would silently win (Q-10)
+    for n, raw, mn, label, op in parsed:
+        if label:
+            if label in seen: raise ValueError(f'line {n}: {label} already defined on line {seen[label]}')
+            seen[label] = n
     for pas in (1, 2):
         pc = 0; out = {}; listing = []
         for n, raw, mn, label, op in parsed:

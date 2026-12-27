@@ -219,6 +219,7 @@ ring and the HDMI breakout face down left no room for wires: R1-R8 are
 wired lead to lead, and keeping them from shorting was "really difficult".
 Stage 2 (three ICs, about 40 more wires) on the same perfboard
 would be much worse; how to build it is open (see Q-17).
+**Resolved 2026-12-27 (user):** the card is up and running on the Elf II (video, bus, loaders, host clock); nothing left to prove for bring-up. The build method question went to Q-17/Q-18, both parked.
 
 ### Q-03 · Host connections for the user's three machines
 Spec §3.3 lists the adapters. Still to confirm from schematics:
@@ -252,6 +253,7 @@ unattended tests: reset, load, run, single-step, flip RUN (today a test
 needs someone at RUN; the bench agent can only reach the card). Free GPIO
 for it: 0/1 (the UART is gone), 45-46 (Q-21); more needs an expander.
 Not started.
+**Decided 2026-12-27 (user):** a nice-to-have, not a need. RUN is a switch on the Elf II, not a button, and the Elf is not to be modified for it, so no remote RUN.
 
 ### Q-15 · Elf II bus card (stage 2 bring-up)
 Designed 2026-12-03: `bringup/BUSCARD.md`, netlist `bringup/buscard.py`,
@@ -702,6 +704,7 @@ once per 8 instructions and can't see it; the host tests check results,
 not timing. **Action:** a worst-case bus test program from the spec
 (back-to-back OUT/INP), then find what delays the service (the service
 pin on the scope).
+**Resolved 2026-12-27 (user):** stage 2 works on the Elf II. Its last open item, the worst-case bus test and the service delay, is `busworst.asm` and lives on in Q-28.
 
 ### Q-16 · cosmac-loader on the card, and the chip-down PCB
 **Decided 2026-12-04 (user):** the card carries
@@ -745,6 +748,7 @@ bit timing from a timer alarm. The unmodified `cosmac-load send` drove a
 host build of it over a pty: 135/135 bytes (stage 2 + qblink) arrived as
 the tool computed them. Still open: a hardware test on the Elf II; the USB
 IDs are the SDK's (2E8A:0009) until we get a PID of our own.
+**Resolved 2026-12-27 (user):** stale. The RP2350's loader (the EF-line bridge, `src/loader.c`) has loaded programs on the Elf II since 2026-12-11 (Q-15), and the DMA loader (Q-19) since; both are used all the time. Left over, minor: the USB IDs are still the SDK's (2E8A:0009).
 
 ### Q-17 · AVI Elf II card PCB (rev A)
 **On the `elf2-card` branch, parked (2026-12-05):** routed, DRC clean,
@@ -890,6 +894,7 @@ Open:
   - Also kept: JP1/JP2 (/INT, /FLAG out), JP5 (reset with the host), D1/D2
     (USB or bus power), the port select (now a header), the buffers, PSRAM
     (the card's own memory).
+**2026-12-27 (user):** still parked until the hardware is proven and the firmware meets the spec (Q-28).
 
 ### Q-18 · Through-hole bring-up PCB
 Stage 1 on perfboard was hard to wire (Q-02, 2026-12-06), so stages 1 and 2
@@ -934,6 +939,7 @@ assembled ($88.33 shipped, before coupons). Parked: the stripboard build
 goes on. The `elf2-card` branch's SW3 footprint (DSIC03LS) has a courtyard
 smaller than its pads (±3.10 against ±5.45 mm): fix before ordering
 (Q-17).
+**2026-12-27 (user):** parked with Q-17, until the firmware meets the spec.
 
 ### Q-27 · Late lines during blits (the bus service runs too long)
 Raised 2026-12-20, on hardware: during `out2.asm` the card reports tens of
@@ -1090,6 +1096,7 @@ model drift by 0.1 %: settle which one the spec means.
 2 (build `-DVDP_SYS_MHZ=126` for the stock voltage and half the render
 time); still 25.2 MHz / 60 Hz. PSRAM is unused: VRAM is 256 KB of SRAM
 (about 80 KB of SRAM left).
+**Decided 2026-12-27 (status):** the clock plan is done: clk_sys 252 MHz at 1.20 V, clk_hstx 126 MHz (CLAUDE.md). "PSRAM is unused" is stale: it holds the DMA load's 64 KB image (`dmaload.c`, `__uninitialized_psram`), set up in `main.c` at up to 90 MHz; VRAM is still SRAM. **Still open, a spec question (the user's call):** SPEC §1's table and §2.3 say 59.94 Hz / 25.175 MHz (CEA-861) while `dvi.c` makes 60.00 Hz / 25.2 MHz (VESA DMT). Either the spec says what the card makes, or the spec allows both.
 
 ### Q-20 · The stripboard as an Elf II slot card (edge fingers)
 Raised 2026-12-06 (user): the 41 × 34 stripboard fits an AVI Elf II slot:
@@ -1668,6 +1675,7 @@ defined twice. The later definition silently wins, so ARTILLERY's routine
 assembled without an error and ran wrong. **Action:** make a second
 definition an error in `tools/asm1802.py` and `model/asm1802.js` together
 (a test keeps them byte-identical), then reassemble every example.
+**Resolved 2026-12-27 (labels):** a name defined twice (a label, or `NAME = EXPR`) is now an error in `tools/asm1802.py` and `model/asm1802.js` ("X already defined on line N"), tested in `model/test/asm1802.test.js`. Every `.asm` in the repo was assembled: only `out2.asm` had one, two `bx:` return stubs, each used only after its own definition (so it assembled right); the second is now `brx`, the same bytes.
 
 ### Q-05 · Spec v0.1 review
 `SPEC.md` is a draft. **Action:** user review; settle anything that changes
@@ -2047,6 +2055,7 @@ machine cycle; guarantee 6.4 MHz; let each card report the host clock it has
 been verified at (read-only register or CAPS field). Measure on the bring-up
 board with a fast 1802 or a bus generator.
 **Action:** settle with Q-04 and Q-13 in SPEC v0.3; measure when hardware exists.
+**2026-12-27 (user):** wants to find how fast the Elf's 1802 actually runs before it fails (the card's CLKOUT steps it; LIFE-4 and OUT 2 ran clean at 6.46 MHz, the top step so far, on a 1802ACE rated 3.2 MHz at 5 V). Separate from what the card guarantees (Q-28).
 
 ## ⚪ Minor
 

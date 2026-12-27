@@ -468,7 +468,7 @@ wch:    LDA  RF
 
 ; bar (RB, engine): RD = VRAM address bits 0-15 (bits 16-23 are 0), RE.0 = colour:
 ; send the 13-byte gradient of that colour there.
-bx:     SEP  R3
+brx:    SEP  R3
 bar:    GLO  RE
         SHL
         SHL
@@ -508,7 +508,7 @@ bar:    GLO  RE
         OUT  DATA
         OUT  DATA
         SEX  R2
-        BR   bx
+        BR   brx
 
 ; poll (R1, vector balls): count a vertical blank if one has happened since
 ; the last poll. IRQ_STATUS bit 0 latches at each one (interrupts stay off),
