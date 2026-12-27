@@ -62,7 +62,8 @@ def strip_svg(x0, y0, x1, y1, step, copper=False):
     X = (lambda x: (x1 - x + 1.6) * U) if copper else (lambda x: (x - x0 + 1.6) * U)
     Y = lambda y: (y - y0 + 1.4) * U
     w, h = X(x1 + 1), Y(y1 + 1) + (U if step in ('tails', 'wires') else 0)
-    w = max(w, X(x0 - 1)) if copper else w
+    w = max(w, X(x0 - 2)) if copper else w
+    h += U * .6 if copper else 0
     s = ['<svg viewBox="0 0 %d %d" role="img" aria-label="Stripboard around U6, %s side, strips %d to %d and holes %d to %d">'
          % (w, h, 'copper' if copper else 'parts', x0 + 1, x1 + 1, y0 + 1, y1 + 1)]
     s.append('<rect width="100%%" height="100%%" fill="var(--soft)"/><rect x="%d" y="%d" width="%d" height="%d" rx="6" fill="var(--board)"/>'
@@ -97,10 +98,9 @@ def strip_svg(x0, y0, x1, y1, step, copper=False):
             continue
         if copper:
             if ref == 'U6':
-                lo, hi = sorted((X(min(xs) - .45), X(max(xs) + .45)))
-                s.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="4" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4" opacity=".6"/>'
-                         % (lo, Y(min(ys) + .45) - .45 * U, hi - lo, Y(max(ys) - .45) - Y(min(ys) + .45) + .9 * U))
-                s.append('<text x="%.1f" y="%.1f" class="pl">U6 socket on the other side</text>' % ((lo + hi) / 2, Y(max(ys) + 1.1)))
+                lo, hi = sorted((X(min(xs) - .5), X(max(xs) + .5)))
+                s.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="8" fill="none" stroke="var(--out)" stroke-width="2.5" stroke-dasharray="7 4"/>'
+                         % (lo, Y(min(ys) - .5), hi - lo, Y(max(ys) + .5) - Y(min(ys) - .5)))
         elif ref in BG.CHIPS:
             s.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="4" fill="#26292d" opacity=".9"/>'
                      % (X(min(xs) - .45), Y(min(ys) + .45), X(max(xs) + .45) - X(min(xs) - .45), Y(max(ys) - .45) - Y(min(ys) + .45)))
@@ -112,11 +112,15 @@ def strip_svg(x0, y0, x1, y1, step, copper=False):
             s.append('<text x="%.1f" y="%.1f" class="pl">%s</text>' % (X((xs[0] + xs[-1]) / 2), Y((ys[0] + ys[-1]) / 2 - .35), ref))
         for xy in p.values():
             if x0 <= xy[0] <= x1 and y0 <= xy[1] <= y1:
-                s.append('<circle cx="%.1f" cy="%.1f" r="5" fill="#d9b979" stroke="#6b5a32" stroke-width="1"/>' % (X(xy[0]), Y(xy[1])))
+                if copper:
+                    big = ref == 'U6'
+                    s.append('<circle cx="%.1f" cy="%.1f" r="%d" fill="#cfd3d6" stroke="#2a2f33" stroke-width="%s"/>' % (X(xy[0]), Y(xy[1]), 8 if big else 6, 2 if big else 1))
+                else:
+                    s.append('<circle cx="%.1f" cy="%.1f" r="5" fill="#d9b979" stroke="#6b5a32" stroke-width="1"/>' % (X(xy[0]), Y(xy[1])))
     # U6 pin labels for gate 3
     for pin, xy, lab in (('8', Y3, '8 3Y'), ('9', A3, '9 3A'), ('10', B3, '10'), ('11', C3, '11')):
         if copper:
-            s.append('<text x="%.1f" y="%.1f" class="pn" style="fill:var(--ink)">%s</text>' % (X(xy[0]), Y(xy[1] - .55), lab))
+            s.append('<text x="%.1f" y="%.1f" class="new" style="font-size:10px">%s</text>' % (X(xy[0]), Y(xy[1] + .72), pin))
             continue
         s.append('<text x="%.1f" y="%.1f" class="pn">%s</text>' % (X(xy[0]), Y(xy[1] + .62), lab))
     # the change
@@ -126,9 +130,23 @@ def strip_svg(x0, y0, x1, y1, step, copper=False):
         s.append('<polyline points="%s" fill="none" stroke="var(--cut)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="9 6"/>' % d)
         for e in (LINK['a'], LINK['b']):
             s.append(ring(X(e[0]), Y(e[1]), 'var(--cut)'))
+    if copper:
+        for l in links:
+            for e in (l['a'], l['b']):
+                if x0 <= e[0] <= x1 and y0 <= e[1] <= y1 and (l is not LINK or step == 'unsolder' or tuple(e) != tuple(LINK['b'])):
+                    s.append('<circle cx="%.1f" cy="%.1f" r="6" fill="#cfd3d6" stroke="#2a2f33" stroke-width="1"/>' % (X(e[0]), Y(e[1])))
+        if x0 == 0:
+            s.append('<text x="%.1f" y="%.1f" class="wl" text-anchor="middle" transform="rotate(90 %.1f %.1f)">board edge (strip 1)</text>'
+                     % (X(-.9), Y((y0 + y1) / 2), X(-.9), Y((y0 + y1) / 2)))
+        s.append('<text x="%.1f" y="%.1f" class="pl" style="font-size:12px">&#8595; slot fingers further down</text>' % (X((x0 + x1) / 2), Y(y1 + 1.1)))
+    if step == 'unsolder':
+        e = LINK['b']
+        s.append(ring(X(e[0]), Y(e[1]), 'var(--cut)'))
+        s.append('<text x="%.1f" y="%.1f" class="wl" text-anchor="middle">unsolder</text>' % (X(e[0]), Y(e[1] - .7)))
     if step in ('tails', 'wires'):
         for xy, col, lab, dx in ((HA, 'var(--in)', 'A: from GPIO 0', -1), (HY, 'var(--out)', 'Y: to CLOCK', 1)):
             ex, ey = X(xy[0]) + 3.4 * U * dx * (-1 if copper else 1), Y(xy[1] + 4.2)
+            ex = min(max(ex, 3 * U), w - 3 * U)
             s.append('<path d="M%.1f %.1f C %.1f %.1f, %.1f %.1f, %.1f %.1f" fill="none" stroke="var(--ink)" stroke-width="8" stroke-linecap="round"/>'
                      % (X(xy[0]), Y(xy[1]), X(xy[0]), Y(xy[1] + 2), ex, ey - U, ex, ey))
             s.append('<path d="M%.1f %.1f C %.1f %.1f, %.1f %.1f, %.1f %.1f" fill="none" stroke="%s" stroke-width="4.5" stroke-linecap="round"/>'
@@ -146,18 +164,18 @@ def ring(cx, cy, col):
             '<circle cx="%.1f" cy="%.1f" r="13" fill="none" stroke="%s" stroke-width="3"/>' % (cx, cy, cx, cy, col))
 
 
-def module_svg():
-    """The Core2350B's top two pad rows on the perfboard, parts side."""
+def module_svg(back=False):
+    """The Core2350B's top two pad rows on the perfboard, from the parts side or (mirrored) the back."""
     V = 40
     s = ['<svg viewBox="0 0 %d %d" role="img" aria-label="The Core2350B module on the perfboard, its top two rows of pads; GPIO 0 is the second pad from the left in the top row">' % (V * 11 + 20, V * 4.2)]
     s.append('<rect width="100%" height="100%" fill="var(--perf)"/>')
-    s.append('<rect x="%d" y="%d" width="%d" height="%d" rx="8" fill="#1d1f22"/>' % (V * .45, V * .55, V * 10.1, V * 3.6))
-    s.append('<text x="%d" y="%d" class="mod">Core2350B (USB-C edge at the top). GPIO 0: column 2, row 1</text>' % (V * 5.5, V * 3.75))
+    s.append('<rect x="%d" y="%d" width="%d" height="%d" rx="8" fill="%s"/>' % (V * .45, V * .55, V * 10.1, V * 3.6, '#3a3226' if back else '#1d1f22'))
+    s.append('<text x="%d" y="%d" class="mod">%s</text>' % (V * 5.5, V * 3.75, 'From the back, USB-C edge at the top: GPIO 0 is 2nd from the right' if back else 'Parts side, USB-C edge at the top: GPIO 0 is 2nd from the left'))
     for r in range(2):
         for c, v in enumerate(CORE[r]):
             if v is None:
                 continue
-            cx, cy = V * (c + 1), V * (r + 1.3)
+            cx, cy = V * ((10 - c) if back else (c + 1)), V * (r + 1.3)
             on = (c, r) == GPIO0
             s.append('<circle cx="%.1f" cy="%.1f" r="%d" fill="%s" stroke="#6b5a32"/>' % (cx, cy, 9 if on else 7, '#f0c040' if on else '#c9a85e'))
             s.append('<text x="%.1f" y="%.1f" class="pad">%s</text>' % (cx, cy + (24 if r else -14), html.escape(v)))
@@ -192,28 +210,33 @@ def a16_svg():
 
 
 # ------------------------------------------------------------------ steps
-WIN = (max(0, HA[0] - 7), A3[1] - 4, HA[0] + 5, A3[1] + 6)
+WIN = (0, A3[1] - 4, HA[0] + 4, A3[1] + 6)
 STEPS = [
     ('prep', 'Before you start', None, [
-        'Elf off, the card out of its slot and unplugged from USB.',
+        'Elf off and the card unplugged from USB. Leave the jumpers between the perfboard and the stripboard connected throughout: nothing here needs one moved.',
         'The card runs the normal build (<code>cosmac_vdp.uf2</code> from 79e7cb4 on). It already drives a clock on GPIO 0 from boot, 1.787 MHz, and the console status line shows <code>host clock out (GPIO 0, Q-13): 1787 kHz (+ / -)</code>. No firmware change is needed.',
         'Rule for the whole job: <b>never drive CLOCK with A16 in its socket.</b> A16 drives that net itself.',
     ]),
-    ('link', 'Lift the ground link to 3A', 'link', [
-        'This is the GND link from <b>%s</b> to <b>%s</b>, %d mm, drawn dashed red. It holds U6 pin 9 (gate 3\'s input A) at ground.' % (sh(LINK['a']), sh(LINK['b']), LINK['mm']),
-        'Desolder both ends and take it out. It lies on top of the links to pins 10 and 11 (U6 3B and 3C); leave those two in. With 3B and 3C at ground, the gate\'s output is the inverse of 3A, which is all a clock needs.',
+    ('link', 'Take out the ground link to 3A', 'link', [
+        'This is the GND link from <b>%s</b> to <b>%s</b>, %d mm, drawn dashed red (parts side). It holds U6 pin 9, gate 3\'s input A, at ground. It is the top link of three that run to U6 pins 9, 10 and 11; the other two stay.' % (sh(LINK['a']), sh(LINK['b']), LINK['mm']),
+        'The jumpers to the perfboard can stay plugged in for all of this: lift the stripboard out of its slot and turn it over in place, with the jumpers trailing.',
+        '<b>Copper side:</b> unsolder only the end at <b>%s</b>, found as in the next drawing. Then, on the parts side, pull that end up and snip the link off flush at its other end, %s. Nothing else on strip 2 needs finding from underneath. (Snipping both ends flush from the parts side, with no iron at all, does the same job: the stub left in strip 8 is on 3A\'s net and harmless.)' % (sh(LINK['b']), sh(LINK['a'])),
         '<b>Check:</b> U6 pin 9 no longer beeps to GND. Pins 10 and 11 still do.',
     ]),
-    ('tails', 'Two pigtails on the copper side', 'tails', [
-        'Turn the board over. Solder a short insulated wire (a pigtail, 10-15 cm, ending in a Dupont female or male end) to the copper of <b>%s</b>, on U6 pin 9\'s piece of strip: this is <b>A</b>, the gate\'s input. Solder a second one to <b>%s</b>, on U6 pin 8\'s strip: this is <b>Y</b>, the 5 V clock out.' % (sh(HA), sh(HY)),
-        'Both holes are the ones just below the pins, under U6\'s socket, so nothing on the parts side uses them; the row above, where the old link ended, has the N2 and N2_N links lying over it. Tack the wire to the pad (or poke its end into the hole from the copper side), keep the joint low, and run the wires away from the slot edge. The board goes back in a slot, so nothing may stand off far enough to touch the next card.',
-        'Nothing on the module is soldered: the far ends go on by wire-wrap or Dupont.',
-        '<b>Check:</b> A beeps to U6 pin 9 and Y to U6 pin 8, and A, Y and GND don\'t beep to each other.',
+    ('find', 'Finding the joints from the copper side', 'unsolder', [
+        'Turn the board over sideways, like a page, so the slot fingers stay at the bottom. Left and right swap: strip 1 is now at the <b>right</b> edge, and holes still count from the top.',
+        'The landmark is <b>U6\'s 14 joints</b>: a block of two rows of seven, the only chip near the right-hand edge at this height. Its top row is hole 17, its bottom row hole 20. Seen from this side, the <b>top-left joint of the block is pin 8</b> (strip 9) and the <b>next one to its right is pin 9</b> (strip 8). On strips 5 to 9, between the two rows, the copper is drilled out at hole 19, and above the block it is drilled at hole 15.',
+        'The link end to unsolder is the joint <b>directly above pin 9</b>, at hole 16, squeezed between pin 9\'s joint and the drilled cut at hole 15.',
     ]),
-    ('gpio', 'GPIO 0 to pin A', 'module', [
-        'On the perfboard, GPIO 0 is the module\'s top row, second pad from the left (perfboard column %d, row %d), between the corner GND and VB. Wrap one wire on it (if J4 is fitted, its pin 1 is the same net) and join it to the A pigtail with Dupont ends.' % (GPIO0[0] + 1, GPIO0[1] + 1),
-        'Keep it short and away from the HDMI wires. It carries at most 6.4 MHz into one CMOS input, so 20-25 cm is fine.',
-        '<b>Check:</b> the module\'s GPIO 0 pad beeps to U6 pin 9.',
+    ('tails', 'Two pigtails on the copper side', 'tails', [
+        'Still on the copper side, using the same block: solder a short insulated wire (10-15 cm, ending in a Dupont female or male end) into the hole <b>directly below pin 9\'s joint</b> (%s). This is <b>A</b>, the gate\'s input. Solder a second one into the hole <b>directly below pin 8\'s joint</b>, the top-left joint (%s). This is <b>Y</b>, the 5 V clock out. Below each of those holes is the drilled cut at hole 19: don\'t bridge to it.' % (sh(HA), sh(HY)),
+        'Both holes are under U6\'s socket, so nothing on the parts side uses them. Keep the joints low and run the wires out sideways, away from the slot fingers: the board goes back in a slot, so nothing may stand off far enough to touch the next card.',
+        '<b>Check:</b> A beeps to U6 pin 9\'s joint and Y to pin 8\'s, and A, Y and GND don\'t beep to each other.',
+    ]),
+    ('gpio', 'GPIO 0 to pigtail A', 'module', [
+        'GPIO 0 is the module\'s top row (the USB-C edge), next to the corner GND pin. On the parts side it is the 2nd pin from the left; <b>from the back of the perfboard, where your wire-wrap tails are, it is the 2nd from the right</b> (drawn below, mirrored), with the corner GND on its right and VB on its left. If J4 is fitted, its pin 1 is the same net.',
+        '<b>Check before wrapping</b>, with the card on USB and booted: that tail reads about 1.6 V DC against GND on a meter (the 1.787 MHz clock, half the time at 3.3 V). The corner GND reads 0 and VB 5 V, so the three are easy to tell apart.',
+        'Wrap a wire on it and join it to pigtail A with Dupont ends. Keep it away from the HDMI wires; 20-25 cm is fine for at most 6.4 MHz into one CMOS input.',
     ]),
     ('scope', 'Prove the gate before it meets the Elf', 'wires-a', [
         'Card back in its slot, <b>A16 still in</b>, the Y pigtail\'s end taped or hanging free. Power the Elf; the card boots from the bus.',
@@ -227,6 +250,7 @@ STEPS = [
     ]),
     ('clock', 'Pin Y to CLOCK', 'wires', [
         'The Y pigtail (or a Dupont lead on it) to <b>A16\'s socket, pin 5</b>: a male end pushed into the socket. Pin 6 of an empty slot is the same net, if that is easier to reach; the stripboard\'s own fingers stop short of pin 6.',
+        'Why not through the edge connector: CLOCK is bus pin 6, and the card\'s fingers start at pin 8. Pin 6 would be strip 2, which is cut back at the corner cut-out, so it has no finger (the same reason +5 V comes in on the PWR wires). Pin 8, strip 3\'s finger, is /CLOCK, the 1802\'s crystal pin 39: the output of its own inverter, not something to drive.',
         'Ground is already shared through the card\'s PWR wires.',
     ]),
     ('run', 'First run at 1.79 MHz', None, [
@@ -246,9 +270,11 @@ def figure(kind):
     if kind == 'link':
         return strip_svg(*WIN, 'link'), 'Stripboard, parts side, around U6. The dashed red link comes out.'
     if kind == 'tails':
-        return strip_svg(*WIN, 'tails', copper=True), 'Copper side, mirrored: the strips run the same way, left and right swapped. The two pigtails go on the pads just below U6 pins 9 and 8.'
+        return strip_svg(*WIN, 'tails', copper=True), 'Copper side, mirrored: the two pigtails go in the holes just below U6 pins 9 and 8, the top-left two joints of its block.'
     if kind == 'module':
-        return module_svg(), 'The module\'s top pad rows on the perfboard. GPIO 0, ringed, is on the outer ring: an easy wrap.'
+        return module_svg(back=True), 'The perfboard from the back, mirrored: the module\'s top two rows of pins. GPIO 0 is ringed.'
+    if kind == 'unsolder':
+        return strip_svg(*WIN, 'unsolder', copper=True), 'Copper side, mirrored (strip 1 at the right edge). U6\'s 2 x 7 block of joints is the landmark; the ringed joint above pin 9 is the link end to unsolder.'
     if kind in ('wires', 'wires-a'):
         return strip_svg(*WIN, 'wires', copper=True), 'Copper side: GPIO 0 comes in on A; Y goes to CLOCK (only once A16 is out).'
     if kind == 'a16':
@@ -317,7 +343,7 @@ code,kbd{font:600 .92em ui-monospace,monospace;background:var(--soft);padding:1p
 <header class="top"><div class="in">
 <h1>The card clocks the Elf</h1>
 <p>Q-13's experiment, wired. The card already makes a clock on GPIO 0 (<code>hostclk.c</code>). U6's spare 74HC27 gate on the stripboard lifts it to 5 V, and with A16 pulled it becomes the AVI ELF II's CLOCK, stepped from 1.79 to 6.4 MHz from the card's console.</p>
-<p>One link out, two pigtails on the copper side, one wire from the module. Nothing is soldered to the module. Holes are named as in the stage 2 guide (bus.html): strip, then hole, counted from the top left of the parts side.</p>
+<p>One link out, two pigtails on the copper side, one wire from the module, and none of the 36 jumpers between the boards moved. Nothing is soldered to the module. Holes are named as in the stage 2 guide (bus.html): strip, then hole, counted from the top left of the parts side. Every soldering step says how to find its joint from the copper side, where you will be working.</p>
 <div class="meter"><i id="bar"></i></div><div id="status"></div>
 </div></header>
 <main><div class="in">
