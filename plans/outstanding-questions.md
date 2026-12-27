@@ -1923,6 +1923,9 @@ INPs none wrong (LIFE-4's reads are not back-to-back: busworst's would
 fail, Q-28). At 6.0 MHz (CLKOUT 60, measured 6000 kHz, twice the 1802's
 rating; the chip cold to the touch) still running: 110,904 INPs none wrong,
 staging 53 % over 1.4 us, the longest 4.46 us.
+At the top step, 6.46 MHz (CLKOUT 64, clk_sys / 39), still running:
+HOSTCLK 6461 kHz (every TPB seen, the 123 ns qualifier holds), 125,028
+INPs none wrong. Higher needs more steps in hostclk.c's table.
 **Idea logged 2026-12-05 (user), to settle before the card's design is
 final:** the card could also clock the AVI Elf II itself, since the clock is
 on its bus header: a jumper selects the card's clock, which defaults to the
