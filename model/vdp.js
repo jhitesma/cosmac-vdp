@@ -168,6 +168,20 @@ export class VDP {
     }
   }
 
+  // The byte an INP P would return now, without the read's side effects: what a
+  // card stages for its next INP (the firmware's vdp_peek_data). Used by the
+  // timing model (cardtiming.js); the host never sees it.
+  peekData() {
+    const a = this.sel;
+    switch (a) {
+      case R.VDATA0: return this.prefetch[0];
+      case R.VDATA1: return this.prefetch[1];
+      case R.HOSTCLK: return this.hostclk & 0xFF;
+      case R.PAL_DATA: return this.pal[this.regs[R.PAL_INDEX] * 3 + this.palSub];
+    }
+    return this.readReg(a);               // the others have no side effects
+  }
+
   readReg(a) {
     const g = this.regs;
     if (a <= 3) return 'CVDP'.charCodeAt(a);

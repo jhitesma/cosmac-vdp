@@ -20,8 +20,14 @@ export class Machine {
   // serial text and Tektronix 4014 graphics); off for the conformance suite.
   // cardClock: the 1802 runs from the card's CLKOUT (SPEC §4.7), at the speed CLKOUT asks
   // for (1.8 MHz from power-on), and clockHz follows it.
+  // timing: a CardTiming (cardtiming.js): INPs on port P are answered as the card's bus
+  // service would have staged them by then, not at once (Q-28); inpWrong counts those
+  // that differ from the reference answer.
   constructor({ clockHz = 1_789_773, flagEF = 2, intWired = true, vdp = {}, host = null, qterm = false,
-                cardClock = false } = {}) {
+                cardClock = false, timing = null } = {}) {
+    this.timing = timing;
+    this.inpWrong = 0;
+    this.inpCard = 0;
     this.host = host;
     this.clockHz = clockHz;
     this.flagEF = flagEF;
@@ -43,10 +49,14 @@ export class Machine {
       write: (a, v) => { mem[a] = v; },
       out: (n, v) => {
         vdpRef.out(n, v);
+        if (this.timing && (n === vdpRef.port || n === vdpRef.port + 1))
+          this.timing.arrive(this.nsAt(this.cpu.cycles + 1 + 6.5 / 8), vdpRef.peekData(),
+                             n === vdpRef.port ? 'outData' : 'select');
         if (this.host?.out) this.host.out(n, v);
         if (this.io) this.io('out', n, v);
       },
       inp: n => {
+        if (this.timing && (n === vdpRef.port || n === vdpRef.port + 1)) return this.timedInp(n);
         let v = vdpRef.inp(n);
         if (v === undefined && this.host?.inp) v = this.host.inp(n);
         const b = v === undefined ? 0xFF : v;   // nothing else on the bus: it floats high here
@@ -58,6 +68,28 @@ export class Machine {
   }
 
   load(bytes, at = 0) { this.mem.set(bytes, at); }
+
+  // ns since power-on at a machine cycle count (fractions for clocks within the cycle)
+  nsAt(c) { return (this.usBase || 0) * 1000 + (c - (this.cycBase || 0)) * 8e9 / this.clockHz; }
+
+  // An INP to the card with the timing model: N appears half a clock into the execute
+  // cycle; the card answers with what it had staged by then. The read's side effects
+  // happen as the card applies it (here at once: the model's state runs ahead, and the
+  // staged answers carry the time each was staged).
+  timedInp(n) {
+    const v = this.vdp, t = this.timing;
+    const live = v.inp(n);
+    let b = live;
+    if (n === v.port) {
+      this.inpCard++;
+      const s = t.answer(this.nsAt(this.cpu.cycles + 1 + t.p.readClk / 8));
+      if (s !== undefined) b = s;
+      if (b !== live) this.inpWrong++;
+    }
+    t.arrive(this.nsAt(this.cpu.cycles + 1 + 6.5 / 8), v.peekData(), n === v.port ? 'inpData' : 'inpStatus');
+    if (this.io) this.io('inp', n, b);
+    return b;
+  }
 
   // A new host clock from here on (the card's CLKOUT, SPEC §4.7). Time already run keeps
   // its old rate: us() counts it from a base.
