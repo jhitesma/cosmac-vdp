@@ -80,7 +80,6 @@ static bool lat_held;               // the last service left cycles behind a bli
 // service, of a line doorbell's, by a later drain of either (it landed
 // while the service ran), or by another caller (a blit's end, a lend).
 enum { PATH_PIO, PATH_BELL, PATH_TRAIL, PATH_OTHER };
-static uint8_t svc_src = PATH_OTHER;    // who called service()
 static uint8_t svc_path = PATH_OTHER;   // the path of the drain running now
 static uint32_t svc_t;                  // service()'s entry stamp
 static uint32_t wait_bound[6];          // TPB -> entry bins in ticks (lag taken off)
@@ -428,62 +427,75 @@ static inline void __not_in_flash_func(prof)(int k, uint32_t *at) {
 }
 
 // Apply the waiting cycles in order; true if one has to wait behind a blit.
+// The INP checker (Q-15 diagnostics): an INP P against what the card meant,
+// the answer staged before the cycle was applied (Q-28: it runs after the next
+// answer is staged, so it costs the host nothing)
+static void __not_in_flash_func(check_inp)(uint32_t w, uint32_t meant, uint32_t i) {
+    uint8_t want = (uint8_t)meant;
+    st.inp_checked++;
+    if (BUS_D(w) == want) return;
+    st.inp_wrong++;
+    st.wrong_got = BUS_D(w);
+    st.wrong_want = want;
+    st.wrong_staged = (uint8_t)staged;
+    if (drain_applied == 0) st.wrong_first++;
+    if (drain_ours) st.wrong_after_ours++;
+    uint32_t effect, ago;
+    if (was_staged(BUS_D(w), stamp_of(i), &effect, &ago)) {
+        st.wrong_late++;
+    } else {
+        st.wrong_never++;
+        st.never_got = BUS_D(w);
+        st.never_want = want;
+        st.never_effect = (uint16_t)effect;
+        st.never_ago_ns = ago == 0xFFFF ? 0xFFFFFFFF : lat_ns(ago) - STAMP_LAG_NS;
+    }
+}
+
+// Apply the waiting cycles in order; true if one has to wait behind a blit.
+// Each cycle's answer is staged as soon as it is applied, before anything
+// else (Q-28: the host's next INP can come 10 host clocks after its TPB,
+// 1.6 us at 6.4 MHz); the checks and the meters come after.
 static bool __not_in_flash_func(drain)(vdp_t *v) {
     uint32_t wr = ring_wr();
-    uint32_t waiting = (wr - rd) % RING_N;
-    if (waiting > st.ring_max) st.ring_max = waiting;
     drain_applied = 0;
     drain_ours = false;
     uint32_t pc = svc_c0;
     bool timing = prof_on && rd != wr;
     prof_on = false;
-    if (timing) prof(0, &pc);                   // 0: service() entry to its first drain's first word
+    if (timing) prof(0, &pc);                   // 0: entry to the first word
+    if (rd != wr) {
+        uint32_t waiting = (wr - rd) % RING_N;
+        if (waiting > st.ring_max) st.ring_max = waiting;
+    }
     while (rd != wr) {
-        uint32_t w = ring[rd];
+        uint32_t i = rd;
+        uint32_t w = ring[i];
         if (v->busy && !bus_event_now(v, w)) return true;
-        rd = (rd + 1) % RING_N;
-        st.cycles++;
+        rd = (i + 1) % RING_N;
+        bool was_busy = v->busy;
         bool starts = bus_starts_blit(v, w);
-        if (timing) prof(1, &pc);               // 1: the word read, the blit checks
         uint32_t busy = starts ? (uint32_t)BUS_ST_BUSY << 8 : 0;
         if (starts && inp_on) stage(bus_stage(v) | busy);
-        if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !v->busy) {
-            uint8_t want = vdp_peek_data(v);
-            st.inp_checked++;
-            if (BUS_D(w) != want) {
-                st.inp_wrong++;
-                st.wrong_got = BUS_D(w);
-                st.wrong_want = want;
-                st.wrong_staged = (uint8_t)staged;
-                if (drain_applied == 0) st.wrong_first++;
-                if (drain_ours) st.wrong_after_ours++;
-                uint32_t effect, ago;
-                if (was_staged(BUS_D(w), stamp_of(rd == 0 ? RING_N - 1 : rd - 1), &effect, &ago)) {
-                    st.wrong_late++;
-                } else {
-                    st.wrong_never++;
-                    st.never_got = BUS_D(w);
-                    st.never_want = want;
-                    st.never_effect = (uint16_t)effect;
-                    st.never_ago_ns = ago == 0xFFFF ? 0xFFFFFFFF : lat_ns(ago) - STAMP_LAG_NS;
-                }
-            }
-        }
-        if (timing) prof(2, &pc);               // 2: the INP checker
+        uint32_t meant = staged;                // what an INP here was answered from
+        if (timing) prof(1, &pc);               // 1: the word read, the blit checks
+        bool ours = bus_event(v, w);
+        if (timing) prof(2, &pc);               // 2: applying it
+        if (ours && inp_on) stage(bus_stage(v) | busy);
+        if (timing) prof(3, &pc);               // 3: the answer worked out and staged
+        // ---- the host has its answer: the rest is measuring
+        st.cycles++;
+        if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !was_busy && meant != 0xFFFFFFFF)
+            check_inp(w, meant, i);
         drain_applied++;
-        if (bus_event(v, w)) {
+        if (ours) {
             st.ours++;
             drain_ours = true;
-            if (timing) prof(3, &pc);           // 3: applying it (bus_event)
-            // stage its answer now: the host's next INP can be ~1.4 us away
-            // (SPEC 3.2 at 6.4 MHz), sooner than the rest of the service
-            if (inp_on) stage(bus_stage(v) | busy);
-            if (timing) prof(4, &pc);           // 4: the answer worked out and staged
-            lat_note(stamp_of(rd == 0 ? RING_N - 1 : rd - 1));
-            if (timing) {
-                prof(5, &pc);                   // 5: the meters
-                st.prof_n++;
-            }
+            lat_note(stamp_of(i));
+        }
+        if (timing) {
+            prof(4, &pc);                       // 4: the checker and the meters
+            st.prof_n++;
         }
         timing = false;
         if (starts) {                                   // its first step: a small one is done here
@@ -498,22 +510,34 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
     return false;
 }
 
-static void __not_in_flash_func(service)(void) {
-    vdp_t *v = card;
-#if VDP_SERVICE_PIN >= 0
-    gpio_put(VDP_SERVICE_PIN, 1);
-#endif
-    uint32_t c0 = m33_hw->dwt_cyccnt;
-    svc_c0 = c0;
-    prof_on = true;
-    svc_t = stamp_now();
-    svc_path = svc_src;
-    uint32_t now = time_us_32();
-    // The cycles that are waiting were answered from the state staged
-    // before this call, so they go first; then the raster: line events (IRQ
-    // latches, the commit at 480). The other way round, an INP that crossed
-    // a line start in here was applied to a state it never saw.
-    bool held = drain(v);
+// A word can be on its way from the PIO's FIFO to the ring (the DMA): wait
+// for it here rather than for another interrupt
+static inline bool __not_in_flash_func(word_coming)(void) {
+    return !pio_sm_is_rx_fifo_empty(PIO_MON, SM) || ring_wr() != rd;
+}
+
+static void __not_in_flash_func(note_held)(bool held, uint32_t now) {
+    if (held) {
+        if (!hold_since) hold_since = now | 1;
+        lat_held = true;                        // the next cycle applied waited behind a blit
+    } else if (hold_since) {                    // how long cycles waited behind a blit
+        uint32_t waited = time_us_32() - hold_since;
+        if (waited > st.hold_max_us) st.hold_max_us = waited;
+        hold_since = 0;
+    }
+}
+
+static inline void __not_in_flash_func(pins)(vdp_t *v) {
+    gpio_put(PIN_INT, host_on && vdp_irq(v));
+    gpio_put(PIN_FLAG, host_on && vdp_flag(v));
+}
+
+// The raster up to the line core 1 rang for: line events (IRQ latches, the
+// commit at 480). Interrupts off: the cycles that were waiting were answered
+// from the state staged before, so they are applied first (drain), then the
+// raster; the other way round, an INP that crossed a line start would be
+// applied to a state it never saw.
+static void __not_in_flash_func(raster)(vdp_t *v, uint32_t now) {
     uint32_t target = tick_line;
     if (target != seen_line) {                  // how long this line's doorbell waited
         seen_line = target;
@@ -526,72 +550,118 @@ static void __not_in_flash_func(service)(void) {
         if (jump > st.line_jump_max) st.line_jump_max = jump;
     }
     while (vdp_line(v) != target) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
+}
 
+// The slow side: the host's power and /CLEAR (debounced), the blit rescue.
+// Run with interrupts on from the doorbell (the PIO interrupt can come in
+// between); what changes the card or the PIO is done with them off.
+static void __not_in_flash_func(slow_side)(vdp_t *v, uint32_t now) {
     bool pwr = debounce(&pwr_pin, gpio_get(PIN_HOSTPWR), now, &st.pwr_blips);
     hostclk_power(pwr);                         // CLKOUT only into a powered host
     bool on = pwr && port != 0;
-    if (on != host_on) {
-        if (host_on) st.host_offs++;
-        host_on = on;
-        pio_sm_set_enabled(PIO_MON, SM, on);
-        clear_was_low = false;
-    }
+    bool low = on && !debounce(&clear_pin, gpio_get(PIN_CLEAR), now, &st.clear_blips);
     bool answer = on && drive && !lent;
-    if (answer != inp_on) inp_run(answer);
-    if (on) {
-        bool low = !debounce(&clear_pin, gpio_get(PIN_CLEAR), now, &st.clear_blips);
-        if (low && !clear_was_low) {            // the host went into reset (§5)
-            vdp_reset(v);
-            st.clears++;
+    if (on != host_on || answer != inp_on || (on && low != clear_was_low) || (lent && !pwr)) {
+        uint32_t save = save_and_disable_interrupts();
+        if (on != host_on) {
+            if (host_on) st.host_offs++;
+            host_on = on;
+            pio_sm_set_enabled(PIO_MON, SM, on);
+            clear_was_low = false;
         }
-        clear_was_low = low;
-    }
-
-    if (lent && !pwr) dmaload_halt();    // never drive an unpowered host
-
-    // drain the ring again (cycles behind a blit wait there: bus_blit_task);
-    // a word can be on its way from the PIO's FIFO, so look again for a
-    // moment before leaving (or it would wait a whole line)
-    svc_path = PATH_TRAIL;
-    for (int tries = 0; tries < 4 && !held;) {
-        held = drain(v);
-        if (!held && pio_sm_is_rx_fifo_empty(PIO_MON, SM) && ring_wr() == rd) {
-            busy_wait_at_least_cycles(16);
-            tries++;
+        if (answer != inp_on) inp_run(answer);
+        if (on) {
+            if (low && !clear_was_low) {        // the host went into reset (§5)
+                vdp_reset(v);
+                st.clears++;
+            }
+            clear_was_low = low;
         }
+        if (lent && !pwr) dmaload_halt();       // never drive an unpowered host
+        if (inp_on) stage(bus_stage(v));
+        pins(v);
+        restore_interrupts(save);
     }
     if (v->busy && rescue_irq >= 0 && time_us_32() - blit_task_at > BLIT_RESCUE_US)
         irq_set_pending((uint)rescue_irq);      // the main loop is held: step it from there
-    if (held) {
-        if (!hold_since) hold_since = now | 1;
-    } else if (hold_since) {                    // how long cycles waited behind a blit
-        uint32_t waited = time_us_32() - hold_since;
-        if (waited > st.hold_max_us) st.hold_max_us = waited;
-        hold_since = 0;
-    }
+}
 
-    if (inp_on) stage(bus_stage(v));
-    if (held) lat_held = true;                  // the next cycle applied waited behind a blit
-    gpio_put(PIN_INT, on && vdp_irq(v));
-    gpio_put(PIN_FLAG, on && vdp_flag(v));
+static inline void __not_in_flash_func(svc_begin)(uint8_t path) {
+#if VDP_SERVICE_PIN >= 0
+    gpio_put(VDP_SERVICE_PIN, 1);
+#endif
+    svc_c0 = m33_hw->dwt_cyccnt;
+    prof_on = true;
+    svc_t = stamp_now();
+    svc_path = path;
+}
+
+static inline void __not_in_flash_func(svc_end)(void) {
+    uint32_t c = m33_hw->dwt_cyccnt - svc_c0;
+    if (c > st.service_max) st.service_max = c;
+    svc_path = PATH_OTHER;
 #if VDP_SERVICE_PIN >= 0
     gpio_put(VDP_SERVICE_PIN, 0);
 #endif
-    uint32_t c = m33_hw->dwt_cyccnt - c0;
-    if (c > st.service_max) st.service_max = c;
-    svc_src = svc_path = PATH_OTHER;
 }
 
+// Everything at once, interrupts off (the callers: a blit's end in the main
+// loop, lending the data pins, the release setting): the ring, the raster,
+// the slow side, the ring again.
+static void __not_in_flash_func(service)(void) {
+    vdp_t *v = card;
+    svc_begin(PATH_OTHER);
+    uint32_t now = time_us_32();
+    bool held = drain(v);
+    raster(v, now);
+    slow_side(v, now);
+    svc_path = PATH_TRAIL;
+    for (int n = 0; n < 64 && !held && word_coming(); n++) held = drain(v);
+    note_held(held, now);
+    if (inp_on) stage(bus_stage(v));
+    pins(v);
+    svc_end();
+}
+
+// The bus (PIO1's IRQ 0, the highest priority): the cycles that have landed,
+// each applied and its answer staged at once, and nothing else (Q-28 fix 1);
+// the raster and the slow side are the doorbell's, below it.
 static void __not_in_flash_func(on_pio)(void) {
     pio_interrupt_clear(PIO_MON, 0);
-    svc_src = PATH_PIO;
-    service();
+    vdp_t *v = card;
+    svc_begin(PATH_PIO);
+    uint32_t n0 = st.prof_n;
+    bool held = drain(v);
+    svc_path = PATH_TRAIL;
+    // (bounded: a word on its way takes a few cycles, and the host can't
+    // keep the ring busy for long; the next word raises the interrupt anyway)
+    for (int n = 0; n < 64 && !held && word_coming(); n++) held = drain(v);
+    if (held) note_held(true, time_us_32());
+    pins(v);
+    if (st.prof_n != n0) {                      // 5: the whole handler, entry to here
+        uint32_t d = m33_hw->dwt_cyccnt - svc_c0;
+        st.prof_sum[5] += d;
+        if (d > st.prof_max[5]) st.prof_max[5] = d;
+    }
+    svc_end();
 }
 
+// A line (core 1's doorbell, below the bus): with interrupts off the ring and
+// the raster, restaged; then the slow side with them on.
 static void __not_in_flash_func(on_bell)(void) {
     multicore_doorbell_clear_current_core((uint)doorbell);
-    svc_src = PATH_BELL;
-    service();
+    vdp_t *v = card;
+    uint32_t save = save_and_disable_interrupts();
+    svc_begin(PATH_BELL);
+    uint32_t now = time_us_32();
+    bool held = drain(v);
+    raster(v, now);
+    note_held(held, now);
+    if (inp_on) stage(bus_stage(v));
+    pins(v);
+    svc_end();
+    restore_interrupts(save);
+    slow_side(v, now);
 }
 
 void __not_in_flash_func(bus_tick)(uint32_t line) {
@@ -638,7 +708,9 @@ void bus_init(vdp_t *v) {
 
     doorbell = multicore_doorbell_claim_unused(0x3, true);
     irq_set_exclusive_handler(multicore_doorbell_irq_num((uint)doorbell), on_bell);
-    irq_set_priority(multicore_doorbell_irq_num((uint)doorbell), PICO_HIGHEST_IRQ_PRIORITY);
+    // below the bus, above USB and the timers (PICO_DEFAULT_IRQ_PRIORITY): the PIO
+    // interrupt comes in during a line's slow side (Q-28 fix 1)
+    irq_set_priority(multicore_doorbell_irq_num((uint)doorbell), 0x40);
     irq_set_enabled(multicore_doorbell_irq_num((uint)doorbell), true);
     pio_set_irq0_source_enabled(PIO_MON, pis_interrupt0, true);
     irq_set_exclusive_handler(PIO1_IRQ_0, on_pio);
