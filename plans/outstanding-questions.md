@@ -182,6 +182,12 @@ register's previous value (`bus BB, meant 55, staged 55`); staging 13.7M
 cycles, 655k (4.8 %) in 2-5 us, 2 over 10 us. The 1802ACE itself ran
 every step to 4.0 MHz (1.25 x its rating) without a crash, and LIFE-4
 ran right at 3.6 MHz (DMA-loaded with Clock kHz 3600).
+At 6.46 MHz (window ~1.5 us; SPEC v0.3 firmware, CLKOUT 64), 219 rounds:
+T1 2,060, T2 1,243, T3 0, T4 2,168, T5 20 (the first T5 errors: BUSY read
+before the BLT_OP write is applied); the checker 90,281 wrong of 1.17M INPs
+(7.7 %, last `bus 10, meant 00, staged 00`); staging 9.73M cycles, 46 %
+within 1.4 us, 3,353 over 10 us and the longest 422 us (cycles waited
+behind blits: 506 us). LIFE-4 at the same clock: 125,028 INPs, none wrong.
 
 ## 🟠 Before building hardware
 
