@@ -3,11 +3,11 @@ Save a screenshot of a Rigol DS1000Z scope over the LAN (SCPI on port 5555,
 nothing to install), into build\scope\NAME.png in the repo.
 
 usage (from the repo folder):
-  powershell -ExecutionPolicy Bypass -File tools\scope-shot.ps1 NAME [-Ip 192.168.1.182]
+  powershell -ExecutionPolicy Bypass -File tools\scope-shot.ps1 NAME [-Ip 192.168.1.183]
 #>
 param(
     [Parameter(Position = 0)][string]$Name = ('shot-' + (Get-Date -Format 'HHmmss')),
-    [string]$Ip = '192.168.1.182',
+    [string]$Ip = '192.168.1.183',
     [int]$Port = 5555
 )
 $ErrorActionPreference = 'Stop'
