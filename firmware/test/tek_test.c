@@ -29,7 +29,7 @@ static void feed(tek_t *t, const uint8_t *b, int n) { for (int i = 0; i < n; i++
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
     vdp_t v;
-    vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, NULL, NULL);
+    vdp_init(&v, vram, sizeof vram, 2, 0x13, scratch, sizeof scratch, NULL, NULL);
     tek_t t;
 
     // the encoding: GS, (100, 200) moves, (300, 400) draws, then a point
@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
     // end to end: tekdemo.asm on the reference CPU
     FILE *f = fopen(argv[1], "r");
     if (!f) { printf("FAIL tek: no %s\n", argv[1]); return 1; }
-    vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, NULL, NULL);
+    vdp_init(&v, vram, sizeof vram, 2, 0x13, scratch, sizeof scratch, NULL, NULL);
     tek_init(&t, &v);
     t.on_vector = on_vector;
     nvec = 0;

@@ -18,13 +18,21 @@ export class Machine {
   // hex display and IN button, say).
   // qterm: also decode the host's Q as the card's Q terminal (SPEC §3.5:
   // serial text and Tektronix 4014 graphics); off for the conformance suite.
-  constructor({ clockHz = 1_789_773, flagEF = 2, intWired = true, vdp = {}, host = null, qterm = false } = {}) {
+  // cardClock: the 1802 runs from the card's CLKOUT (SPEC §4.7), at the speed CLKOUT asks
+  // for (1.8 MHz from power-on), and clockHz follows it.
+  constructor({ clockHz = 1_789_773, flagEF = 2, intWired = true, vdp = {}, host = null, qterm = false,
+                cardClock = false } = {}) {
     this.host = host;
     this.clockHz = clockHz;
     this.flagEF = flagEF;
     this.intWired = intWired;
     this.mem = new Uint8Array(65536);
     this.vdp = new VDP(vdp);
+    if (cardClock) {
+      this.clockHz = this.vdp.clkout * 100_000;
+      this.vdp.onClkout = u => this.setClock(u * 100_000);
+    }
+    this.vdp.hostHz = this.clockHz;
     this.acc = 0;                               // dot remainder, in units of 1 / clockHz
     this.io = null;                             // optional (kind, n, value) hook for traces
     this.qterm = qterm ? new QTerminal(this.vdp) : null;
@@ -51,6 +59,16 @@ export class Machine {
 
   load(bytes, at = 0) { this.mem.set(bytes, at); }
 
+  // A new host clock from here on (the card's CLKOUT, SPEC §4.7). Time already run keeps
+  // its old rate: us() counts it from a base.
+  setClock(hz) {
+    this.usBase = this.us();
+    this.cycBase = this.cpu.cycles;
+    this.acc = 0;
+    this.clockHz = hz;
+    this.vdp.hostHz = hz;
+  }
+
   // One CPU step, then the card catches up by the same time.
   step() {
     this.cpu.int = this.intWired && this.vdp.irq();
@@ -67,7 +85,7 @@ export class Machine {
   }
 
   // Microseconds since power-on, from the CPU's machine cycles.
-  us() { return Math.floor(this.cpu.cycles * 8 * 1e6 / this.clockHz); }
+  us() { return (this.usBase || 0) + Math.floor((this.cpu.cycles - (this.cycBase || 0)) * 8 * 1e6 / this.clockHz); }
 
   run(cycles) {
     let n = 0;

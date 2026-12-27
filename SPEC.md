@@ -1,6 +1,6 @@
 # COSMAC VDP — specification
 
-**Version 0.2 (draft, 2026-12-03).** A modern video display processor for
+**Version 0.3 (draft, 2026-12-27; v0.2 2026-12-03).** A modern video display processor for
 CDP1802 systems: digital video out, switchable resolutions, text, tiles and
 bitmaps, connected to any 1802 through a generic header. This document is
 the contract; the JavaScript emulator model is the reference implementation,
@@ -150,8 +150,11 @@ frame. Lines 0–479 are visible; lines 480–524 are vertical blanking
   to whichever EF input is free, and /INT to the 1802's INTERRUPT if wanted.
 - **/CLEAR** (optional) resets the card's registers to their defaults with
   the host. Leave it unconnected to keep the picture through a host reset.
-- **CLKOUT** (optional, off by default) can supply the host's 1802 clock from
-  the card's oscillator.
+- **CLKOUT** (optional) can supply the host's 1802 clock, at a speed the
+  host sets in the `CLKOUT` register (§4.7). A host with its own oscillator
+  leaves pin 20 unconnected. A host clocked by the card holds its 1802 in
+  reset (CLEAR low) for at least 100 ms after +5 V appears on J1: CLKOUT runs
+  within that time.
 - **Power:** +5 V from the header (budget 300 mA), or from the card's own USB
   connector while developing; the two never back-feed each other.
 
@@ -295,7 +298,9 @@ then behaves exactly like that project's Arduino bridge:
   cosmac-load never sends these letters; multi-byte values little-endian):
   `F b` fills the card's 64 KB image with b; `M lo hi n b1 … bn` stores n
   bytes (1–64) at hi:lo, wrapping at FFFF; `A klo khi s` arms the load for
-  a host clock of khi:klo kHz with a timeout of s seconds (0 = 60); `X`
+  a host clock of khi:klo kHz, or the card's own figure if that is 0 (the
+  last `HOSTCLK` it measured, else `CLKOUT`; §4.7), with a timeout of s
+  seconds (0 = 60); `X`
   cancels. Each answers `K`, or `E` for a bad count or for `F`, `M` or
   `A` while a load is armed or running. `S` answers a status line (`idle`, `armed`,
   `loading`, `done …`, `aborted: …`) ending CR LF.
@@ -443,9 +448,9 @@ reserved: reads return 0, writes are ignored.
 | Addr | Name | Notes |
 |---|---|---|
 | 00–03 | `ID` | Read only: `C`, `V`, `D`, `P` |
-| 04 | `VERSION` | Read only: major × 16 + minor (0x02 for v0.2) |
+| 04 | `VERSION` | Read only: major × 16 + minor (0x03 for v0.3) |
 | 05 | `VRAM_SIZE` | Read only: size in 64 KiB units (4 = 256 KiB) |
-| 06 | `CAPS` | Read only: bit 0 blitter, bit 1 DVI, bit 2 VGA, bit 3 sprites |
+| 06 | `CAPS` | Read only: bit 0 blitter, bit 1 DVI, bit 2 VGA, bit 3 sprites, bit 4 `CLKOUT` (§4.7) |
 | 07 | `PORT` | Read only: the data port number P |
 | 08 | `CTRL` | Bit 0 `COMMIT` (write 1: apply shadow registers at the next vertical blank; reads 1 until done). Bit 1 `AUTO` (default 1: apply them every vertical blank). Bit 2 `DISPLAY` (default 1; 0 shows the backdrop only). Bit 7 `RESET` (write 1: restore register defaults, §5; reads 0) |
 | 09 | `IRQ_ENABLE` | Bit 0 vertical blank, bit 1 line match, bit 2 blitter done |
@@ -453,6 +458,7 @@ reserved: reads return 0, writes are ignored.
 | 0B–0C | `IRQ_LINE` | Raster line for the line match, 0–524 (0–479 visible; larger values never match) |
 | 0D | `FLAG_SRC` | What pulls /FLAG low: 0 `STATUS.VBLANK` (default), 1 `STATUS.IRQ`, 2 `STATUS.BUSY`, 3 `STATUS.LINE`; 4–255 never |
 | 0E | `BACKDROP` | **S** Palette index for the border and behind both layers (default 4) |
+| 0F | `CLKOUT` | The host clock the card makes on J1 pin 20, in 100 kHz units (power-on 18 = 1.8 MHz); writes of 0 are ignored. Not reset by `CTRL.RESET` or /CLEAR. §4.7 |
 | 10–12 | `ADDR0` | VRAM pointer 0, little-endian, 24 bits |
 | 13–14 | `STEP0` | Signed 16-bit step added after each `VDATA0` access (default 1) |
 | 15 | `VDATA0` | Stream: read or write VRAM at `ADDR0`, then step |
@@ -472,6 +478,7 @@ reserved: reads return 0, writes are ignored.
 | 6C–6D | `BLT_DSTRIDE` | Destination stride in bytes |
 | 6E | `BLT_VALUE` | Fill value, or the transparent value for op 2 |
 | 6F | `BLT_OP` | Writing starts the operation: 0 fill, 1 copy, 2 copy skipping `BLT_VALUE`; 3–255 do nothing. Copies handle overlap. See §4.6 |
+| 70–71 | `HOSTCLK` | Read only: the host's clock as the card measures it, in 10 kHz units, little-endian (179 = 1.79 MHz); 0 while the 1802 is stopped or in reset. Reading 0x70 latches 0x71. §4.7 |
 | 80–FF | — | Reserved for sprites, sound and input |
 
 **Layer registers** (offset from 0x30 for L0, 0x40 for L1):
@@ -533,6 +540,32 @@ poll `STATUS.BUSY` or wait for the blitter-done interrupt, and must not rely
 on how long an operation takes. (The reference model finishes each
 operation at once.)
 
+### 4.7 Host clock
+
+- **`CLKOUT` (0x0F)** asks for a host clock in 100 kHz units, 1–255 (0.1 to
+  25.5 MHz). The card makes the nearest clean square wave it can, within
+  about 2 % and without jitter, and gives it on J1 pin 20. A change takes
+  effect at the end of the current clock period, so no high or low is ever
+  shorter than the faster of the two speeds' (the 1802 is static: a long
+  one does no harm). Reads return the value written. Writes of 0 are
+  ignored, so a program cannot stop the clock it runs on. Power-on sets 18
+  (1.8 MHz, a speed any 1802 runs at); `CTRL.RESET` and /CLEAR leave it
+  alone, since a host clocked by the card would otherwise change speed
+  under its own reset. A card without the output has `CAPS` bit 4 clear;
+  there `CLKOUT` reads 0 and writes are ignored.
+- **`HOSTCLK` (0x70–0x71)** is the host's clock as the card measures it,
+  whoever makes it: the 1802 gives one TPB pulse per machine cycle of 8
+  clocks, and the card counts them over each frame. It is updated at the
+  start of every vertical blank, in 10 kHz units, and reads 0 while the 1802
+  gives no TPB (stopped, or held in reset). Reading 0x70 latches 0x71, so a
+  low byte then a high byte always belong together.
+- **Speed limits are the host's.** The card makes what it is asked for; a
+  program that asks for more than its 1802 or memory can take will crash.
+  The CDP1802A is rated to 3.2 MHz at 5 V, the CDP1802BC to 5 MHz. Timing
+  that depends on the clock (bit-banged serial, delay loops, the Q
+  terminal's speed) follows it, and the loader (§3.4) takes the speed from
+  the card's own figure when told 0.
+
 ## 5. Power-on and reset state
 
 **Registers** (at power-on, on `CTRL.RESET` and on /CLEAR): everything 0
@@ -548,6 +581,9 @@ pending commit is dropped and the selected register is 0x00.
 | L1 `TYPE` | 0x12: text, 8 × 16 glyphs |
 | L1 `PATTERN` | (`VRAM_SIZE` − 4 KiB) / 256: the 8 × 16 font (0x03F0 at 256 KiB) |
 | L0 `TYPE` | 0: off |
+
+`CLKOUT` is the exception: power-on sets it to 18 and `CTRL.RESET` and
+/CLEAR leave it as it is (§4.7). `HOSTCLK` is a measurement, not a setting.
 
 So L1 is an 80 × 30 text screen with its map at 0x00000 (natural `STRIDE`
 160, natural `ROWS` 30), `PAL_OFFSET` 0.
@@ -573,7 +609,7 @@ alone, so a host reset keeps the picture and any font it loaded.
   bytes.
 - Text map at 0x00000, 80 × 30 cells: every cell a space (0x20) with
   attribute 0x47 (light grey 7 on blue 4), except row 0, which starts with
-  the banner `COSMAC VDP v0.2  256K` (the version, then `VRAM_SIZE` in KiB).
+  the banner `COSMAC VDP v0.3  256K` (the version, then `VRAM_SIZE` in KiB).
   The host clears it by writing the map.
 - All other VRAM bytes are 0.
 

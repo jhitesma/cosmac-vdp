@@ -41,7 +41,7 @@ static void on_line(void *ctx, int sy, const uint8_t *idx, const uint8_t *pal) {
 static int blit_start_test(void) {
     static uint8_t vr[256 * 1024], sc[64 * 1024];
     vdp_t v;
-    vdp_init(&v, vr, sizeof vr, 2, 0x03, sc, sizeof sc, NULL, NULL);
+    vdp_init(&v, vr, sizeof vr, 2, 0x13, sc, sizeof sc, NULL, NULL);
     v.blit_async = true;
     // a 4 KiB copy: SRC 0, DST 0x10000, W 64, H 64, strides 64, value 0, op 1
     const uint8_t regs[16] = {0, 0, 0, 0, 0, 1, 64, 0, 64, 0, 64, 0, 64, 0, 0, 1};
@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
         FILE *f = fopen(path, "r");
         if (!f) { printf("FAIL vdp core %s: no trace\n", name); failures++; continue; }
         vdp_t v;
-        vdp_init(&v, vram, sizeof vram, 2, 0x03, scratch, sizeof scratch, on_line, &v);
+        vdp_init(&v, vram, sizeof vram, 2, 0x13, scratch, sizeof scratch, on_line, &v);
         unsigned long dots, now = 0;
         char kind;
         unsigned n, val;

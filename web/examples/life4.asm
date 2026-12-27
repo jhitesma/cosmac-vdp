@@ -36,7 +36,7 @@
 ;    3.5), which would print its blinks into VRAM 0 (page A).  The hex
 ;    display (OUT 4) shows the counter's last two digits instead.
 ;  - A third field, 80 x 58 at 8 x 8 pixels (key 5 cycles), about 1 s a
-;    generation at 1.79 MHz (320 x 232 is about 18 s, 160 x 116 4.4 s).
+;    generation at 1.79 MHz (320 x 232 about 12.5 s on the Elf, 160 x 116 4.4 s).
 ;  - The random seed: the ROM hashed power-on RAM; a loaded program's
 ;    gaps are 00, so the first soup is the same each time (key 1: new).
 ; ---------------------------------------------------------------------

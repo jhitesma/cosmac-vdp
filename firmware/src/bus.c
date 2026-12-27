@@ -1,5 +1,6 @@
 // The card on the 1802 bus: see bus.h.
 #include "bus.h"
+#include "hostclk.h"
 
 #include "hardware/dma.h"
 #include "hardware/pwm.h"
@@ -410,6 +411,7 @@ static void __not_in_flash_func(service)(void) {
     while (vdp_line(v) != target) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
 
     bool pwr = debounce(&pwr_pin, gpio_get(PIN_HOSTPWR), now, &st.pwr_blips);
+    hostclk_power(pwr);                         // CLKOUT only into a powered host
     bool on = pwr && port != 0;
     if (on != host_on) {
         if (host_on) st.host_offs++;

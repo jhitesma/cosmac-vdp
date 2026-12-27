@@ -175,6 +175,13 @@ driven ~9.5 host clocks after the last one's TPB: ~3.0 us at 3.19 MHz
 card's ordinary staging time, not only its blit-step tail (8 over 10 us,
 to 29.4, before the clear), limits back-to-back reads to about 3 MHz
 today. Cutting the fixed ~1 us a cycle is the main job, not a nicety.
+At 3.6 MHz (window ~2.6 us): T4 1 per ~1,100 rounds, the card's checker 15
+wrong of 5.3M. At 4.0 MHz (~2.4 us), 1,960 rounds: T1 32, T2 22, T4 3, T3
+and T5 0; the checker 104 wrong of 5.15M INPs, all the stream's or the
+register's previous value (`bus BB, meant 55, staged 55`); staging 13.7M
+cycles, 655k (4.8 %) in 2-5 us, 2 over 10 us. The 1802ACE itself ran
+every step to 4.0 MHz (1.25 x its rating) without a crash, and LIFE-4
+ran right at 3.6 MHz (DMA-loaded with Clock kHz 3600).
 
 ## 🟠 Before building hardware
 
@@ -1892,6 +1899,16 @@ CLEAR needs clock edges (check the data sheet), and so whether the host needs
 a card-driven "clock good" (a J1 change: pin 16 is /CLEAR *in*).
 **Action:** after the other agent's reply on #1, draft SPEC v0.3 (spec, then
 model, then firmware).
+**Decided 2026-12-27 (user): SPEC v0.3.** `CLKOUT` at 0x0F as agreed on #1
+(100 kHz units; power-on 18 = 1.8 MHz; writes of 0 ignored, so a program
+can't stop its own clock; not reset by `CTRL.RESET` or /CLEAR; `CAPS` bit
+4), plus `HOSTCLK` at 0x70-0x71 (read only, 10 kHz units, the host clock
+the card measures from TPB, 8 clocks a machine cycle, taken at each
+vertical blank; reading 0x70 latches 0x71), §4.7; the loader's `A` with 0
+kHz takes the card's own figure. Model (`cardClock`: the 1802 follows
+CLKOUT; the emulator page does), C core, firmware (`hostclk.c`: PWM on GPIO
+0 only while host power is sensed; TPB counted by a PIO2 state machine),
+the PC loaders default to 0. Not yet run on the card. LIFE-4's key 6 next.
 **Idea logged 2026-12-05 (user), to settle before the card's design is
 final:** the card could also clock the AVI Elf II itself, since the clock is
 on its bus header: a jumper selects the card's clock, which defaults to the

@@ -27,7 +27,7 @@ static uint32_t pick(const uint32_t *xs, int n) { return xs[rnd() % (uint32_t)n]
 
 int main(void) {
     vdp_t v;
-    vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, on_line, NULL);
+    vdp_init(&v, vram, sizeof vram, 2, 0x13, scratch, sizeof scratch, on_line, NULL);
     for (uint32_t i = 0; i < sizeof vram; i++) vram[i] = (uint8_t)(rnd() & 0xFF);
     // sparse zeros make transparency show
     for (uint32_t i = 0; i < sizeof vram; i += 1 + rnd() % 5) vram[i] = 0;

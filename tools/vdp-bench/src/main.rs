@@ -78,7 +78,7 @@ impl Default for Settings {
             hex: String::new(),
             ram_kb: "32".into(),
             fill: "00".into(),
-            clock_khz: "1790".into(),
+            clock_khz: "0".into(),
             wait_s: "60".into(),
             uf2: String::new(),
             custom: "s".into(),
@@ -427,7 +427,7 @@ impl App {
         let parsed = (|| -> Result<(Vec<u8>, u8, u16, u8), String> {
             let ram = (self.s.ram_kb.trim().parse::<f64>().map_err(|_| "RAM KB is not a number")? * 1024.0) as usize;
             let fill = u8::from_str_radix(self.s.fill.trim(), 16).map_err(|_| "fill must be hex 00-FF")?;
-            let clk = self.s.clock_khz.trim().parse::<u16>().map_err(|_| "clock must be kHz, 100-65535")?;
+            let clk = self.s.clock_khz.trim().parse::<u16>().map_err(|_| "clock must be kHz, 0 (ask the card) or 100-65535")?;
             let wait = self.s.wait_s.trim().parse::<u8>().map_err(|_| "wait must be 1-255 s")?;
             let text = std::fs::read_to_string(&self.s.hex).map_err(|e| format!("{}: {e}", self.s.hex))?;
             let img = dmaload::read_hex(&text)?;
@@ -654,7 +654,7 @@ impl App {
                 ui.label("Fill");
                 ui.add(egui::TextEdit::singleline(&mut self.s.fill).desired_width(40.0));
                 ui.end_row();
-                ui.label("Clock kHz");
+                ui.label("Clock kHz").on_hover_text("0: the card measures the Elf's clock (firmware with SPEC v0.3). Older firmware: 1790");
                 ui.add(egui::TextEdit::singleline(&mut self.s.clock_khz).desired_width(60.0));
                 ui.label("Wait s");
                 ui.add(egui::TextEdit::singleline(&mut self.s.wait_s).desired_width(40.0));

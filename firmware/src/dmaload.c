@@ -13,6 +13,7 @@
 
 #include "bus.h"
 #include "bus.pio.h"
+#include "hostclk.h"
 #include "pins.h"
 
 #define PIO_DL pio2
@@ -69,7 +70,9 @@ static void stop(void) {
 }
 
 bool dmaload_arm(uint16_t host_khz, uint8_t timeout_s) {
-    if (state == ARMED || state == LOADING || host_khz == 0) return false;
+    if (state == ARMED || state == LOADING) return false;
+    if (host_khz == 0)                      // SPEC §3.4: the card's own figure (§4.7)
+        host_khz = (uint16_t)(hostclk_last_hz() ? (hostclk_last_hz() + 500) / 1000 : hostclk_khz());
     bus_lend_data_pins(true);
     for (int i = 0; i < 8; i++) pio_gpio_init(PIO_DL, PIN_DOUT_BASE + i);
     pio_gpio_init(PIO_DL, PIN_DOE);

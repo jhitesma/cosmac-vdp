@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
             if (!nl) break;
             line = nl + 1;
         }
-        vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, NULL, NULL);
+        vdp_init(&v, vram, sizeof vram, 2, 0x13, scratch, sizeof scratch, NULL, NULL);
         screen_init(&scr, &v);
         feed("\x1bP1p", 4);
         feed(body, m);
@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
     // console's r) starts the terminal again, so ReGIS sets its layers up
     // before it draws next (as model/test/qterm.test.js)
     {
-        vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, NULL, NULL);
+        vdp_init(&v, vram, sizeof vram, 2, 0x13, scratch, sizeof scratch, NULL, NULL);
         screen_init(&scr, &v);
         const char *a = "\x1bP1pS(E)W(I1)P[0,10]V[799,10]\x1b\\", *b = "\x1bP1pW(I2)P[0,20]V[799,20]\x1b\\";
         feed(a, strlen(a));
@@ -108,7 +108,7 @@ int main(int argc, char **argv) {
         const char *base = strrchr(tok, '/');
         base = base ? base + 1 : tok;
         snprintf(name, sizeof name, "%.*s", (int)(strstr(base, "_edges") ? strstr(base, "_edges") - base : (long)strlen(base)), base);
-        vdp_init(&v, vram, sizeof vram, 2, 3, scratch, sizeof scratch, NULL, NULL);
+        vdp_init(&v, vram, sizeof vram, 2, 0x13, scratch, sizeof scratch, NULL, NULL);
         screen_init(&scr, &v);
         qterm_t q;
         qterm_init(&q, 1200);

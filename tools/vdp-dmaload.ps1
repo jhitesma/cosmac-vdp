@@ -6,7 +6,8 @@ PowerShell 5.1 or PowerShell 7). Talks to the card's second USB serial port.
 usage (from the repo folder):
   powershell -ExecutionPolicy Bypass -File tools\vdp-dmaload.ps1 build\dmacheck.hex -Port COM7
 options: -RamKB 32 (RAM size, repeating across 64 K), -Fill 0 (byte for RAM
-outside the program), -ClockKhz 1790 (the host's 1802 clock), -Timeout 60
+outside the program), -ClockKhz 0 (the host's 1802 clock; 0 asks the card, which measures it;
+firmware before SPEC v0.3 needs 1790 for the Elf II), -Timeout 60
 (seconds to wait for RESET/RUN). Close the web loader first: one program
 at a time can hold the port.
 #>
@@ -15,7 +16,7 @@ param(
     [string]$Port = 'COM7',
     [int]$RamKB = 32,
     [int]$Fill = 0,
-    [int]$ClockKhz = 1790,
+    [int]$ClockKhz = 0,
     [int]$Timeout = 60
 )
 $ErrorActionPreference = 'Stop'

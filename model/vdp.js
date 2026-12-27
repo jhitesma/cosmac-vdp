@@ -1,4 +1,4 @@
-// COSMAC VDP reference model: the card as SPEC.md v0.2 describes it.
+// COSMAC VDP reference model: the card as SPEC.md v0.3 describes it.
 // Section numbers (§) refer to SPEC.md. Where this file and the spec disagree,
 // the spec is right and this file has a bug.
 //
@@ -10,7 +10,7 @@
 
 import { FONT8, FONT16 } from './fonts.js';
 
-export const VERSION = 0x02;                   // §4.2: major x 16 + minor
+export const VERSION = 0x03;                   // §4.2: major x 16 + minor
 export const W = 640, H = 480;
 export const LINE_DOTS = 800, FRAME_LINES = 525, VBLANK_LINE = 480;   // §2.3
 export const FRAME_DOTS = LINE_DOTS * FRAME_LINES;
@@ -22,8 +22,9 @@ export const R = {
   ADDR0: 0x10, STEP0: 0x13, VDATA0: 0x15, ADDR1: 0x18, STEP1: 0x1B, VDATA1: 0x1D,
   PAL_INDEX: 0x20, PAL_DATA: 0x21, WINDOW: 0x28, L0: 0x30, L1: 0x40,
   BLT_SRC: 0x60, BLT_DST: 0x63, BLT_W: 0x66, BLT_H: 0x68, BLT_SSTRIDE: 0x6A,
-  BLT_DSTRIDE: 0x6C, BLT_VALUE: 0x6E, BLT_OP: 0x6F,
+  BLT_DSTRIDE: 0x6C, BLT_VALUE: 0x6E, BLT_OP: 0x6F, CLKOUT: 0x0F, HOSTCLK: 0x70,
 };
+export const CAPS_CLKOUT = 0x10;               // §4.2, §4.7
 // Offsets within a layer's 16 registers.
 export const L = { TYPE: 0, SCALE: 1, BASE: 2, PATTERN: 5, STRIDE: 7, SCROLL_X: 9,
                    SCROLL_Y: 11, PAL_OFFSET: 13, ROWS: 14 };
@@ -60,7 +61,7 @@ export function defaultPalette() {
 }
 
 export class VDP {
-  constructor({ vramSize = 256 * 1024, port = 2, caps = 0x03 } = {}) {
+  constructor({ vramSize = 256 * 1024, port = 2, caps = 0x13 } = {}) {
     if (vramSize & (vramSize - 1) || vramSize < 256 * 1024) throw new Error('VRAM size: a power of two, at least 256 KiB');
     this.vramSize = vramSize; this.mask = vramSize - 1;
     this.port = port; this.caps = caps;
@@ -73,6 +74,12 @@ export class VDP {
     this.onFrame = null;                       // called at the start of each vertical blank
     this.dot = 0;                              // position in the frame, 0 .. FRAME_DOTS - 1
     this.frames = 0;
+    // §4.7: the host's clock, which whoever runs the model tells it (model/machine.js sets
+    // hostHz; 0 = stopped), measured at each vertical blank; onClkout(units) is called when
+    // CLKOUT changes, so a host clocked by the card can follow it
+    this.hostHz = 0;
+    this.hostclk = 0; this.hostHi = 0;
+    this.onClkout = null;
     this.powerOn();
   }
 
@@ -85,6 +92,7 @@ export class VDP {
     for (let i = 0; i < 80 * 30; i++) { this.vram[i * 2] = 0x20; this.vram[i * 2 + 1] = 0x47; }
     const banner = `COSMAC VDP v${VERSION >> 4}.${VERSION & 15}  ${this.vramSize >> 10}K`;
     for (let i = 0; i < banner.length; i++) this.vram[i * 2] = banner.charCodeAt(i);
+    this.clkout = this.caps & CAPS_CLKOUT ? 18 : 0;   // §4.7: power-on only, not reset()
     this.dot = 0;
     this.reset();
     this.lineStart(0);                         // the raster starts at the top of line 0
@@ -168,6 +176,9 @@ export class VDP {
       case R.VRAM_SIZE: return (this.vramSize >> 16) & 0xFF;
       case R.CAPS: return this.caps;
       case R.PORT: return this.port;
+      case R.CLKOUT: return this.clkout;
+      case R.HOSTCLK: this.hostHi = this.hostclk >> 8; return this.hostclk & 0xFF;   // latches 0x71
+      case R.HOSTCLK + 1: return this.hostHi;
       case R.CTRL: return (this.commit ? CTRL_COMMIT : 0) | (g[R.CTRL] & (CTRL_AUTO | CTRL_DISPLAY));
       case R.VDATA0: return this.streamRead(0);
       case R.VDATA1: return this.streamRead(1);
@@ -182,6 +193,10 @@ export class VDP {
 
   writeReg(a, v) {
     const g = this.regs;
+    if (a === R.CLKOUT) {                                         // §4.7
+      if (v && this.caps & CAPS_CLKOUT && v !== this.clkout) { this.clkout = v; if (this.onClkout) this.onClkout(v); }
+      return;
+    }
     if (!WRITABLE[a]) return;
     if (a >= 0x60 && a <= 0x6F && this.busy) return;              // §4.6: ignored while busy
     switch (a) {
@@ -266,6 +281,7 @@ export class VDP {
       }
       this.latchPal();
       this.frames++;
+      this.hostclk = Math.min(0xFFFF, Math.round(this.hostHz / 10000));   // §4.7
       if (this.onFrame) this.onFrame(this.frame);
     }
   }

@@ -9,7 +9,8 @@
 
 // Register addresses (§4.2).
 enum {
-    R_VERSION = 0x04, R_VRAM_SIZE = 0x05, R_CAPS = 0x06, R_PORT = 0x07, R_CTRL = 0x08,
+    R_VERSION = 0x04, R_VRAM_SIZE = 0x05, R_CAPS = 0x06, R_PORT = 0x07, R_CTRL = 0x08, R_CLKOUT = 0x0F,
+    R_HOSTCLK = 0x70,
     R_IRQ_ENABLE = 0x09, R_IRQ_STATUS = 0x0A, R_IRQ_LINE = 0x0B, R_FLAG_SRC = 0x0D, R_BACKDROP = 0x0E,
     R_ADDR0 = 0x10, R_STEP0 = 0x13, R_VDATA0 = 0x15, R_ADDR1 = 0x18, R_STEP1 = 0x1B, R_VDATA1 = 0x1D,
     R_PAL_INDEX = 0x20, R_PAL_DATA = 0x21, R_WINDOW = 0x28, R_L0 = 0x30, R_L1 = 0x40,
@@ -114,7 +115,7 @@ void vdp_power_on(vdp_t *v) {
         v->vram[i * 2 + 1] = 0x47;
     }
     char banner[32];
-    // "COSMAC VDP v0.2  256K"
+    // "COSMAC VDP v0.3  256K"
     unsigned k = v->vram_size >> 10, n = 0;
     const char *head = "COSMAC VDP v";
     while (*head) banner[n++] = *head++;
@@ -129,6 +130,7 @@ void vdp_power_on(vdp_t *v) {
     while (d) banner[n++] = digits[--d];
     banner[n++] = 'K';
     for (unsigned i = 0; i < n; i++) v->vram[i * 2] = (uint8_t)banner[i];
+    v->clkout = v->caps & VDP_CAPS_CLKOUT ? 18 : 0;   // §4.7: power-on only, not vdp_reset
     v->dot = 0;
     vdp_reset(v);
     line_start(v, 0);                   // the raster starts at the top of line 0
@@ -353,6 +355,9 @@ static uint8_t peek_reg(const vdp_t *v, uint8_t a) {
     case R_VRAM_SIZE: return (uint8_t)(v->vram_size >> 16);
     case R_CAPS: return v->caps;
     case R_PORT: return v->port;
+    case R_CLKOUT: return v->clkout;
+    case R_HOSTCLK: return (uint8_t)v->hostclk;
+    case R_HOSTCLK + 1: return v->hostclk_hi;
     case R_CTRL: return (uint8_t)((v->commit ? CTRL_COMMIT : 0) | (g[R_CTRL] & (CTRL_AUTO | CTRL_DISPLAY)));
     case R_VDATA0: return v->prefetch[0];
     case R_VDATA1: return v->prefetch[1];
@@ -365,6 +370,7 @@ static uint8_t read_reg(vdp_t *v, uint8_t a) {
     uint8_t b = peek_reg(v, a);
     if (a == R_VDATA0) ptr_step(v, 0);
     else if (a == R_VDATA1) ptr_step(v, 1);
+    else if (a == R_HOSTCLK) v->hostclk_hi = (uint8_t)(v->hostclk >> 8);   // latches 0x71
     else if (a == R_PAL_DATA) pal_step(v);
     return b;
 }
@@ -373,6 +379,13 @@ uint8_t vdp_peek_data(const vdp_t *v) { return peek_reg(v, v->sel); }
 
 static void write_reg(vdp_t *v, uint8_t a, uint8_t b) {
     uint8_t *g = v->regs;
+    if (a == R_CLKOUT) {                                    // §4.7
+        if (b && (v->caps & VDP_CAPS_CLKOUT) && b != v->clkout) {
+            v->clkout = b;
+            if (v->on_clkout) v->on_clkout(b);
+        }
+        return;
+    }
     if (!writable(a)) return;
     if (v->busy && a >= R_BLT_SRC && a <= R_BLT_OP) return;   // §4.6: ignored while busy
     switch (a) {
@@ -553,6 +566,8 @@ static void line_start(vdp_t *v, uint32_t line) {
         }
         vdp_latch_pal(v);
         v->frames++;
+        uint32_t u = (v->host_hz + 5000) / 10000;          // §4.7
+        v->hostclk = (uint16_t)(u > 0xFFFF ? 0xFFFF : u);
     }
 }
 

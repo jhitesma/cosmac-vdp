@@ -1,4 +1,4 @@
-// COSMAC VDP core: the card of SPEC.md v0.2 in portable C (no SDK calls), a
+// COSMAC VDP core: the card of SPEC.md v0.3 in portable C (no SDK calls), a
 // line-for-line port of the reference model model/vdp.js. Where the two
 // disagree, the model (and above it the spec) is right. Host-tested against
 // the conformance suite (firmware/test/vdp_test.c): the same port reads and
@@ -12,7 +12,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define VDP_VERSION     0x02
+#define VDP_VERSION     0x03
+#define VDP_CAPS_CLKOUT 0x10    // CAPS bit 4: CLKOUT (§4.7)
 #define VDP_W           640
 #define VDP_H           480
 #define VDP_LINE_DOTS   800
@@ -54,6 +55,13 @@ struct vdp {
     uint32_t dot;           // position in the frame, 0 .. VDP_FRAME_DOTS - 1
     uint32_t frames;
     uint32_t resets;        // vdp_reset calls, watched by the Q terminal (screen.c, SPEC §3.5)
+    // §4.7: CLKOUT as written (power-on 18; not reset); on_clkout, if set, is called when a
+    // write changes it (from the bus service: keep it short). host_hz is the host clock the
+    // platform measures (0 = none), taken into HOSTCLK at each vertical blank.
+    uint8_t clkout, hostclk_hi;
+    uint16_t hostclk;
+    uint32_t host_hz;
+    void (*on_clkout)(uint8_t units);
     bool busy, blit_async;  // a blit in progress; whether it runs in steps
     vdp_blit_t blt;
     uint8_t *scratch;       // the blitter's copy buffer (see vdp_init)

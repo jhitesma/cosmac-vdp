@@ -227,6 +227,7 @@ function boot() {
   m = new Machine({ host, clockHz: clockHz || 1789773, qterm: true });
   if (image) for (const [a, b] of image) m.mem[a & 0xFFFF] = b;
   m.vdp.onFrame = f => shown.data.set(f);
+  m.vdp.onClkout = u => setClock(u * 100000);     // SPEC §4.7: the card clocks the Elf
   shown.data.set(m.vdp.frame);
   showHex(0);
   draw();
@@ -260,10 +261,13 @@ function setRunning(v) { running = v; $('run').textContent = v ? 'Pause' : 'Run'
 $('run').addEventListener('click', () => setRunning(!running));
 $('step').addEventListener('click', () => { setRunning(false); m.step(); draw(); });
 $('reset').addEventListener('click', () => { boot(); setRunning(true); });
-$('clock').addEventListener('change', e => {
-  clockHz = +e.target.value;
+function setClock(hz) {
+  clockHz = hz;
   $('st-speed').textContent = clockHz ? `${(clockHz / 1e6).toFixed(2)} MHz` : 'max';
-  if (m && clockHz) m.clockHz = clockHz;
+  if (m && clockHz) m.setClock(clockHz);
+}
+$('clock').addEventListener('change', e => {
+  setClock(+e.target.value);
   store.set('vdp.clock', String(clockHz));
 });
 

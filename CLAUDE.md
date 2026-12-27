@@ -87,8 +87,9 @@ module); the spec is the contract and hardware conforms to it.
   on the hex display. To go back there as a PR once proven on the Elf.
   `model/test/life4.test.js` is its own test (generations, ages, pictures,
   keys, every birth slot); make test replays it through the firmware.
-  At 1.79 MHz: ~18 s a generation at 320 x 232, ~4.4 s at 160 x 116, ~1.2 s
-  at 80 x 58 (a third field, this build only; key 5 cycles).
+  At 1.79 MHz: ~12.5 s a generation at 320 x 232 (timed by hand on the Elf;
+  ~9 s at 2.49 MHz, ~7 s at 3.6 on the card's clock), ~4.4 s at 160 x 116,
+  ~1.2 s at 80 x 58 (a third field, this build only; key 5 cycles).
 - `web/examples/snake.asm` is SNAKE for a stock 32K Elf II at 1.79 MHz
   (keypad 9 4 6 1 steer, 5 pauses, IN starts; a demo plays itself when
   left alone). Its graphics and tables come from `tools/snake.py` (a test
@@ -225,14 +226,16 @@ module); the spec is the contract and hardware conforms to it.
   8-line ring both cores render into, `src/bus.pio` + `src/bus.c` the bus
   (PIO0 answers INP, PIO1 reports I/O cycles into a DMA ring, core 0
   applies them at top interrupt priority with the line events),
-  `src/dmaload.c` DMA loading (PIO2), `loader_rp.c` / `qterm_rp.c`
+  `src/dmaload.c` DMA loading (PIO2), `src/hostclk.c` the host's clock
+  (SPEC §4.7: CLKOUT out on GPIO 0, driven only while the host has power;
+  HOSTCLK from TPB counted in PIO2), `loader_rp.c` / `qterm_rp.c`
   bindings, `usb_descriptors.c` two CDC ports. The code runs from RAM
   (`copy_to_ram`), except the Q terminal's (`firmware/ld/`: RAM is
   nearly full; a renderer loop costs RAM). `src/pattern.c` is the
   stage 1 test pattern, now only for `bringup/testpattern.png`. `test/`
   host tests.
 - `model/` the JavaScript reference model (ES modules, no dependencies):
-  `vdp.js` the card (SPEC.md v0.2), `machine.js` an 1802 host with the card
+  `vdp.js` the card (SPEC.md v0.3), `machine.js` an 1802 host with the card
   on ports 2/3, `fonts.js` generated power-on fonts, `cpu1802.js` the CPU,
   `test/` unit tests, `emma/` the Emma 02 comparison
   (`shim.cpp` stubs Emma's GUI; `extract.py` copies its CPU code at build

@@ -30,8 +30,8 @@ static uint32_t total(const vdp_t *v) { return (v->blt.mode == B_SCRATCH ? 2 : 1
 int main(void) {
     vdp_t a, b;
     int fails = 0, ops = 3000;
-    vdp_init(&a, va, VS, 2, 3, sa, sizeof sa, NULL, NULL);
-    vdp_init(&b, vb, VS, 2, 3, sb, sizeof sb, NULL, NULL);
+    vdp_init(&a, va, VS, 2, 0x13, sa, sizeof sa, NULL, NULL);
+    vdp_init(&b, vb, VS, 2, 0x13, sb, sizeof sb, NULL, NULL);
     b.blit_async = true;
     for (uint32_t i = 0; i < VS; i++) va[i] = vb[i] = (uint8_t)rnd();
     for (int k = 0; k < ops && fails < 3; k++) {

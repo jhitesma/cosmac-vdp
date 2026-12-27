@@ -1,4 +1,4 @@
-// SPEC.md v0.2 rules, checked on the card model directly through its two ports.
+// SPEC.md v0.3 rules, checked on the card model directly through its two ports.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VDP, R, L, LINE_DOTS, FRAME_DOTS, ST_VBLANK, ST_IRQ, ST_LINE, ST_COMMIT,
@@ -17,9 +17,9 @@ const lit = code => { for (let r = 0; r < 16; r++) for (let c = 0; c < 8; c++)
 
 test('read-only identity registers (§4.2)', () => {
   const v = new VDP({ port: 5, vramSize: 512 * 1024 });
-  assert.deepEqual(get(v, 0, 8), [0x43, 0x56, 0x44, 0x50, 0x02, 8, 0x03, 5]);
+  assert.deepEqual(get(v, 0, 8), [0x43, 0x56, 0x44, 0x50, 0x03, 8, 0x13, 5]);
   put(v, 0x04, 0x99);
-  assert.deepEqual(get(v, 0x04), [0x02], 'writes to read-only registers are ignored');
+  assert.deepEqual(get(v, 0x04), [0x03], 'writes to read-only registers are ignored');
 });
 
 test('selection advances after each access, wraps FF -> 00; streams stay (§4)', () => {
@@ -35,10 +35,42 @@ test('selection advances after each access, wraps FF -> 00; streams stay (§4)',
 
 test('reserved registers read 0 and ignore writes (§4.2)', () => {
   const v = new VDP();
-  for (const a of [0x0F, 0x16, 0x22, 0x50, 0x70, 0x80, 0xFF]) {
+  for (const a of [0x16, 0x22, 0x50, 0x72, 0x80, 0xFF]) {
     put(v, a, 0x5A);
     assert.deepEqual(get(v, a), [0], `register ${a.toString(16)}`);
   }
+});
+
+test('CLKOUT: 18 from power-on, writes of 0 ignored, kept through CTRL.RESET (§4.7)', () => {
+  const v = new VDP();
+  const seen = [];
+  v.onClkout = u => seen.push(u);
+  assert.deepEqual(get(v, R.CLKOUT), [18]);
+  put(v, R.CLKOUT, 32);
+  assert.deepEqual(get(v, R.CLKOUT), [32]);
+  put(v, R.CLKOUT, 0);
+  assert.deepEqual(get(v, R.CLKOUT), [32], 'a program cannot stop its own clock');
+  put(v, R.CTRL, 0x80);
+  assert.deepEqual(get(v, R.CLKOUT), [32], 'CTRL.RESET leaves it alone');
+  assert.deepEqual(seen, [32]);
+  const none = new VDP({ caps: 0x03 });
+  put(none, R.CLKOUT, 32);
+  assert.deepEqual(get(none, R.CLKOUT), [0], 'no CLKOUT (CAPS bit 4 clear): reads 0, writes ignored');
+});
+
+test('HOSTCLK: the host clock in 10 kHz units, taken at vertical blank; 0x70 latches 0x71 (§4.7)', () => {
+  const v = new VDP();
+  assert.deepEqual(get(v, R.HOSTCLK, 2), [0, 0], 'no host clock yet');
+  v.hostHz = 1_789_773;
+  assert.deepEqual(get(v, R.HOSTCLK, 2), [0, 0], 'not before the next vertical blank');
+  v.runFrame();
+  assert.deepEqual(get(v, R.HOSTCLK, 2), [179, 0]);
+  v.hostHz = 6_400_000;
+  v.runFrame();
+  v.writeControl(R.HOSTCLK); const lo = v.readData();
+  v.hostHz = 2_000_000; v.runFrame();
+  assert.deepEqual([lo, v.readData()], [640 & 255, 640 >> 8], 'the high byte is the one latched with the low');
+  assert.deepEqual(get(v, R.HOSTCLK, 2), [200, 0]);
 });
 
 test('writable registers read back the pending value (§4)', () => {
@@ -93,7 +125,7 @@ test('default palette: xterm values (§5)', () => {
 test('power-on screen: banner, then spaces in 0x47; fonts at the top of VRAM (§5)', () => {
   const v = new VDP();
   const text = String.fromCharCode(...Array.from({ length: 21 }, (_, i) => v.vram[i * 2]));
-  assert.equal(text, 'COSMAC VDP v0.2  256K');
+  assert.equal(text, 'COSMAC VDP v0.3  256K');
   assert.deepEqual([v.vram[42], v.vram[43], v.vram[4798], v.vram[4799]], [0x20, 0x47, 0x20, 0x47]);
   assert.deepEqual([...v.vram.subarray(0x3F000, 0x40000)], [...FONT16]);
   v.runFrame();

@@ -43,7 +43,7 @@
 #define VDP_SYS_MHZ 252
 #endif
 #define VRAM_SIZE (256 * 1024)
-#define CAPS 0x03                   // blitter, DVI (§4.2)
+#define CAPS 0x13                   // blitter, DVI, CLKOUT (§4.2, §4.7)
 
 static uint8_t vram[VRAM_SIZE];
 static uint8_t blit_scratch[16 * 1024];
@@ -212,7 +212,8 @@ static void status(void) {
            bus_filter() ? "on" : "off", (unsigned long)b.clear_blips, (unsigned long)b.pwr_blips,
            (unsigned long)b.host_offs, rel[bus_release()]);
     printf("  DMA loader: %s\n", dl);
-    printf("  host clock out (GPIO %d, Q-13): %lu kHz (+ / -)\n", PIN_HOSTCLK, (unsigned long)hostclk_khz());
+    printf("  host clock out (GPIO %d, CLKOUT %u): %lu kHz (+ / -); measured (HOSTCLK) %lu kHz\n", PIN_HOSTCLK,
+           card.clkout, (unsigned long)hostclk_khz(), (unsigned long)((card.host_hz + 500) / 1000));
     printf("  memory: PSRAM %u KB (%lu bytes in use), SRAM %lu bytes left over\n",
            (unsigned)(psram_bytes / 1024), (unsigned long)(&__psram_end__ - &__psram_start__),
            (unsigned long)(&__HeapLimit - &end));
@@ -442,8 +443,9 @@ static void console_task(void) {
     case 'M': psram_test(); break;
     case '+': case '-':
         hostclk_step(c == '+' ? 1 : -1);
-        printf("host clock out: %lu Hz (clk_sys / %lu)\n", (unsigned long)hostclk_hz(),
-               (unsigned long)(clock_get_hz(clk_sys) / hostclk_hz()));
+        card.clkout = hostclk_units();      // the register follows (SPEC §4.7)
+        printf("host clock out: %lu Hz (clk_sys / %lu; CLKOUT %u)\n", (unsigned long)hostclk_hz(),
+               (unsigned long)(clock_get_hz(clk_sys) / hostclk_hz()), card.clkout);
         break;
     case 'U': scene_load(); bench(); printf("scene done\n"); break;
     case 'c':               // (print first: a print can wait for USB, and that would count)
@@ -474,9 +476,11 @@ int main(void) {
     stdio_init_all();
 
     vdp_init(&card, vram, VRAM_SIZE, 0, CAPS, blit_scratch, sizeof blit_scratch, NULL, NULL);
+    card.on_clkout = hostclk_set_units;   // SPEC §4.7: the host asks for its clock
     video_init(&card);
     bus_init(&card);        // the port switch, the bus PIO, the line doorbell
     dmaload_init();
+    hostclk_measure_init(); // PIO2, beside the loader: HOSTCLK
     loader_rp_init();
     qterm_rp_init(&card);
     multicore_launch_core1_with_stack(core1_main, core1_stack, sizeof core1_stack);
@@ -488,7 +492,12 @@ int main(void) {
     absolute_time_t next_blink = make_timeout_time_ms(1000);
     bool led = false;
     bool greeted = false;
+    uint32_t measured_frame = 0;
     while (true) {
+        if (card.frames != measured_frame) {        // HOSTCLK, once a frame (SPEC §4.7)
+            measured_frame = card.frames;
+            card.host_hz = hostclk_measure();
+        }
         // A blit comes first and runs to its end (the host's next cycles
         // wait behind it); otherwise core 0 draws lines, any core 1 hasn't
         // taken (VIDEO_CORE0_AHEAD, Q-27)

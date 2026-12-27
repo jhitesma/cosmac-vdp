@@ -15,7 +15,7 @@ to 0000, where its ROM sits after reset. RAM not covered by the image is
 filled with --fill.
 
 usage: vdp-dmaload.py PROGRAM.hex [--port /dev/ttyACM1] [--ram-size 32]
-                      [--fill 00] [--clock-khz 1790] [--timeout 60]
+                      [--fill 00] [--clock-khz 0] [--timeout 60]
        vdp-dmaload.py PROGRAM.hex --stream OUT.bin   (write the stream, no card)
 No dependencies: the serial port is opened raw with termios (Linux, macOS).
 """
@@ -146,7 +146,9 @@ def main():
     ap.add_argument('--port', default='/dev/ttyACM1', help="the card's loader port (its second USB serial port)")
     ap.add_argument('--ram-size', type=float, default=32, help='KB of RAM, repeating across 64 K (default 32)')
     ap.add_argument('--fill', default='00', help='hex byte for RAM outside the program (default 00)')
-    ap.add_argument('--clock-khz', type=int, default=1790, help="the host's 1802 clock (default 1790, the Elf II)")
+    ap.add_argument('--clock-khz', type=int, default=0,
+                    help="the host's 1802 clock; 0 (default) asks the card, which measures it (SPEC 4.7; "
+                         "firmware before SPEC v0.3 needs it given: 1790 for the Elf II)")
     ap.add_argument('--timeout', type=int, default=60, help='seconds to wait for RESET/RUN (default 60)')
     ap.add_argument('--stream', help='write the 64 KB stream to this file instead of loading')
     a = ap.parse_args()
