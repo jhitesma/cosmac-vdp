@@ -165,6 +165,16 @@ off), the next to shorten if the meter says so.
 2, 5, 10 µs), 1 longer (28.9 µs). Nothing under 0.5 µs: a fixed ~1 µs a
 cycle (the interrupt's entry, the ring, applying the cycle) is what to cut
 next for 6.4 MHz.
+**2026-12-27, a real fast host: the Elf at 3.19 MHz on the card's clock
+(Q-13):** busworst T4 (16 INPs back to back) fails, 3 errors in ~1,500
+rounds; T1-T3 and T5 clean; 2.0-3.0 MHz clean. The card's checker: wrong
+INPs read the stream's previous byte (`bus 66, meant 99, staged 99`), with
+the longest staging since clearing only 3.49 us. In T4 the next INP is
+driven ~9.5 host clocks after the last one's TPB: ~3.0 us at 3.19 MHz
+(5.3 at 1.79), and 117k of 2.85M cycles were staged in 2-5 us. So the
+card's ordinary staging time, not only its blit-step tail (8 over 10 us,
+to 29.4, before the clear), limits back-to-back reads to about 3 MHz
+today. Cutting the fixed ~1 us a cycle is the main job, not a nicety.
 
 ## 🟠 Before building hardware
 
@@ -1948,6 +1958,18 @@ fitted 74HC27 takes the 3.3 V GPIO at full speed. About 1.6 V of ringing
 on each edge with the probe's long ground lead (`build/scope/clock-y-6m4.png`);
 to look at again on CLOCK itself, where C10 (330 pF) and R30 load it.
 Next: pull A16, the lead to socket pin 5, and the run.
+**2026-12-27, the Elf on the card's clock (A16 out, Y to socket pin 5):**
+vdatatest clean at 1.79; busworst clean at 1.787 (1,162 rounds), 2.0, 2.494
+and 3.003 MHz; LIFE-4 DMA-loaded at 2.494 MHz (bench app Clock kHz 2494)
+ran right, a generation at 320 x 232 in ~9 s against ~12.5 s at 1.79 (the
+clock ratio; the "18 s" in the notes was too slow). At CLOCK on the bus:
+edges < 14 ns, 50 % duty, undershoot -0.8 V at 1.79 growing to -1.2 V at
+3.19 (probe ground lead partly; a 47 ohm series resistor at Y is the cure).
+**First errors at 3.19 MHz (the 3.2 step), T4 only** (16 INPs in a row):
+2, then 3; see Q-28. **Found:** with the Elf off and the card on USB, GPIO 0
+kept clocking the unpowered U6, feeding the Elf's 5 V rail through its
+input: 600k /CLEAR and 1.18M host-power blips, 32,496 host-offs (0 once the
+Elf was on). Fix: CLKOUT only while the card senses host +5 V (GPIO 10).
 **Possible experiment on the stripboard, tabled 2026-12-07 (user) until
 the current build is tested:** pull A16 (check whether it is socketed: if
 not, it's a board mod; with it out the Elf won't run without the card); a
