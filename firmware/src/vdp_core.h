@@ -94,6 +94,9 @@ void vdp_write_data(vdp_t *v, uint8_t value);
 uint8_t vdp_read_data(vdp_t *v);
 bool vdp_out(vdp_t *v, uint8_t n, uint8_t value);       // false: not our port
 bool vdp_inp(vdp_t *v, uint8_t n, uint8_t *value);
+// OUT / INP n (inp) as the bus path applies it, and the answer to stage
+// next (data | STATUS << 8); *ours false for other ports (vdp_core.c)
+uint32_t vdp_bus_cycle(vdp_t *v, uint8_t n, uint8_t d, bool inp, bool *ours);
 // The byte the next data-port INP will return, without its side effects
 // (the bus firmware stages it for the PIO before the INP arrives).
 uint8_t vdp_peek_data(const vdp_t *v);

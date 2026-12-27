@@ -226,7 +226,7 @@ static void status(void) {
                    (unsigned long)bins[k][6]);
         printf("    landed while a service ran: %lu\n", (unsigned long)b.mid_service);
         if (b.prof_n) {
-            static const char *const seg[6] = {"to the word", "word + blit checks", "applying",
+            static const char *const seg[6] = {"to the word", "word + blit checks", "applying + the answer",
                                                "staging", "checker + meters", "| the PIO handler in all"};
             printf("    a service's first cycle, CPU cycles on average (longest), %lu timed:", (unsigned long)b.prof_n);
             for (int k = 0; k < 6; k++)

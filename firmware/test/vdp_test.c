@@ -96,7 +96,12 @@ int main(int argc, char **argv) {
             // each INP answered from what bus_stage had ready beforehand
             uint32_t staged = bus_stage(&v);
             uint8_t got = (uint8_t)(n == 2 ? staged : n == 3 ? staged >> 8 : 0xFF);
-            bus_event(&v, bus_word((uint8_t)n, (uint8_t)val, kind == 'i'));
+            uint32_t w = bus_word((uint8_t)n, (uint8_t)val, kind == 'i');
+            bool ours;
+            uint32_t next = vdp_bus_cycle(&v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
+            if (ours && next != bus_stage(&v) && bad++ < 3)     // the bus path's one call
+                printf("FAIL vdp core %s: vdp_bus_cycle staged %04X, bus_stage %04X\n", name,
+                       (unsigned)next, (unsigned)bus_stage(&v));
             if (kind == 'i' && got != val && bad++ < 3)
                 printf("FAIL vdp core %s: INP %u at dot %lu staged %02X, the model read %02X\n", name, n, dots, got, val);
         }
@@ -113,6 +118,6 @@ int main(int argc, char **argv) {
     if (fast_bad) { printf("FAIL vdp render: %ld of %ld lines differ\n", fast_bad, fast_lines); return 1; }
     printf("ok   vdp render: fast renderer = reference on all %ld lines of every frame\n", fast_lines);
     if (failures) { printf("FAIL vdp core: %d of %d programs read differently\n", failures, programs); return 1; }
-    printf("ok   vdp core: %d programs (conformance suite, demos) replayed, bus_event/bus_stage, every INP staged as the model read it\n", programs);
+    printf("ok   vdp core: %d programs (conformance suite, demos) replayed through vdp_bus_cycle (= bus_stage after each), every INP staged as the model read it\n", programs);
     return 0;
 }

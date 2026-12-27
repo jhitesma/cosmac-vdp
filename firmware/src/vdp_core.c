@@ -448,6 +448,25 @@ bool vdp_inp(vdp_t *v, uint8_t n, uint8_t *value) {
     return true;
 }
 
+// One bus cycle as the firmware's bus path applies it (bus.c drain): OUT or
+// INP n, then what to stage for the next INP, the data byte in bits 0-7 and
+// STATUS in 8-15 (bus_stage). *ours is false for other ports (returns 0).
+// One call, so the compiler inlines the register paths (Q-28: the time from
+// a cycle's TPB to its answer staged is the host's budget).
+uint32_t vdp_bus_cycle(vdp_t *v, uint8_t n, uint8_t d, bool inp, bool *ours) {
+    if (n == v->port) {
+        if (inp) (void)vdp_read_data(v);
+        else vdp_write_data(v, d);
+    } else if (n == v->port + 1) {
+        if (!inp) v->sel = d;           // a select; a STATUS read has no side effects
+    } else {
+        *ours = false;
+        return 0;
+    }
+    *ours = true;
+    return peek_reg(v, v->sel) | (uint32_t)vdp_read_status(v) << 8;
+}
+
 // ---- display (§2) ----
 
 static uint32_t ceil_div(uint32_t a, uint32_t b) { return (a + b - 1) / b; }

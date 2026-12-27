@@ -479,9 +479,10 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         if (starts && inp_on) stage(bus_stage(v) | busy);
         uint32_t meant = staged;                // what an INP here was answered from
         if (timing) prof(1, &pc);               // 1: the word read, the blit checks
-        bool ours = bus_event(v, w);
-        if (timing) prof(2, &pc);               // 2: applying it
-        if (ours && inp_on) stage(bus_stage(v) | busy);
+        bool ours;
+        uint32_t next = vdp_bus_cycle(v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
+        if (timing) prof(2, &pc);               // 2: applying it and working out the answer
+        if (ours && inp_on) stage(next | busy);
         if (timing) prof(3, &pc);               // 3: the answer worked out and staged
         // ---- the host has its answer: the rest is measuring
         st.cycles++;
