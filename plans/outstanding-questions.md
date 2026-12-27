@@ -1933,6 +1933,14 @@ form). **The run:** at each step up, vdatatest and busworst on the Elf,
 until the 1802 or the card fails. The 1802AC is rated to 3.2 MHz at 5 V,
 so above that it is the chip's own limit; the card's back-to-back staging
 (Q-28) is expected to fail first, somewhere above 3 MHz.
+**2026-12-27, the wiring guide:** `bringup/clock.html` (`clockguide.py`,
+from busguide.py's layout; artifact "VDP clock wiring"). Changed from the
+plan above: only 3A's ground link comes out (strip 2/16 to 8/16); 3B and 3C
+stay grounded, so 3Y = NOT 3A. GPIO 0 and 3Y go on pigtails soldered on the
+copper side at strip 8/18 and 9/18 (under U6's socket; the row above has
+the N2 and N2_N links over it). The clock stays on the card's own module
+(user: the final card both clocks the Elf and makes the video); the second
+Core2350B is for the 6.4 MHz test host (Q-28), not built yet.
 **Possible experiment on the stripboard, tabled 2026-12-07 (user) until
 the current build is tested:** pull A16 (check whether it is socketed: if
 not, it's a board mod; with it out the Elf won't run without the card); a
