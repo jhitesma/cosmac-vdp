@@ -48,10 +48,13 @@ export class Machine {
       read: a => mem[a],
       write: (a, v) => { mem[a] = v; },
       out: (n, v) => {
+        // (for the timing model: an OUT that starts a blit, and its size, SPEC §4.6)
+        const blit = this.timing && n === vdpRef.port && vdpRef.sel === 0x6F && v <= 2
+          ? (vdpRef.regs[0x66] | vdpRef.regs[0x67] << 8) * (vdpRef.regs[0x68] | vdpRef.regs[0x69] << 8) : 0;
         vdpRef.out(n, v);
         if (this.timing && (n === vdpRef.port || n === vdpRef.port + 1))
           this.timing.arrive(this.nsAt(this.cpu.cycles + 1 + 6.5 / 8), vdpRef.peekData(),
-                             n === vdpRef.port ? 'outData' : 'select');
+                             blit ? 'blit' : n === vdpRef.port ? 'outData' : 'select', blit);
         if (this.host?.out) this.host.out(n, v);
         if (this.io) this.io('out', n, v);
       },
@@ -72,21 +75,26 @@ export class Machine {
   // ns since power-on at a machine cycle count (fractions for clocks within the cycle)
   nsAt(c) { return (this.usBase || 0) * 1000 + (c - (this.cycBase || 0)) * 8e9 / this.clockHz; }
 
-  // An INP to the card with the timing model: N appears half a clock into the execute
-  // cycle; the card answers with what it had staged by then. The read's side effects
+  // An INP to the card with the timing model: N appears readClk clocks + readNs into the
+  // execute cycle (cardtiming.js); the card answers with what it had staged by then. The read's side effects
   // happen as the card applies it (here at once: the model's state runs ahead, and the
   // staged answers carry the time each was staged).
   timedInp(n) {
     const v = this.vdp, t = this.timing;
+    const stream = n === v.port && (v.sel === 0x15 || v.sel === 0x1D);    // VDATA0 / VDATA1: the pointer steps
     const live = v.inp(n);
     let b = live;
+    const r = this.nsAt(this.cpu.cycles + 1 + t.p.readClk / 8) + (t.p.readNs || 0);
     if (n === v.port) {
       this.inpCard++;
-      const s = t.answer(this.nsAt(this.cpu.cycles + 1 + t.p.readClk / 8));
+      const s = t.answer(r);
       if (s !== undefined) b = s;
       if (b !== live) this.inpWrong++;
+    } else if (t.busyAt?.(r)) {
+      b |= 0x40;                                // STATUS.BUSY: the model's own blits take no time
     }
-    t.arrive(this.nsAt(this.cpu.cycles + 1 + 6.5 / 8), v.peekData(), n === v.port ? 'inpData' : 'inpStatus');
+    t.arrive(this.nsAt(this.cpu.cycles + 1 + 6.5 / 8), v.peekData(),
+             stream ? 'inpStream' : n === v.port ? 'inpData' : 'inpStatus');
     if (this.io) this.io('inp', n, b);
     return b;
   }

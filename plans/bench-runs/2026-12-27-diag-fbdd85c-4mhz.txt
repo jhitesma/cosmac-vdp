@@ -1,0 +1,26 @@
+Diagnostic build fbdd85c (no profiling), busworst at 4.0 MHz, rerun 2026-12-27 for a like-for-like with the lean build.
+Screen: rounds 02A8 (680); T1 0000; T2 0000; T3 0000; T4 000E; T5 0000.
+
+  COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 4999
+  main loop: longest pass 91 us (USB 90, loaders and Q 90, console 90)
+  video: 1778915 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 155142 / 1623773, a line 19 / 13 us on average, the slowest 111 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 2, the most 483 lines (since boot)
+  core 0: longest service 32.4 us, line tick waited 11 us at most, cycles waited 0 us behind a blit; 2720 blits, 87040 KB in 668 ms of CPU, longest 737 us, longest step 1.8 us
+  blit steps: 465120, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 31065 ms, in the main loop: op 0 (fill), 256 x 128, from row 112 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 2814844 I/O cycles, 2814164 ours, 1 resets, ring peak 1
+  INP 2: 1045273 read, 922 not what the card meant (last: bus DD, meant 33, staged 33)
+  staging after a cycle (Q-28): 2814164, the longest 29.01 us; by 0.5 / 1 / 1.4 / 2 / 5 / 10 us: 0 / 2 / 204733 / 2340501 / 268927 / 0, longer 1; within 6.4 MHz's 1.4 us: 7.27 %
+    by PIO irq      1788281: 0 / 0 / 116782 / 1464053 / 207446 / 0, longer 0
+    by line irq       18730: 0 / 0 / 12396 / 6334 / 0 / 0, longer 0
+    by later drain  1006384: 0 / 2 / 75479 / 869914 / 60988 / 0, longer 1
+    by other            769: 0 / 0 / 76 / 200 / 493 / 0, longer 0
+    TPB to service entry by 0.3 / 0.5 / 0.75 / 1 / 1.5 / 2 us: 18385 / 1474951 / 119629 / 54811 / 61843 / 30182, longer 14714
+    entry to staged      by 0.3 / 0.5 / 0.75 / 1 / 1.5 / 2 us: 0 / 0 / 0 / 629 / 1524912 / 247313, longer 1661
+    landed while a service ran: 1039649
+  wrong INPs: 922 late (the bus had what was staged as it was driven), 0 never staged then; 922 first in their drain, 0 after a cycle of ours in it
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: done, 65536 bytes; initialization cycle had a TPB
+  host clock out (GPIO 0, CLKOUT 40): 4000 kHz (+ / -); measured (HOSTCLK) 0 kHz
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 55180 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024

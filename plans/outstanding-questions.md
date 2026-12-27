@@ -243,6 +243,34 @@ Then two builds (fbdd85c, fe8eb5b) put meters in `s`; busworst on the Elf:
   lean path lands near them, refit and decide on fix 5 (T1/T2) or on the
   spec's clock. Fix 2 (preemptible blit steps) is still open: steps of up to
   1.8 us run with interrupts off.
+**2026-12-27 (bench): the lean build regressed; the model rebuilt with Fable.**
+The lean build (5bd8714, profile always on) measured 2.02 % wrong at 4.0
+MHz (T1 / T2 mostly) and 16.4 % at 6.0; fbdd85c rerun at 4.0: 0.088 %
+(T4 only). The old model had predicted 0 at 4 MHz: it fitted totals and
+guessed which costs the restructure removed, but entry-to-staged was
+unchanged (355 cycles vs 357) and the whole handler is 737 cycles (2.9 us).
+The user's point, taken: the model leads what gets built, so it must match
+the bench first. Fable rebuilt `model/cardtiming.js` (FW_DIAG, FW_PROFILE,
+the lean variants, `BENCH`): no random jitter, costs by cycle kind,
+interrupts-off windows; it reproduces all seven runs (1.8 / 4.0 / 6.0 diag,
+6.0 profile, 4.0 / 6.0 lean) within ~30 %, including the lean regression
+and which tests fail. Its reading: the lean `on_bell` holds interrupts off
+across drain + raster + restage + pins (fitted 1.74 us), where fbdd85c's
+service polled the ring after its raster; and the handler didn't get
+shorter. Raw runs and the report: `plans/bench-runs/`
+(`fable-model-report.md`). Fitted, not measured: the read budget (9.5 host
+clocks + 40 ns), the doorbell lock, the cost by cycle kind.
+- **Next: test the model before building anything.** Its predictions:
+  fbdd85c (flashed now) at 5.0 MHz 3.3 % (T1 1.6, T2 3.3, T4 1.2 a round);
+  the lean build at 3.2 MHz 0.2 % (T4 only) and 5.0 MHz 6.5 % (T1 2, T2 17,
+  T4 6 a round). Then a scope on TPB, N0 and GPIO 45 (the service pin) at 4
+  MHz for the read budget and the doorbell lock. Only if these land: the
+  model favours a shorter doorbell lock (A) plus the profile, checker and
+  meters out of the PIO handler (B), then the next VDATA byte staged ahead
+  (fix 4) for 6 MHz.
+- Side issue seen: after the console's power-on reset at 6 MHz the console
+  showed CLKOUT 18 and HOSTCLK 0 kHz with 6000 kHz still on the pin;
+  fbdd85c at 4.0 MHz also showed HOSTCLK 0 kHz. Not looked into yet.
 
 ## 🟠 Before building hardware
 
