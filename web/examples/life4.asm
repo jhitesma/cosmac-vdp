@@ -30,8 +30,11 @@
 ;    the variables to 7800.
 ;  - The keypad the ELF II way: type a digit (INP 4), then IN (EF4), as
 ;    LIFE-5.  The ROM read a 74C922 on INP 1 with key held on EF3.
-;  - The 1802 runs at the ELF II's 1.79 MHz: no clock register (the
-;    ROM's proposed VDP register 0x0F) and no key 6.
+;  - The clock: key 6 steps the card's CLKOUT (SPEC 4.7, VDP register
+;    0x0F) through 1.8, 2.5, 3.2 and 4.0 MHz, which reaches the 1802 only
+;    on an ELF II clocked by the card (Q-13: A16 pulled); the ROM's steps
+;    went to 12 MHz on a CDP1802ACE board made for it.  The status bar
+;    shows the clock the card measures (HOSTCLK, 0x70), whoever makes it.
 ;  - Q stays off: on the ELF II, Q reaches the card's Q terminal (SPEC
 ;    3.5), which would print its blinks into VRAM 0 (page A).  The hex
 ;    display (OUT 4) shows the counter's last two digits instead.
@@ -96,7 +99,7 @@ V_BG    = 6             ; background step 0-3 (key 2)
 V_GEN   = 7             ; counter, 4 ASCII digits 7..10
 V_RNG   = 11            ; xorshift16, 11 hi 12 lo
 V_STAMP = 13            ; slot of this generation's births, 2-239
-V_CLK   = 14            ; clock shown: 0 (1.79 MHz; the ROM's key 6 stepped it)
+V_CLK   = 14            ; clock step 0-3 (key 6)
 V_TGT   = 15            ; VRAM page being drawn: 0x00 or 0x02
 V_CUR   = 16            ; high byte of the current bitmap
 V_NXT   = 17
@@ -129,11 +132,12 @@ V_SWOL  = 47            ; sweep offset into the field (24 bits)
 V_SWOM  = 48
 V_SWOH  = 49
 V_SWROW = 50            ; sweep: field rows done this round
+V_CLKT  = 51            ; the clock as text, 4 bytes 51..54 ("3.20")
 
 SV_PAL  = 1             ; rewrite the 16 newest palette slots
 SV_BG   = 2             ; palette 0 = background
 SV_L1   = 4             ; status text on / off
-SV_CLK  = 8             ; show the clock
+SV_CLK  = 8             ; show the clock (HOSTCLK)
 SV_GRID = 16            ; show the grid size
 SV_GEN  = 32            ; show the counter
 
@@ -1105,7 +1109,7 @@ VZ:     LDI 0
         INC R5
         GLO R7
         STR R5
-        LDI LOW(VARS+V_SHOW)    ; ... but text shown (V_CLK 0: 1.79 MHz)
+        LDI LOW(VARS+V_SHOW)    ; ... but text shown
         PLO R5
         LDI 1
         STR R5
@@ -2028,7 +2032,7 @@ CMW:    INP 3
         LDI LOW(VARS+V_SVC)     ; now: palette, counter
         PLO R5
         LDN R5
-        ORI SV_PAL+SV_GEN
+        ORI SV_PAL+SV_GEN+SV_CLK   ; the clock too: the measured speed follows
         STR R5
         SEP R4
         LBNZ SOUP
@@ -2121,7 +2125,9 @@ KEYDN:  LDN R5
         BZ K4
         XRI 1
         BZ K5
-        LBR SERV                ; 6-F: reserved (6 was the clock)
+        XRI 3
+        BZ K6
+        LBR SERV                ; 7-F: reserved
 K0:     LDI LOW(VARS+V_SHOW)    ; status text on/off
         PLO R5
         LDN R5
@@ -2166,6 +2172,26 @@ K5A:    XRI 3
         STR R5
         LDI SV_GRID
         BR KSV
+K6:     LDI LOW(VARS+V_CLK)     ; next clock speed: CLKOUT now
+        PLO R5
+        LDN R5
+        ADI 1
+        ANI 3
+        STR R5
+        ADI LOW(CLKTAB)
+        PLO R7
+        LDI HIGH(C0F)
+        PHI R7
+        LDI LOW(C0F)
+        PLO R0
+        GHI R7
+        PHI R0
+        SEX R0
+        OUT 3                   ; select CLKOUT
+        SEX R7
+        OUT 2                   ; the step's speed
+        SEX R5
+        LDI SV_CLK
 KSV:    PLO R6
         LDI LOW(VARS+V_SVC)
         PLO R5
@@ -2287,15 +2313,60 @@ SV4P:   LDI LOW(VARS+V_SVC)
         LDN R5
         ANI SV_CLK
         BZ SV5
-; -- the clock's speed in the status bar (the ELF II's: nothing to set)
-        LDI HIGH(CLKSTR)
+; -- the clock the card measures (HOSTCLK, 10 kHz units) as "d.dd"
+        LDI HIGH(C70)
         PHI R7
-        LDI LOW(VARS+V_CLK)
+        LDI LOW(C70)
+        PLO R7
+        SEX R7
+        OUT 3                   ; select HOSTCLK
+        SEX R5
+        LDI LOW(VARS+V_TMP)
+        PLO R5
+        INP 2                   ; low byte (latches the high byte)
+        INC R5
+        INP 2                   ; high byte, in V_T2
+        LDI 0x2F                ; '0' - 1
+        PLO R6
+SVC1:   INC R6                  ; hundreds = MHz: subtract 100 until it borrows
+        LDI LOW(VARS+V_TMP)
         PLO R5
         LDN R5
-        SHL
-        SHL
-        ADI LOW(CLKSTR)
+        SMI 100
+        STR R5
+        INC R5
+        LDN R5
+        SMBI 0
+        STR R5
+        BDF SVC1
+        DEC R5
+        LDN R5
+        ADI 100                 ; the last 100 back: 0-99
+        PLO R9
+        LDI LOW(VARS+V_CLKT)
+        PLO R5
+        GLO R6
+        STR R5                  ; "d"
+        INC R5
+        LDI 0x2E
+        STR R5                  ; "."
+        INC R5
+        LDI 0x2F
+        PLO R6
+SVC2:   INC R6                  ; tens
+        GLO R9
+        SMI 10
+        PLO R9
+        BDF SVC2
+        GLO R6
+        STR R5                  ; "d"
+        INC R5
+        GLO R9
+        ADI 0x3A                ; the last 10 back, and '0'
+        STR R5                  ; "d"
+        GHI R5
+        PHI R7
+        LDI LOW(VARS+V_CLKT)
         PLO R7
         LDI 0x52                ; column 41
         PLO R6
@@ -2411,8 +2482,10 @@ MONTAB: .db 0xFF,0xFF,0xFF, 0xFF,0xFF,0xFF, 0xFF,0xFF,0xFF, 0xFF,0xFF,0xFF
         .db 0xFF,0xFF,0xFF, 0xFF,0xFF,0xFF, 0xFF,0xFF,0xFF, 0xFF,0xFF,0xFF
 ; key 2: blue, black, green, red, at half level so no cell vanishes
 BGTAB:  .db 0x00,0x00,0x70, 0x00,0x00,0x00, 0x00,0x3C,0x00, 0x50,0x00,0x00
-; key 6: CLKOUT in 100 kHz units, and as text
-CLKSTR: .db "1.79"
+; key 6: CLKOUT in 100 kHz units (SPEC 4.7), after the register numbers
+C0F:    .db 0x0F
+C70:    .db 0x70
+CLKTAB: .db 18, 25, 32, 40
 GRIDSTR: .db "320x232", "160x116", "80x58  "
 L1ON:   .db 0x40, 0x32, 0x08, 0x05     ; L1 TYPE text 8x16 transparent; CTRL commit
 L1OFF:  .db 0x40, 0x00, 0x08, 0x05

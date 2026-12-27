@@ -81,6 +81,7 @@ int main(int argc, char **argv) {
         if (!f) { printf("FAIL vdp core %s: no trace\n", name); failures++; continue; }
         vdp_t v;
         vdp_init(&v, vram, sizeof vram, 2, 0x13, scratch, sizeof scratch, on_line, &v);
+        v.host_hz = 1789773;                // the model's host (vdp_trace.mjs): HOSTCLK the same
         unsigned long dots, now = 0;
         char kind;
         unsigned n, val;

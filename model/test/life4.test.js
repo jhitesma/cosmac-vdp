@@ -20,14 +20,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { out, syms: S } = assemble(readFileSync(join(root, 'web', 'examples', 'life4.asm'), 'utf8'));
 const CLOCK = 3_579_545 / 2;
 
-function elf() {
+function elf(opts = {}) {
   const keys = { key: 0, held: false, hex: -1, qEdges: 0 };
   const host = {
     inp: n => (n === 4 ? keys.key : undefined),
     ef: n => n === 4 && keys.held,
     out: (n, v) => { if (n === 4) keys.hex = v; },
   };
-  const m = new Machine({ clockHz: CLOCK, qterm: true, host });
+  const m = new Machine({ clockHz: CLOCK, qterm: true, host, ...opts });
   m.vdp.renderLine = () => {};                  // drawn only for the pictures checked
   for (const [a, b] of out) m.mem[a] = b;       // the rest of RAM 00, as a DMA load leaves it
   const edge = m.qterm.edge.bind(m.qterm);
@@ -220,4 +220,29 @@ test('LIFE-4 (ELF II): 80 x 58 (key 5 twice), every birth slot reused; key 5 wra
   assert.deepEqual([mode(m).W, mode(m).H], [320, 232], 'key 5 a third time: back to 320 x 232');
   assert.ok(statusRow(m).includes('GRID 320x232'));
   assert.equal(m.keys.qEdges, 0, 'Q never moved');
+});
+
+test('LIFE-4 (ELF II): key 6 steps CLKOUT; the status bar shows the clock the card measures (SPEC 4.7)', () => {
+  // an ELF II clocked by the card (A16 pulled, Q-13): the 1802 runs at CLKOUT's speed
+  const m = elf({ cardClock: true });
+  assert.ok(nextLoop(m));
+  press(m, 5); assert.ok(nextLoop(m));
+  press(m, 5); assert.ok(nextLoop(m));          // 80 x 58: a generation in about a second
+  assert.ok(nextLoop(m));
+  assert.ok(statusRow(m).includes('CLOCK 1.80 MHz'), `status row: "${statusRow(m).trim()}"`);
+  for (const [want, text] of [[25, '2.50'], [32, '3.20'], [40, '4.00'], [18, '1.80']]) {
+    press(m, 6);
+    assert.equal(m.vdp.clkout, want, 'key 6: CLKOUT');
+    assert.equal(m.clockHz, want * 100_000, 'the 1802 at the new speed');
+    assert.ok(nextLoop(m) && nextLoop(m));
+    assert.ok(statusRow(m).includes(`CLOCK ${text} MHz`), `status row at ${text}: "${statusRow(m).trim()}"`);
+  }
+  // an ELF II with its own crystal: key 6 sets the register, the 1802 and the bar stay at 1.79
+  const e = elf();
+  assert.ok(nextLoop(e));
+  press(e, 6);
+  assert.equal(e.vdp.clkout, 25);
+  assert.equal(e.clockHz, CLOCK);
+  assert.ok(nextLoop(e));
+  assert.ok(statusRow(e).includes('CLOCK 1.79 MHz'), `status row: "${statusRow(e).trim()}"`);
 });

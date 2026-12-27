@@ -82,7 +82,8 @@ module); the spec is the contract and hardware conforms to it.
   cell's colour, and make test replays it through the firmware.
 - `web/examples/life4.asm` is LIFE-4 for a stock 32K Elf II at 1.79 MHz:
   LIFE-4's ROM from cosmac-color-life (`variants/cosmac-vdp/rom/life.asm`,
-  commit 13c0be9) moved into RAM, keys on INP 4 + IN, no clock register, Q
+  commit 13c0be9) moved into RAM, keys on INP 4 + IN, key 6 steps CLKOUT (1.8, 2.5, 3.2, 4.0 MHz;
+  SPEC §4.7) and the bar shows the measured HOSTCLK, Q
   left alone (the card's Q terminal would print into page A), the counter
   on the hex display. To go back there as a PR once proven on the Elf.
   `model/test/life4.test.js` is its own test (generations, ages, pictures,
