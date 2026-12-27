@@ -16,7 +16,28 @@ step are in `outstanding-questions.md` (the Q numbers below).
   every Q demo including LIFE-5 (Q-15, Q-24). LIFE-5 went to
   jhitesma/cosmac-color-life as its sixth unit.
 
-## Now: stage 2, the Elf II bus card (stripboard)
+## Now (2026-12-27): the firmware meets the spec
+
+Stage 2 is done: the card runs on the Elf II (video, bus, both loaders,
+the host clock; LIFE-4 and OUT 2 to 6.46 MHz). The final hardware (Q-17,
+Q-18) waits until the firmware meets SPEC §3.2's bus timing:
+
+1. Back-to-back accesses at the host's top clock (Q-28): a diagnostic
+   build to find where the staging time goes, then the fixes, measured
+   with busworst at each CLKOUT step; then the spec's guaranteed clock,
+   decided from the data (6.4 MHz has no source; the old plan was 8 MHz).
+2. How fast the Elf's own 1802 goes before it fails (Q-14).
+3. **Sprites** (Q-07, registers 0x80-0xBF): wanted, not deferred. Spec
+   first, then the model, then the firmware.
+
+**Alongside: finish the book** (branch `book`, "Programming the CDP1802",
+18 chapters drafted). The user edits chapter by chapter and Claude
+applies the notes (chapter 1 done, bccd4a3); the chapters' banner text
+("COSMAC VDP v0.2 256K") and ch12's id.asm VERSION/CAPS values are stale
+since SPEC v0.3. Finished means every chapter edited, its examples and
+tests passing, and the pages built.
+
+## Done: stage 2, the Elf II bus card (stripboard)
 
 The card on the 1802's ports, on the 41 × 34 stripboard that is also the
 Elf II slot card (`bringup/bus.html`, Q-15, Q-20).

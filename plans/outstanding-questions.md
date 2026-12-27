@@ -1755,6 +1755,10 @@ Sprites (0x80-0xBF), sound, keyboard input: reserved in the register map, not
 designed.
 **2026-12-03:** SPEC v0.2 shipped without them; they are "later versions"
 (SPEC §7), along with a COSMAC VDP font of its own to replace unscii.
+**Decided 2026-12-27 (user):** sprites are wanted, in this plan, not
+deferred (registers 0x80-0xBF are reserved for them; design them in the
+spec first). Sound and keyboard input are not part of the plan (keyboard
+input most likely came from an early idea of a full terminal on the card).
 
 ### Q-11 · Running the conformance suite against the firmware
 The suite (`conformance/`) checks RAM bytes the 1802 program stores and a
@@ -2055,6 +2059,17 @@ machine cycle; guarantee 6.4 MHz; let each card report the host clock it has
 been verified at (read-only register or CAPS field). Measure on the bring-up
 board with a fast 1802 or a bus generator.
 **Action:** settle with Q-04 and Q-13 in SPEC v0.3; measure when hardware exists.
+**2026-12-27 (user): where 6.4 MHz came from.** The target in the
+first spec (v0.1, acbcf49, 2026-12-02, written from cosmac-color-life's
+video plans) has no recorded source; LIFE-4 there planned on an 8 MHz
+clock, which others have overclocked 1802s to. Herb Johnson's pages
+(retrotechnology.com/memship/1802_speed_tests.html and
+1802ACT_tests.html) do not mention 6.4 MHz: they report Harris
+CDP1802ACEs at 8-10 MHz at 4.5 V and some at 12 MHz at 5.0 V
+(Membership Card), Ian May's 18 chips at 6.7-8.9 MHz reliable at 5 V
+(EElf, on-chip oscillator), and an 1806 to ~14.7 MHz at 5 V. So 6.4 MHz
+is neither the plan's 8 MHz nor a 5 V rating (SPEC §4.7: 1802A 3.2 MHz,
+1802BC 5 MHz); the number the spec guarantees is open (Q-28).
 **2026-12-27 (user):** wants to find how fast the Elf's 1802 actually runs before it fails (the card's CLKOUT steps it; LIFE-4 and OUT 2 ran clean at 6.46 MHz, the top step so far, on a 1802ACE rated 3.2 MHz at 5 V). Separate from what the card guarantees (Q-28).
 
 ## ⚪ Minor
