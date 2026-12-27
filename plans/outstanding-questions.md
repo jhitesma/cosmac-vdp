@@ -1907,8 +1907,20 @@ the card measures from TPB, 8 clocks a machine cycle, taken at each
 vertical blank; reading 0x70 latches 0x71), §4.7; the loader's `A` with 0
 kHz takes the card's own figure. Model (`cardClock`: the 1802 follows
 CLKOUT; the emulator page does), C core, firmware (`hostclk.c`: PWM on GPIO
-0 only while host power is sensed; TPB counted by a PIO2 state machine),
-the PC loaders default to 0. Not yet run on the card. LIFE-4's key 6 next.
+0 only while host power is sensed; TPB counted by a PIO1 state machine),
+the PC loaders default to 0. LIFE-4's key 6 steps it.
+**Resolved 2026-12-27 (bench):** v0.3 on the card works. The first build
+put the TPB counter in PIO2, where bus_dmaload already takes 31 of 32
+instructions: `pio_add_program` failed without stopping and the state
+machine ran inside the loader's code (HOSTCLK 0). Moved to PIO1 beside
+bus_mon, with a `pio_can_add_program` check; Status shows the counter's
+state. Then HOSTCLK read 1800 kHz at CLKOUT 18 and 4000 at 40, LIFE-4's
+bar matched the scope at each key 6 step, and at 4.0 MHz LIFE-4 ran with
+5,796 INPs, none wrong, and no power blips.
+Pushed further from the console (`+`): at 5.04 MHz (CLKOUT 50, measured
+5040 kHz) the 1802ACE still runs LIFE-4, ~3 s a generation by hand, 35,970
+INPs none wrong (LIFE-4's reads are not back-to-back: busworst's would
+fail, Q-28).
 **Idea logged 2026-12-05 (user), to settle before the card's design is
 final:** the card could also clock the AVI Elf II itself, since the clock is
 on its bus header: a jumper selects the card's clock, which defaults to the

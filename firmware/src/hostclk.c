@@ -1,5 +1,6 @@
 // The host's 1802 clock from the card, and the host's clock measured: see hostclk.h.
 #include "hostclk.h"
+#include <stdio.h>
 
 #include "hardware/clocks.h"
 #include "hardware/gpio.h"
@@ -80,20 +81,23 @@ void hostclk_step(int dir) {
     hostclk_set_units(to);
 }
 
-// ---- HOSTCLK: TPB counted in PIO2 ----
+// ---- HOSTCLK: TPB counted in PIO1, beside bus_mon ----
+// (PIO2 is full: bus_dmaload takes 31 of its 32 instructions.)
 
-#define PIO_TC pio2
+#define PIO_TC pio1
 static int sm = -1;
 static uint32_t last_x, last_us, last_hz;
+static int init_rc = 1;
 
 void hostclk_measure_init(void) {
+    if (!pio_can_add_program(PIO_TC, &tpb_count_program)) return;   // no room: HOSTCLK reads 0
     sm = pio_claim_unused_sm(PIO_TC, false);
     if (sm < 0) return;
     uint off = (uint)pio_add_program(PIO_TC, &tpb_count_program);
     pio_sm_config c = tpb_count_program_get_default_config(off);
     sm_config_set_in_pin_base(&c, PIN_TPB);
     sm_config_set_jmp_pin(&c, PIN_TPB);
-    pio_sm_init(PIO_TC, (uint)sm, off, &c);
+    init_rc = pio_sm_init(PIO_TC, (uint)sm, off, &c);
     pio_sm_exec(PIO_TC, (uint)sm, pio_encode_mov_not(pio_x, pio_null));   // X = 0xFFFFFFFF
     pio_sm_set_enabled(PIO_TC, (uint)sm, true);
     last_x = 0xFFFFFFFF;
@@ -117,3 +121,11 @@ uint32_t hostclk_measure(void) {
 }
 
 uint32_t hostclk_last_hz(void) { return last_hz; }
+
+void hostclk_debug(void) {
+    if (sm < 0) { printf("    TPB counter: no state machine\n"); return; }
+    printf("    TPB counter: PIO1 SM %d, init %d, pc %u, x %08lX, rx %u, gpiobase %u, TPB pin %d, enabled %d\n",
+           sm, init_rc, (unsigned)pio_sm_get_pc(PIO_TC, (uint)sm), (unsigned long)last_x,
+           (unsigned)pio_sm_get_rx_fifo_level(PIO_TC, (uint)sm), (unsigned)pio_get_gpio_base(PIO_TC),
+           (int)gpio_get(PIN_TPB), (int)((PIO_TC->ctrl >> sm) & 1));
+}

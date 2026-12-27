@@ -24,9 +24,10 @@ uint32_t hostclk_hz(void);
 void hostclk_step(int dir);         // +1 / -1: the next speed in the table (console)
 uint8_t hostclk_units(void);        // the CLKOUT value it runs (the console steps set it too)
 
-// HOSTCLK: TPB pulses counted by PIO2 (bus.pio, tpb_count) over the time
+// HOSTCLK: TPB pulses counted by PIO1 (bus.pio, tpb_count) over the time
 // since the last call, times 8; 0 if the host gave none. Call once a frame.
-void hostclk_measure_init(void);    // after dmaload_init (PIO2's GPIO base)
+void hostclk_measure_init(void);    // after bus_init (PIO1's GPIO base)
+void hostclk_debug(void);           // Status: the counter's state machine
 uint32_t hostclk_measure(void);     // Hz
 uint32_t hostclk_last_hz(void);     // the last nonzero measurement (the loader's figure)
 

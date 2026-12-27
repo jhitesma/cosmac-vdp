@@ -580,13 +580,14 @@ impl App {
             ui.label(egui::RichText::new(&self.state).weak());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Clear").on_hover_text("clear the console view").clicked() {
-                    let end = self.con.mark();
+                    // The log's end doesn't move, so console_view would not
+                    // redraw: empty the view here too.
                     let mut l = self.con.log.lock().unwrap();
                     let n = l.buf.len();
                     l.buf.clear();
                     l.dropped += n;
                     drop(l);
-                    let _ = end;
+                    self.view.clear();
                 }
                 let cap = self.capture.is_some();
                 if cap {

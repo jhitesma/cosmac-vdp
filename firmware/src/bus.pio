@@ -159,7 +159,7 @@ tpb_high:                       ; TPB_3V once shifted a load by three bytes
                                 ; waits at `pull` for a count that never comes
 
 ; ---------------------------------------------------------------------------
-; tpb_count (PIO2, beside bus_dmaload): count the host's TPB pulses, one per
+; tpb_count (PIO1, beside bus_mon; PIO2 is full): count the host's TPB pulses, one per
 ; machine cycle of 8 clocks, for HOSTCLK (SPEC §4.7). in base and jmp pin
 ; 41 (TPB); qualified like bus_mon's (still high 31 cycles, 123 ns, after
 ; rising). X counts down from 0xFFFFFFFF; the CPU reads it by exec

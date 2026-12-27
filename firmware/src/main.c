@@ -214,6 +214,7 @@ static void status(void) {
     printf("  DMA loader: %s\n", dl);
     printf("  host clock out (GPIO %d, CLKOUT %u): %lu kHz (+ / -); measured (HOSTCLK) %lu kHz\n", PIN_HOSTCLK,
            card.clkout, (unsigned long)hostclk_khz(), (unsigned long)((card.host_hz + 500) / 1000));
+    hostclk_debug();
     printf("  memory: PSRAM %u KB (%lu bytes in use), SRAM %lu bytes left over\n",
            (unsigned)(psram_bytes / 1024), (unsigned long)(&__psram_end__ - &__psram_start__),
            (unsigned long)(&__HeapLimit - &end));
@@ -480,7 +481,7 @@ int main(void) {
     video_init(&card);
     bus_init(&card);        // the port switch, the bus PIO, the line doorbell
     dmaload_init();
-    hostclk_measure_init(); // PIO2, beside the loader: HOSTCLK
+    hostclk_measure_init(); // PIO1, beside bus_mon: HOSTCLK
     loader_rp_init();
     qterm_rp_init(&card);
     multicore_launch_core1_with_stack(core1_main, core1_stack, sizeof core1_stack);

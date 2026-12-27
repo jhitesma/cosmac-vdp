@@ -229,7 +229,7 @@ module); the spec is the contract and hardware conforms to it.
   applies them at top interrupt priority with the line events),
   `src/dmaload.c` DMA loading (PIO2), `src/hostclk.c` the host's clock
   (SPEC §4.7: CLKOUT out on GPIO 0, driven only while the host has power;
-  HOSTCLK from TPB counted in PIO2), `loader_rp.c` / `qterm_rp.c`
+  HOSTCLK from TPB counted in PIO1), `loader_rp.c` / `qterm_rp.c`
   bindings, `usb_descriptors.c` two CDC ports. The code runs from RAM
   (`copy_to_ram`), except the Q terminal's (`firmware/ld/`: RAM is
   nearly full; a renderer loop costs RAM). `src/pattern.c` is the
