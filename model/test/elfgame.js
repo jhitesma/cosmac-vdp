@@ -14,7 +14,7 @@ import { VDP } from '../vdp.js';
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const CLOCK = 3_579_545 / 2;
-export const FRAME_CYCLES = CLOCK / 8 / (25_175_000 / (800 * 525));   // machine cycles a frame
+export const FRAME_CYCLES = CLOCK / 8 / (25_200_000 / (800 * 525));   // machine cycles a frame
 
 export function elfGame(file) {
   const { out, syms } = assemble(readFileSync(join(root, 'web', 'examples', file), 'utf8'));

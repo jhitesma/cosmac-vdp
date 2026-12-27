@@ -29,7 +29,7 @@ latching, blitter rules, and the exact power-on palette, fonts and banner.
 
 | Property | Value |
 |---|---|
-| Timing | 640 × 480 at 59.94 Hz (25.175 MHz pixel clock), fixed; see §2.3 |
+| Timing | 640 × 480, 800 × 525 dots a frame, fixed; v1: 60.00 Hz (25.2 MHz pixel clock); see §2.3 |
 | Output | DVI (digital, HDMI connector). Implementations may add VGA |
 | Picture | A **window** (default: the whole 640 × 480) showing two layers over a backdrop; outside the window, the backdrop colour (a border) |
 | Colour | 256-entry palette, 24-bit RGB entries (implementations may quantise to no less than 12 bits) |
@@ -118,10 +118,19 @@ bank is added, or a text pixel whose foreground or background nibble is 0.
 
 ### 2.3 Video timing
 
-CEA-861 640 × 480p: 800 pixel clocks per line (640 visible), 525 lines per
-frame. Lines 0–479 are visible; lines 480–524 are vertical blanking
-(`STATUS.VBLANK` = 1). "Vertical blank" as an event means the start of line
-480. VRAM and palette writes reach the screen no later than the next frame.
+640 × 480p (CEA-861, VESA DMT): 800 pixel clocks (dots) per line (640
+visible), 525 lines per frame. Lines 0–479 are visible; lines 480–524 are
+vertical blanking (`STATUS.VBLANK` = 1). "Vertical blank" as an event means
+the start of line 480. VRAM and palette writes reach the screen no later
+than the next frame.
+
+The card's timing is defined in dots, lines and frames; the pixel clock is
+the implementation's. The v1 card (RP2350) runs at 25.2 MHz: 60.00 Hz, a
+line 31.75 µs (252 MHz / 10; the 25.175 MHz, 59.94 Hz of the standard
+cannot be made from its clocks). Displays take either. A host program that
+times itself by lines or frames (`STATUS`, the line and vertical-blank
+interrupts) runs the same on any card; only wall-clock time differs, by
+0.1 % between the two clocks. The reference model runs at 25.2 MHz.
 
 ## 3. Host connection
 

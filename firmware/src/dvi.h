@@ -16,7 +16,7 @@ typedef void (*dvi_tick_fn)(uint32_t line);
 
 // Start the output, with its DMA interrupt on the calling core. clk_hstx
 // must already be 126 MHz: 5 x 25.2 MHz, the pixel clock of 640 x 480 at 60
-// Hz (VESA; the spec's CEA 25.175 MHz is 0.1 % slower, Q-04).
+// Hz (SPEC §2.3: the v1 card's clock; the standard's 25.175 MHz is 0.1 % slower).
 void dvi_start(dvi_line_fn src, dvi_tick_fn tick);
 
 // Frames started since dvi_start().

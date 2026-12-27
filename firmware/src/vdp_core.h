@@ -5,7 +5,7 @@
 // writes at the same times must give the same frames, bit for bit.
 //
 // Host side: vdp_out / vdp_inp (the 1802's OUT/INP on ports P and P + 1).
-// Time: vdp_advance(dots), in 25.175 MHz pixel clocks (§2.3). Each visible
+// Time: vdp_advance(dots), in 25.2 MHz pixel clocks (§2.3). Each visible
 // line is rendered at its start into palette indices and handed to the
 // line callback, with the palette as it is at that moment.
 #pragma once

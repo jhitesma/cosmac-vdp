@@ -4,7 +4,7 @@
 //
 // The host side is four calls: writeData / readData (port P), writeControl /
 // readStatus (port P + 1). Time moves with advance(dots), in pixel clocks of the
-// 25.175 MHz video timing (§2.3); model/machine.js converts 1802 machine cycles.
+// 25.2 MHz video timing (§2.3); model/machine.js converts 1802 machine cycles.
 // Outputs: `frame` (640 x 480 RGBA, finished at the start of each vertical blank),
 // irq() and flag() (true while /INT or /FLAG is pulled low).
 

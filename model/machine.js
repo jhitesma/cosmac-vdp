@@ -3,14 +3,14 @@
 // 64 KiB of RAM, the CPU from cpu1802.js and the card from vdp.js. The card's /FLAG
 // goes to one EF input and /INT (optionally) to the 1802's INTERRUPT, as a host
 // adapter would wire them (SPEC.md §3.3). Time: each machine cycle is 8 clocks of
-// the host's crystal, converted exactly (integer arithmetic) to the card's 25.175 MHz
+// the host's crystal, converted exactly (integer arithmetic) to the card's 25.2 MHz
 // pixel clocks, so video timing and CPU timing never drift apart.
 
 import { CPU1802 } from './cpu1802.js';
 import { VDP } from './vdp.js';
 import { QTerminal } from './qterm.js';
 
-export const DOT_HZ = 25_175_000;
+export const DOT_HZ = 25_200_000;     // the v1 card's pixel clock (SPEC §2.3)
 
 export class Machine {
   // host: optional other devices, { out(n, v), inp(n) -> byte or undefined, ef(n) -> bool },

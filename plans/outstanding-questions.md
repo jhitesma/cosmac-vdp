@@ -1097,6 +1097,12 @@ model drift by 0.1 %: settle which one the spec means.
 time); still 25.2 MHz / 60 Hz. PSRAM is unused: VRAM is 256 KB of SRAM
 (about 80 KB of SRAM left).
 **Decided 2026-12-27 (status):** the clock plan is done: clk_sys 252 MHz at 1.20 V, clk_hstx 126 MHz (CLAUDE.md). "PSRAM is unused" is stale: it holds the DMA load's 64 KB image (`dmaload.c`, `__uninitialized_psram`), set up in `main.c` at up to 90 MHz; VRAM is still SRAM. **Still open, a spec question (the user's call):** SPEC §1's table and §2.3 say 59.94 Hz / 25.175 MHz (CEA-861) while `dvi.c` makes 60.00 Hz / 25.2 MHz (VESA DMT). Either the spec says what the card makes, or the spec allows both.
+**Decided 2026-12-27 (user): the spec matches the card.** SPEC §2.3
+defines the timing in dots, lines and frames (800 × 525) and gives the v1
+card's clock, 25.2 MHz / 60.00 Hz (25.175 MHz cannot be made from the
+RP2350's clocks). The model runs at 25.2 MHz (`model/machine.js` DOT_HZ,
+`elfgame.js`, `tools/demotables.py`); make test passed with no conformance
+hash changed.
 
 ### Q-20 · The stripboard as an Elf II slot card (edge fingers)
 Raised 2026-12-06 (user): the 41 × 34 stripboard fits an AVI Elf II slot:
