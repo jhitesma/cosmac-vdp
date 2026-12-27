@@ -74,6 +74,26 @@ static int dma_ch, dma_t;
 static uint32_t lat_bound[6];       // the bins' bounds in stamp ticks (lag taken off)
 static uint32_t lat_max_t;          // the longest since the last bus_stats, in ticks
 static bool lat_held;               // the last service left cycles behind a blit
+// Q-28's diagnostic meters (console s): which path applied each cycle of
+// ours, and its staging time split into TPB -> service() entry and entry ->
+// staged. A cycle is applied by the first drain of a PIO interrupt's
+// service, of a line doorbell's, by a later drain of either (it landed
+// while the service ran), or by another caller (a blit's end, a lend).
+enum { PATH_PIO, PATH_BELL, PATH_TRAIL, PATH_OTHER };
+static uint8_t svc_src = PATH_OTHER;    // who called service()
+static uint8_t svc_path = PATH_OTHER;   // the path of the drain running now
+static uint32_t svc_t;                  // service()'s entry stamp
+static uint32_t wait_bound[6];          // TPB -> entry bins in ticks (lag taken off)
+static uint32_t work_bound[6];          // entry -> staged bins in ticks
+// The data-port answers staged, newest last, so a wrong INP can be told
+// apart: did the bus carry what was staged when it was driven (staging was
+// late), or something never staged then (the drive itself, Q-28 (f))?
+#define HIST_N 16
+static struct { uint32_t t, us; uint8_t d; } hist[HIST_N];
+static uint32_t hist_n;
+static volatile uint32_t mcyc_ticks = 300;  // a host machine cycle (8 clocks) + the stamp's lag, in ticks
+static uint32_t drain_applied;          // cycles applied by the drain running now
+static bool drain_ours;                 // one of them was ours
 static int doorbell;
 static vdp_t *card;
 static volatile uint32_t tick_line;
@@ -241,6 +261,12 @@ static void mon_init(void) {
     for (int i = 0; i < 6; i++)
         lat_bound[i] = (uint32_t)((uint64_t)(bound_ns[i] - STAMP_LAG_NS) * clock_get_hz(clk_sys) /
                                   (STAMP_DIV * 1000000000ull));
+    static const uint32_t split_ns[6] = {300, 500, 750, 1000, 1500, 2000};
+    for (int i = 0; i < 6; i++) {
+        wait_bound[i] = (uint32_t)((uint64_t)(split_ns[i] - STAMP_LAG_NS) * clock_get_hz(clk_sys) /
+                                   (STAMP_DIV * 1000000000ull));
+        work_bound[i] = (uint32_t)((uint64_t)split_ns[i] * clock_get_hz(clk_sys) / (STAMP_DIV * 1000000000ull));
+    }
     // The ring's channel moves one word and triggers the stamp's, which
     // copies the counter and triggers it back: a stamp for every word, in
     // step (both rings wrap at RING_N; a chain trigger keeps the addresses
@@ -279,16 +305,54 @@ static uint32_t __not_in_flash_func(stamp_of)(uint32_t i) {
 
 // The time from a cycle of ours (its stamp t0) to its answer staged, into
 // the bins (Q-28's meter). In ticks here: no division in the service.
-static void __not_in_flash_func(lat_note)(uint32_t t0) {
-    uint32_t ticks = (stamp_now() - t0) & 0xFFFF;
+static inline int bin_of(uint32_t ticks, const uint32_t *bound) {
     int b = 0;
-    if (lat_held) b = 6;                        // it waited behind a blit: long, maybe past the wrap
-    else
-        while (b < 6 && ticks > lat_bound[b]) b++;
+    while (b < 6 && ticks > bound[b]) b++;
+    return b;
+}
+
+static void __not_in_flash_func(lat_note)(uint32_t t0) {
+    uint32_t now = stamp_now();
+    uint32_t ticks = (now - t0) & 0xFFFF;
+    int b = lat_held ? 6 : bin_of(ticks, lat_bound);   // behind a blit: long, maybe past the wrap
     st.lat_bin[b]++;
     st.lat_n++;
-    if (!lat_held && ticks > lat_max_t) lat_max_t = ticks;
+    st.path_n[svc_path]++;
+    st.path_bin[svc_path][b]++;
+    if (!lat_held) {
+        if (ticks > lat_max_t) lat_max_t = ticks;
+        int16_t waited = (int16_t)(svc_t - t0);
+        if (waited < 0) st.mid_service++;       // it landed while this service ran
+        else {
+            st.wait_bin[bin_of((uint32_t)waited, wait_bound)]++;
+            st.work_bin[bin_of((now - svc_t) & 0xFFFF, work_bound)]++;
+        }
+    }
     lat_held = false;
+}
+
+// A wrong INP (bus byte d, its ring stamp t): was d staged while the INP was
+// being driven (from a machine cycle before its TPB), or the answer in
+// effect just before that? Then the card staged it late; if not, the bus
+// carried a byte the card never staged then.
+static bool __not_in_flash_func(was_staged)(uint8_t d, uint32_t t, uint32_t *effect, uint32_t *ago) {
+    uint32_t w = mcyc_ticks, us = time_us_32();
+    *effect = 0x100;
+    *ago = 0xFFFF;
+    for (uint32_t k = 0; k < HIST_N && k < hist_n; k++) {
+        const uint32_t i = (hist_n - 1 - k) % HIST_N;
+        bool old = us - hist[i].us > 400;       // stamps wrap at 1.04 ms
+        int16_t dt = (int16_t)(t - hist[i].t);
+        if (!old && dt < 0) continue;           // staged after the INP
+        if (!old && (uint32_t)dt < w) {         // staged during it
+            if (hist[i].d == d) return true;
+            continue;
+        }
+        *effect = hist[i].d;                    // in effect before it
+        if (!old) *ago = (uint32_t)dt;
+        return hist[i].d == d;
+    }
+    return false;
 }
 
 static uint32_t lat_ns(uint32_t ticks) {
@@ -305,6 +369,10 @@ static void stage(uint32_t s) {
     PIO_INP->rxf_putget[SM_INP][port & 3] = s & 0xFF;
     PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
     staged = s;
+    uint32_t i = hist_n++ % HIST_N;
+    hist[i].t = stamp_now();
+    hist[i].us = time_us_32();
+    hist[i].d = (uint8_t)s;
 }
 
 static inline uint32_t ring_wr(void) {
@@ -353,6 +421,8 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
     uint32_t wr = ring_wr();
     uint32_t waiting = (wr - rd) % RING_N;
     if (waiting > st.ring_max) st.ring_max = waiting;
+    drain_applied = 0;
+    drain_ours = false;
     while (rd != wr) {
         uint32_t w = ring[rd];
         if (v->busy && !bus_event_now(v, w)) return true;
@@ -369,10 +439,24 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
                 st.wrong_got = BUS_D(w);
                 st.wrong_want = want;
                 st.wrong_staged = (uint8_t)staged;
+                if (drain_applied == 0) st.wrong_first++;
+                if (drain_ours) st.wrong_after_ours++;
+                uint32_t effect, ago;
+                if (was_staged(BUS_D(w), stamp_of(rd == 0 ? RING_N - 1 : rd - 1), &effect, &ago)) {
+                    st.wrong_late++;
+                } else {
+                    st.wrong_never++;
+                    st.never_got = BUS_D(w);
+                    st.never_want = want;
+                    st.never_effect = (uint16_t)effect;
+                    st.never_ago_ns = ago == 0xFFFF ? 0xFFFFFFFF : lat_ns(ago) - STAMP_LAG_NS;
+                }
             }
         }
+        drain_applied++;
         if (bus_event(v, w)) {
             st.ours++;
+            drain_ours = true;
             // stage its answer now: the host's next INP can be ~1.4 us away
             // (SPEC 3.2 at 6.4 MHz), sooner than the rest of the service
             if (inp_on) stage(bus_stage(v) | busy);
@@ -396,6 +480,8 @@ static void __not_in_flash_func(service)(void) {
     gpio_put(VDP_SERVICE_PIN, 1);
 #endif
     uint32_t c0 = m33_hw->dwt_cyccnt;
+    svc_t = stamp_now();
+    svc_path = svc_src;
     uint32_t now = time_us_32();
     // The cycles that are waiting were answered from the state staged
     // before this call, so they go first; then the raster: line events (IRQ
@@ -440,6 +526,7 @@ static void __not_in_flash_func(service)(void) {
     // drain the ring again (cycles behind a blit wait there: bus_blit_task);
     // a word can be on its way from the PIO's FIFO, so look again for a
     // moment before leaving (or it would wait a whole line)
+    svc_path = PATH_TRAIL;
     for (int tries = 0; tries < 4 && !held;) {
         held = drain(v);
         if (!held && pio_sm_is_rx_fifo_empty(PIO_MON, SM) && ring_wr() == rd) {
@@ -466,15 +553,18 @@ static void __not_in_flash_func(service)(void) {
 #endif
     uint32_t c = m33_hw->dwt_cyccnt - c0;
     if (c > st.service_max) st.service_max = c;
+    svc_src = svc_path = PATH_OTHER;
 }
 
 static void __not_in_flash_func(on_pio)(void) {
     pio_interrupt_clear(PIO_MON, 0);
+    svc_src = PATH_PIO;
     service();
 }
 
 static void __not_in_flash_func(on_bell)(void) {
     multicore_doorbell_clear_current_core((uint)doorbell);
+    svc_src = PATH_BELL;
     service();
 }
 
@@ -561,6 +651,10 @@ void bus_task(void) {
     uint32_t now = time_us_32();
     if (now - last_us < 100000) return;
     last_us = now;
+    uint32_t hz = hostclk_last_hz();            // the wrong-INP check's window: 8 host clocks
+    if (hz < 100000) hz = 1789773;
+    mcyc_ticks = (uint32_t)(8ull * clock_get_hz(clk_sys) / STAMP_DIV / hz +
+                            (uint64_t)STAMP_LAG_NS * clock_get_hz(clk_sys) / (STAMP_DIV * 1000000000ull));
     uint8_t p = read_switch();
     if (p == port) return;
     uint32_t save = save_and_disable_interrupts();
@@ -635,7 +729,12 @@ void bus_clear_stats(void) {
     st.blit_steps = st.blit_slow = 0;
     st.service_max = st.tick_lag_max = st.hold_max_us = st.blit_max_us = st.blit_step_max = 0;
     st.lat_n = lat_max_t = 0;
-    for (int i = 0; i < 7; i++) st.lat_bin[i] = 0;
+    for (int i = 0; i < 7; i++) st.lat_bin[i] = st.wait_bin[i] = st.work_bin[i] = 0;
+    for (int p = 0; p < 4; p++) {
+        st.path_n[p] = 0;
+        for (int i = 0; i < 7; i++) st.path_bin[p][i] = 0;
+    }
+    st.mid_service = st.wrong_first = st.wrong_after_ours = st.wrong_late = st.wrong_never = 0;
     restore_interrupts(save);
 }
 

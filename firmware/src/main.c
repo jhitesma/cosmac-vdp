@@ -207,6 +207,38 @@ static void status(void) {
                (unsigned long)((uint64_t)fast * 100 / b.lat_n),
                (unsigned long)((uint64_t)fast * 10000 / b.lat_n % 100));
     }
+    if (b.lat_n) {
+        // Q-28's diagnostics: who applied each cycle, and where its time went
+        static const char *const path[] = {"PIO irq", "line irq", "later drain", "other"};
+        for (int p = 0; p < 4; p++)
+            if (b.path_n[p])
+                printf("    by %-11s %8lu: %lu / %lu / %lu / %lu / %lu / %lu, longer %lu\n", path[p],
+                       (unsigned long)b.path_n[p], (unsigned long)b.path_bin[p][0],
+                       (unsigned long)b.path_bin[p][1], (unsigned long)b.path_bin[p][2],
+                       (unsigned long)b.path_bin[p][3], (unsigned long)b.path_bin[p][4],
+                       (unsigned long)b.path_bin[p][5], (unsigned long)b.path_bin[p][6]);
+        const uint32_t *bins[2] = {b.wait_bin, b.work_bin};
+        static const char *const what[2] = {"TPB to service entry", "entry to staged"};
+        for (int k = 0; k < 2; k++)
+            printf("    %-20s by 0.3 / 0.5 / 0.75 / 1 / 1.5 / 2 us: %lu / %lu / %lu / %lu / %lu / %lu, longer %lu\n",
+                   what[k], (unsigned long)bins[k][0], (unsigned long)bins[k][1], (unsigned long)bins[k][2],
+                   (unsigned long)bins[k][3], (unsigned long)bins[k][4], (unsigned long)bins[k][5],
+                   (unsigned long)bins[k][6]);
+        printf("    landed while a service ran: %lu\n", (unsigned long)b.mid_service);
+    }
+    if (b.inp_wrong) {
+        printf("  wrong INPs: %lu late (the bus had what was staged as it was driven), %lu never staged then;"
+               " %lu first in their drain, %lu after a cycle of ours in it\n",
+               (unsigned long)b.wrong_late, (unsigned long)b.wrong_never, (unsigned long)b.wrong_first,
+               (unsigned long)b.wrong_after_ours);
+        if (b.wrong_never) {
+            printf("    last never staged: bus %02X, meant %02X, ", b.never_got, b.never_want);
+            if (b.never_effect > 0xFF) printf("nothing staged known before it\n");
+            else if (b.never_ago_ns == 0xFFFFFFFF) printf("in effect %02X (staged over 400 us before)\n", b.never_effect);
+            else printf("in effect %02X (staged %lu ns before its TPB)\n", b.never_effect,
+                        (unsigned long)b.never_ago_ns);
+        }
+    }
     static const char *const rel[] = {"at once", "after 31 PIO cycles", "never"};
     printf("  /CLEAR and host power: filter %s (f), %lu and %lu blips under 100 us, host off %lu times;"
            " DOUT zeroed %s after an INP (z)\n"

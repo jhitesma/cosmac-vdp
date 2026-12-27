@@ -59,6 +59,20 @@ typedef struct {
     // MHz budget), 10 us, then longer (or behind a blit, or past the timer).
     uint32_t lat_n, lat_bin[7];
     uint32_t lat_max_ns;                // the longest, since the last bus_stats
+    // Q-28's diagnostics: the bins above for each path that applied the
+    // cycle (PIO interrupt's first drain, line doorbell's first drain, a
+    // later drain of either, anything else); TPB -> service() entry and
+    // entry -> staged (bins 0.3 / 0.5 / 0.75 / 1 / 1.5 / 2 us, then longer),
+    // and the cycles that landed while a service ran (in neither split)
+    uint32_t path_n[4], path_bin[4][7];
+    uint32_t wait_bin[7], work_bin[7], mid_service;
+    // The wrong INPs: first in their drain, after a cycle of ours in the
+    // same drain; the bus carried what was staged while the INP was being
+    // driven or just before (late), or not (never: the drive, Q-28 (f))
+    uint32_t wrong_first, wrong_after_ours, wrong_late, wrong_never;
+    uint8_t never_got, never_want;
+    uint16_t never_effect;              // the answer in effect before it (0x100: none known)
+    uint32_t never_ago_ns;              // staged this long before its TPB (~0: unknown, over 400 us)
     struct {
         uint32_t us;                    // its length by the microsecond timer
         uint32_t at_ms;                 // when (ms since boot)
