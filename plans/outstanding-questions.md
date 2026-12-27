@@ -1073,6 +1073,8 @@ short, card->frames stayed one behind the tickets and no line could be
 claimed in time again. video.c now puts the frame count right at each
 frame's top (Status: resyncs), and Status counts raster jumps over 8 lines
 since boot. What held core 0 that long is not found; not seen again.
+The load fix (wait for /CLEAR low 20 ms) held over several loads armed
+with RUN up (user, same day).
 
 ### Q-04 · Clock plan for the full firmware
 Bring-up runs clk_sys at 126 MHz because clk_hstx follows clk_sys and DVI

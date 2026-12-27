@@ -37,10 +37,9 @@ Then summarize:
   - Q-28's staging under about 1 µs: the main job for any clock above
     about 3 MHz. One 6.46 MHz error was `staged 00, bus 10`: perhaps a
     drive-time limit, not staging.
-  - Not yet tried on the bench:
-    - the bench app `build/vdp-bench-v03b.exe` (the Clear button, console
-      focus after leaving the window, the new armed wording);
-    - more loads armed with RUN up.
+  - Tested by the user at the end of the session: the bench app
+    `build/vdp-bench-v03b.exe` (Clear, console focus, the armed wording)
+    and several loads armed with RUN up, all without problems.
   - Busworst errors after LIFE-4 that the console `p` cleared, but not
     `r`? The user was to repeat this; there is no answer yet.
   - Book (branch `book`): the user edits chapter by chapter. v0.3 makes
