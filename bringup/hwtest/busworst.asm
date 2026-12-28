@@ -65,9 +65,21 @@ zero:   LDI  0
         PHI  RF
         LDI  LOW(setup)
         PLO  RF
-        SEP  R4                 ; reset the card, the test data, the labels
+        SEP  R4                 ; reset the card, the test data
+        LDI  HIGH(labels)
+        PHI  RF
+        LDI  LOW(labels)
+        PLO  RF
+        SEP  R4                 ; the labels
 
-round:  LDI  HIGH(TOT)
+round:  LDI  HIGH(seed)
+        PHI  RF
+        LDI  LOW(seed)
+        PLO  RF
+        SEP  R4                 ; the test data again, every round: a card
+                                ; reflashed under a running busworst loses it,
+                                ; and every check then compares 00 with 00
+        LDI  HIGH(TOT)
         PHI  RA
         LDI  0
         PLO  RA                 ; RA: T1's total (addt moves it on)
@@ -487,12 +499,14 @@ bval:   .db $FF                                ; BLT_VALUE (T5 flips it first)
         .db $00                                ; (INP CTRL lands here)
 adr4:   .db 3, $10, $FF, $7F, $02, 0       ; ADDR0 = 027FFF
 setup:  .db 1, $08, $80                       ; CTRL.RESET: the defaults
-        .db 3, $10, $00, $00, $03           ; ADDR0 = 030000
+seed:   .db 3, $10, $00, $00, $03           ; ADDR0 = 030000
         .db 16, $15
 pat:    .db $11, $EE, $22, $DD, $33, $CC, $44, $BB
         .db $55, $AA, $66, $99, $77, $88, $5A, $A5
         .db 1, $0B, $A5                       ; IRQ_LINE low
         .db 1, $1B, $3C                       ; STEP1 low
+        .db 0
+labels:
         .db 3, $10, $44, $01, $00
         .db 142, $15, $62, $47, $75, $47, $73, $47, $77, $47, $6F, $47, $72, $47, $73, $47, $74, $47
         .db $3A, $47, $20, $47, $62, $47, $61, $47, $63, $47, $6B, $47, $2D, $47, $74, $47

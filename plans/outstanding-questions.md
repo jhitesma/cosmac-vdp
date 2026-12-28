@@ -268,8 +268,20 @@ clocks + 40 ns), the doorbell lock, the cost by cycle kind.
   model favours a shorter doorbell lock (A) plus the profile, checker and
   meters out of the PIO handler (B), then the next VDATA byte staged ahead
   (fix 4) for 6 MHz.
+**Corrected 2026-12-28 (afternoon): the "clean to 8.13 MHz" below is wrong for
+T1-T4.** busworst wrote its test data (VRAM 030000-0F, IRQ_LINE, STEP1) once,
+at load; every reflash zeroed it, and from about 02:00 every flash was done
+under a running busworst, so T1-T4 compared 00 with 00 and could not fail
+(the logs' wrong-INP snapshots show only 00/01/10/FF from then, never the
+pattern). Only T5 (BUSY after BLT_OP) was measured. With the data back
+(13:39, after the host reset and restarted busworst), same firmware: T1, T2
+and T5 0 wrong at 6.46 MHz, T3/T4 (streamed VDATA0) ~14 % wrong at 4.5 and
+6.46 MHz, 0 at 1.8: the stream's staging falls behind (the bus shows a byte
+2-4 times running). busworst now writes its test data again every round
+(not yet loaded on the Elf); no result counts unless a snapshot shows the
+pattern. Still open: the stream read-ahead (fix 4) is needed after all.
 **2026-12-28 (bench, unattended through the bench agent): busworst clean to
-8.13 MHz.** The scope showed the doorbell's lock behind every late answer and
+8.13 MHz (WRONG for T1-T4, see above).** The scope showed the doorbell's lock behind every late answer and
 the CPU's floor (1.45 us TPB -> staged) too close to 6.4 MHz's budget, so the
 answers were moved off the CPU's critical path where possible (commits
 45dd313 .. 9e5d8e9; `plans/bench-runs/2026-12-28-*`):
@@ -289,7 +301,7 @@ answers were moved off the CPU's critical path where possible (commits
   from SRAM vs flash (6 %, X key), register access cost (~3 cycles).
 Result (wrong data INPs; late BUSY after a blit's start): 0 at 1.8, 4.0,
 5.04, 6.46, 7.64, 7.875, 8.13 MHz (0.6-1.7 M reads each); 7.4 MHz 1 late BUSY.
-The T4 stream read-ahead was not needed for busworst at 8 MHz.
+(The T4 stream read-ahead "not needed": wrong, see the correction above.)
 - **Still to do before calling SPEC 3.2 met:** LIFE-4, OUT 2, the loaders and
   the Q terminal on this firmware (the user's to run); `s` showed one
   41-140 us interrupts-off window (service() at a blit's end?) that an INP
