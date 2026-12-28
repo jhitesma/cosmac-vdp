@@ -280,6 +280,23 @@ and T5 0 wrong at 6.46 MHz, T3/T4 (streamed VDATA0) ~14 % wrong at 4.5 and
 2-4 times running). busworst now writes its test data again every round
 (not yet loaded on the Elf); no result counts unless a snapshot shows the
 pattern. Still open: the stream read-ahead (fix 4) is needed after all.
+**2026-12-28 evening (bench, busworst's data checked present in every run):
+clean 1.8-7.0 MHz.** Old firmware with real data: T3/T4 13-15 % wrong from
+3.19 MHz. Fixed in steps (45cd4d6, 73504ea): stream INPs the short way
+(vdp_read_stream) and staged ahead (read_ahead: the byte after every INP
+waiting); the drain re-reads the ring before leaving; a blit's end no longer
+runs service() with interrupts off; the doorbell's STATUS restage and line
+480's commit/palette trimmed (the locked line start 300 -> 164 cycles).
+Result: 0 wrong at every step 1.8-7.0 MHz, 5.04-7.0 at 4 phases each (0.9-1.2 M
+reads a clock), no late BUSY. **Still failing at 7.4 MHz and up**: T5's BUSY
+after BLT_OP (hundreds a minute) and from 7.875 T3/T4 again. Method notes:
+step the clock away and back between runs (busworst keeps step with the
+video at a clock, so one run is one phase); count only runs whose wrong-INP
+snapshots show the pattern; the trace build (cmake -DVDP_TRACE=ON) is too
+slow to show the real failures above 6 MHz. Lead for 8 MHz: the CPU's bus
+path costs ~2 cycles an instruction (dependent byte loads; X key: the stream
+step alone 104 cycles), so a PIO + DMA stream (PIO2 when no load is armed)
+is the likely way, not more trimming.
 **2026-12-28 (bench, unattended through the bench agent): busworst clean to
 8.13 MHz (WRONG for T1-T4, see above).** The scope showed the doorbell's lock behind every late answer and
 the CPU's floor (1.45 us TPB -> staged) too close to 6.4 MHz's budget, so the
