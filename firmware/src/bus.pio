@@ -93,7 +93,8 @@ public unset:                   ; (bus.c may patch this to a nop: keep the byte)
 .program bus_mon
 .wrap_target
 top:
-    wait 1 pin 21 [31]          ; TPB (GPIO 41) rose
+public rise:
+    wait 1 pin 21 [31]          ; TPB (GPIO 41) rose (delays patched by bus.c from the host clock)
     jmp pin, tpb                ; still high: a real one
     jmp top
 tpb:
@@ -104,6 +105,7 @@ tpb:
     in pins, 32                 ; autopush
     irq set 0
 skip:
+public fall:
     wait 0 pin 21 [31]
     jmp pin, skip               ; high again: a dropout within TPB
 .wrap
@@ -201,6 +203,7 @@ tpb_high:                       ; TPB_3V once shifted a load by three bytes
 .program tpb_count
 top:
     wait 0 pin 0
+public rise:
     wait 1 pin 0 [31]
     jmp pin, count
     jmp top

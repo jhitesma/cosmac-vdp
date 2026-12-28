@@ -106,6 +106,8 @@ static volatile bool prof_enabled;      // the console's P (off at power-on)
 // The staging meters (lat_note's bins, the paths, the stage history): the
 // console's T. Off at power-on: they cost the bus handler ~100 cycles a cycle
 static volatile bool meters_on;
+static uint32_t fp_c0, fp_c[4];         // the fast path's profile points (P)
+static bool fp_on, fp_hit;
 static bool pins_dirty;                 // a data OUT may have changed /INT or /FLAG
 static volatile uint32_t applied_gen;   // cycles of ours applied (the doorbell's table refresh reruns if it moved)
 static bool drain_ours;                 // one of them was ours
@@ -276,10 +278,33 @@ static void inp_init(void) {
 
 // ---- PIO1 bus_mon and its DMA ring ----
 
+static uint mon_off;
+static uint32_t tpb_filter = 31;
+
+// bus_mon's and tpb_count's TPB qualifier from the host's clock: TPB is one
+// host clock wide, so a fixed 31 PIO cycles (123 ns) missed every TPB above
+// ~7.8 MHz (Q-28). 60 % of a TPB, at most 31 (the noise filter of Q-15/19
+// is unchanged at the Elf II's 1.79 MHz), at least 8.
+static void patch_tpb_filter(uint32_t host_hz) {
+    if (host_hz < 100000) return;
+    uint32_t c = (uint32_t)(clock_get_hz(clk_sys) / host_hz * 6 / 10);
+    if (c > 31) c = 31;
+    if (c < 8) c = 8;
+    if (c == tpb_filter) return;
+    tpb_filter = c;
+    static const uint8_t at[2] = {bus_mon_offset_rise, bus_mon_offset_fall};
+    for (int k = 0; k < 2; k++) {
+        uint16_t i = bus_mon_program_instructions[at[k]];
+        PIO_MON->instr_mem[mon_off + at[k]] = (uint16_t)((i & ~(0x1Fu << 8)) | c << 8);
+    }
+    hostclk_set_filter(c);
+}
+
 static void mon_init(void) {
     pio_set_gpio_base(PIO_MON, 16);
     pio_claim_sm_mask(PIO_MON, 1u << SM);
     uint off = (uint)pio_add_program(PIO_MON, &bus_mon_program);
+    mon_off = off;
     pio_sm_config c = bus_mon_program_get_default_config(off);
     sm_config_set_in_pin_base(&c, PIN_DIN_BASE);
     sm_config_set_in_shift(&c, false, true, 32);
@@ -428,6 +453,17 @@ static uint8_t tr_last_st = 0xFF;
 #else
 #define TRACE_ST(b, src) ((void)0)
 #endif
+#if VDP_SEL_DMA
+// The data port's answer alone (STATUS unchanged), for the fast path: the
+// table's entry for the register now selected (it is exact: make test)
+static inline void stage_data(uint8_t d) {
+    if (sel_newer()) return;                    // a select's lookup is newer
+    PIO_INP->rxf_putget[SM_INP][port & 3] = d;
+    if (sel_newer()) PIO_INP->rxf_putget[SM_INP][port & 3] = *(volatile uint8_t *)dma_hw->ch[sel_cb].read_addr;
+    staged = (staged & 0xFF00) | d;
+}
+#endif
+
 static void stage(uint32_t s) {
     TRACE_ST(s >> 8, 1);
 #if !VDP_SEL_DMA
@@ -621,6 +657,41 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         uint32_t w = ring[i];
         if (v->busy && !bus_event_now(v, w)) return true;
         rd = (i + 1) % RING_N;
+        // The short way for the commonest cycle: a data OUT to a register that only
+        // stores it (Q-28: a blit's 15 parameters, layers, ...; ~half the CPU cycles)
+        if (BUS_N(w) == port && !BUS_MRD(w)) {
+            const uint8_t a = v->sel;
+            if (fp_on && !fp_hit) fp_c[1] = m33_hw->dwt_cyccnt;
+            if (vdp_write_plain(v, BUS_D(w))) {
+#if VDP_SEL_DMA
+                sel_tab[a] = BUS_D(w);
+#endif
+#if VDP_SEL_DMA
+                if (inp_on && rd == wr) {
+                    if (a == 0x09) stage(bus_stage(v));     // IRQ_ENABLE: STATUS.IRQ may change
+                    else stage_data(sel_tab[v->sel]);
+                }
+#else
+                if (inp_on && rd == wr) stage(bus_stage(v));
+#endif
+                if (fp_on && !fp_hit) { fp_c[2] = m33_hw->dwt_cyccnt; fp_hit = true; }
+                if (a == 0x09 || a == 0x0D) pins_dirty = true;     // IRQ_ENABLE, FLAG_SRC
+                applied_gen++;
+                prev2_kind = prev_kind;
+                prev_kind = 1;
+                blit_just_started = false;
+                drain_applied++;
+                drain_ours = true;
+                st.cycles++;
+                st.ours++;
+                if (meters_on) lat_note(stamp_of(i));
+                mon[mon_head % MON_N] = w;
+                mon_head++;
+                trace2(TR_WORD | (w & 0x1007FF), ring_t[i]);
+                timing = false;
+                continue;
+            }
+        }
         bool was_busy = v->busy;
         bool starts = bus_starts_blit(v, w);
         uint32_t busy = starts ? (uint32_t)BUS_ST_BUSY << 8 : 0;
@@ -823,10 +894,23 @@ static void __not_in_flash_func(service)(void) {
 // each applied and its answer staged at once, and nothing else (Q-28 fix 1);
 // the raster and the slow side are the doorbell's, below it.
 static void __not_in_flash_func(on_pio)(void) {
+    fp_c0 = m33_hw->dwt_cyccnt;
     pio_interrupt_clear(PIO_MON, 0);
+    // BUSY before anything else: the next word to apply writes BLT_OP and
+    // starts a blit, and the host may read STATUS 9.4 host clocks after its
+    // TPB (1.27 us at 7.4 MHz, Q-28); the drain repeats this, harmlessly
+    {
+        uint32_t w0 = ring[rd];
+        if (rd != ring_wr() && inp_on && BUS_N(w0) == port && !BUS_MRD(w0) && card->sel == 0x6F && !card->busy &&
+            BUS_D(w0) <= 2)
+            PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (uint8_t)(staged >> 8) | BUS_ST_BUSY;
+    }
+    fp_on = prof_enabled;
+    fp_hit = false;
     trace(TR_PIO_IN);
     vdp_t *v = card;
     svc_begin(PATH_PIO);
+    if (fp_on) fp_c[0] = m33_hw->dwt_cyccnt;
     uint32_t n0 = st.prof_n;
     bool held = drain(v);
     svc_path = PATH_TRAIL;
@@ -847,6 +931,17 @@ static void __not_in_flash_func(on_pio)(void) {
     }
     svc_end();
     trace(TR_PIO_OUT);
+    if (fp_on && fp_hit) {
+        fp_c[3] = m33_hw->dwt_cyccnt;
+        uint32_t prev = fp_c0;
+        for (int k = 0; k < 4; k++) {
+            uint32_t d = fp_c[k] - prev;
+            prev = fp_c[k];
+            st.fp_sum[k] += d;
+            if (d > st.fp_max[k]) st.fp_max[k] = d;
+        }
+        st.fp_n++;
+    }
 }
 
 // A line (core 1's doorbell, below the bus): with interrupts off the ring and
@@ -1036,6 +1131,9 @@ void bus_task(void) {
     uint32_t now = time_us_32();
     if (now - last_us < 100000) return;
     last_us = now;
+    // the TPB filter: the faster of the clock the card makes and the one measured
+    uint32_t fhz = hostclk_hz() > hostclk_last_hz() ? hostclk_hz() : hostclk_last_hz();
+    patch_tpb_filter(fhz);
     uint32_t hz = hostclk_last_hz();            // the wrong-INP check's window: 8 host clocks
     if (hz < 100000) hz = 1789773;
     mcyc_ticks = (uint32_t)(8ull * clock_get_hz(clk_sys) / STAMP_DIV / hz +
@@ -1153,7 +1251,8 @@ void bus_clear_stats(void) {
     st.status_wrong = 0;
     st.mid_service = st.wrong_first = st.wrong_after_ours = st.wrong_late = st.wrong_never = 0;
     for (int k = 0; k < 6; k++) st.wrong_after[k] = 0;
-    st.bell_n = 0;
+    st.bell_n = st.fp_n = 0;
+    for (int k = 0; k < 4; k++) st.fp_sum[k] = st.fp_max[k] = 0;
     for (int k = 0; k < 5; k++) st.bell_sum[k] = st.bell_max[k] = 0;
     restore_interrupts(save);
 }

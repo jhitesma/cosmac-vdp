@@ -102,8 +102,15 @@ int main(int argc, char **argv) {
             uint32_t w = bus_word((uint8_t)n, (uint8_t)val, kind == 'i');
             bool ours;
             const uint8_t a = v.sel;
-            uint32_t next = vdp_bus_cycle(&v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
-            if (ours && BUS_N(w) == 2) vdp_table_after(&v, tab, a, !BUS_MRD(w), BUS_D(w));
+            uint32_t next;
+            if (BUS_N(w) == 2 && !BUS_MRD(w) && vdp_write_plain(&v, BUS_D(w))) {   // bus.c's fast path
+                ours = true;
+                tab[a] = BUS_D(w);
+                next = bus_stage(&v);
+            } else {
+                next = vdp_bus_cycle(&v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
+                if (ours && BUS_N(w) == 2) vdp_table_after(&v, tab, a, !BUS_MRD(w), BUS_D(w));
+            }
             vdp_table_all(&v, all);
             for (int r = 0; r < 256; r++)
                 if (tab[r] != all[r] && bad++ < 3)

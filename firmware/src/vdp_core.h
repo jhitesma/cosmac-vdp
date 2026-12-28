@@ -100,6 +100,9 @@ uint32_t vdp_bus_cycle(vdp_t *v, uint8_t n, uint8_t d, bool inp, bool *ours);
 // The byte the next data-port INP will return, without its side effects
 // (the bus firmware stages it for the PIO before the INP arrives).
 uint8_t vdp_peek_data(const vdp_t *v);
+// A data-port write to a register that only stores it (no side effects), done the
+// short way; false (nothing done) for any other register or while a blit runs
+bool vdp_write_plain(vdp_t *v, uint8_t value);
 // Register a as a read would return it, no side effects (bus.c's select table, Q-28)
 uint8_t vdp_peek_reg(const vdp_t *v, uint8_t a);
 // The select table: every register's read value (all), or those that change

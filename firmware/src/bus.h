@@ -82,6 +82,9 @@ typedef struct {
     // driven or just before (late), or not (never: the drive, Q-28 (f))
     uint32_t wrong_first, wrong_after_ours, wrong_late, wrong_never;
     uint32_t wrong_after[6];
+    uint32_t fp_n;                      // the fast path's first word, profiled (P): entry->svc_begin done, ->drain's loop, ->written+staged, ->handler end
+    uint64_t fp_sum[4];
+    uint32_t fp_max[4];
     uint32_t bell_n;                    // the doorbell's lock, profiled (P): entry->drained, raster, table, staged+pins, then the slow side
     uint64_t bell_sum[5];
     uint32_t bell_max[5];            // by the card's cycles before: select, data OUT, data INP, STATUS INP, none, data OUT + select

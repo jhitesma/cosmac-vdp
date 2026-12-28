@@ -1,0 +1,77 @@
+== flash build/fw/cosmac_vdp_fp.uf2
+flash: COM6 at 1200 baud: Exception calling "Open" with "0" argument(s): "A device attached to the system is not functioning.
+"
+flash: copied D:\gits\cosmac-vdp\build\fw\cosmac_vdp_fp.uf2 to I:
+flash: COM6 is back
+== wait 3000
+== keys ++++++++++++++ 1500
+host clock out: 2000000 Hz (clk_sys / 126; CLKOUT 20)
+host clock out: 2495049 Hz (clk_sys / 101; CLKOUT 25)
+COSMAC VDP console: s status, m bus monitor on/off, d answer INP (drive D0-D7) on/off,
+  r reset the card's registers, p power-on state (clears VRAM; Elf idle),
+  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,
+  b load test (lines drawn 0-3 more times),
+  k what the screen on show costs to draw, line by line,
+  P the bus profile on / off, T the staging meters on / off, C core 1 held 2 s then s (Q-28),
+  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),
+  + / - the host clock out (GPIO 0, Q-13) a step faster / slower,
+  M test the PSRAM nothing uses (holds the main loop ~2.7 s; Elf idle),
+  c clear the counters, h help
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 361
+  main loop: longest pass 200 us (USB 16, loaders and Q 194, console 39)
+  video: 172800 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 26506 / 146300, a line 14 / 13 us on average, the slowest 27 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 5.4 us, line tick waited 27 us at most, cycles waited 0 us behind a blit; 140 blits, 4480 KB in 34 ms of CPU, longest 399 us, longest step 1.7 us
+  blit steps: 23940, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 1457 ms, in the main loop: op 0 (fill), 256 x 128, from row 51 column 192, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 138112 I/O cycles, 138077 ours, 0 resets, ring peak 1
+  INP 2: 53658 read, 0 not what the card meant
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 25): 2495 kHz (+ / -); measured (HOSTCLK) 2322 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 2, x FFEB5862, rx 0, gpiobase 16, TPB pin 1, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 45824 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+host clock out: 3000000 Hz (clk_sys / 84; CLKOUT 30)
+host clock out: 3189873 Hz (clk_sys / 79; CLKOUT 32)
+host clock out: 3600000 Hz (clk_sys / 70; CLKOUT 36)
+host clock out: 4000000 Hz (clk_sys / 63; CLKOUT 40)
+host clock out: 4500000 Hz (clk_sys / 56; CLKOUT 45)
+host clock out: 5040000 Hz (clk_sys / 50; CLKOUT 50)
+host clock out: 5600000 Hz (clk_sys / 45; CLKOUT 56)
+host clock out: 6000000 Hz (clk_sys / 42; CLKOUT 60)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 7411764 Hz (clk_sys / 34; CLKOUT 74)
+host clock out: 7636363 Hz (clk_sys / 33; CLKOUT 76)
+== keys P 300
+bus profile on
+== keys c 300
+counters cleared
+== wait 4000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 886
+  main loop: longest pass 71 us (USB 62, loaders and Q 70, console 62)
+  video: 137250 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 11280 / 125971, a line 19 / 13 us on average, the slowest 85 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 100.8 us, line tick waited 38 us at most, cycles waited 511 us behind a blit; 448 blits, 14336 KB in 109 ms of CPU, longest 736 us, longest step 1.7 us
+  blit steps: 76608, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 11473 ms, in the main loop: op 0 (fill), 256 x 128, from row 33 column 192, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 477655 I/O cycles, 477543 ours, 0 resets, ring peak 61
+  INP 2: 171347 read, 82 not what the card meant (last: bus 00, meant FF, staged FF)
+    a service's first cycle, CPU cycles on average (longest), 316494 timed: to the word 77 (86), word + blit checks 99 (1075), applying + the answer 124 (249), staging 155 (268), checker + meters 98 (132), | the PIO handler in all 948 (10153)
+    the fast path (a data OUT), CPU cycles on average (longest), 3176 timed: entry to svc_begin done 46 (52), to the word 189 (674), written + staged 189 (204), to the handler's end 611 (2194)
+    the line doorbell, CPU cycles on average (longest), 148995 timed: entry 13 (11037), raster 274 (11106), restage 181 (11121) (the parts with interrupts off), table + pins 207 (11106), the slow side 213 (10701)
+  STATUS right after a blit started, BUSY clear: 146 (last: bus 10)
+    the last wrong data INP: cycles before it (N, D, OUT/INP, ns before its TPB): 2:01o@79619 2:FFo@77523 2:00o@75428 3:10i@73333 3:10o@44000 2:FFo@41904 2:7Fo@33523 2:02o@25142 3:15o@2095 2:00i@0
+      staged by the CPU (data/STATUS@ns from its TPB): 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0; bus_sel's channel at entry -1
+  wrong INPs: 0 late (the bus had what was staged as it was driven), 0 never staged then; 0 first in their drain, 82 after a cycle of ours in it
+    by the card's cycles before: a select 0 (T1), a data OUT then a select 82 (T2), a data INP 0 (T3, T4), a STATUS INP 0 (T5), a data OUT 0, none 0
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 76): 7636 kHz (+ / -); measured (HOSTCLK) 7636 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FF72C250, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 45824 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys P 300
+bus profile off

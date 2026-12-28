@@ -241,6 +241,12 @@ static void status(void) {
                    (unsigned long)b.prof_max[k]);
         printf("\n");
     }
+    if (b.fp_n)
+        printf("    the fast path (a data OUT), CPU cycles on average (longest), %lu timed: entry to svc_begin done %lu (%lu),"
+               " to the word %lu (%lu), written + staged %lu (%lu), to the handler's end %lu (%lu)\n", (unsigned long)b.fp_n,
+               (unsigned long)(b.fp_sum[0] / b.fp_n), (unsigned long)b.fp_max[0], (unsigned long)(b.fp_sum[1] / b.fp_n),
+               (unsigned long)b.fp_max[1], (unsigned long)(b.fp_sum[2] / b.fp_n), (unsigned long)b.fp_max[2],
+               (unsigned long)(b.fp_sum[3] / b.fp_n), (unsigned long)b.fp_max[3]);
     if (b.bell_n) {
         printf("    the line doorbell, CPU cycles on average (longest), %lu timed: entry %lu (%lu), raster %lu (%lu),"
                " restage %lu (%lu) (the parts with interrupts off), table + pins %lu (%lu), the slow side %lu (%lu)\n", (unsigned long)b.bell_n,

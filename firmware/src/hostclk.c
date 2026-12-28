@@ -14,8 +14,9 @@
 // The speeds the console steps through, in CLKOUT's 100 kHz units. The Elf
 // II runs at 1.7898 MHz (3.579545 / 2); the CDP1802AC is rated to 3.2 MHz
 // at 5 V, so above that it's the chip's own limit being found. SPEC §3.2's
-// fastest host is 6.4 MHz.
-static const uint8_t steps[] = {18, 20, 25, 30, 32, 36, 40, 45, 50, 56, 60, 64};
+// fastest host is 6.4 MHz; 7.0-8.1 MHz (clk_sys / 36, 34, 33, 32, 31) look
+// past it (Q-14, Q-28: the design aims at 8 MHz).
+static const uint8_t steps[] = {18, 20, 25, 30, 32, 36, 40, 45, 50, 56, 60, 64, 70, 74, 76, 79, 81};
 #define NSTEPS (sizeof steps / sizeof steps[0])
 
 static unsigned slice;
@@ -88,12 +89,14 @@ void hostclk_step(int dir) {
 static int sm = -1;
 static uint32_t last_x, last_us, last_hz;
 static int init_rc = 1;
+static uint tc_off;
 
 void hostclk_measure_init(void) {
     if (!pio_can_add_program(PIO_TC, &tpb_count_program)) return;   // no room: HOSTCLK reads 0
     sm = pio_claim_unused_sm(PIO_TC, false);
     if (sm < 0) return;
     uint off = (uint)pio_add_program(PIO_TC, &tpb_count_program);
+    tc_off = off;
     pio_sm_config c = tpb_count_program_get_default_config(off);
     sm_config_set_in_pin_base(&c, PIN_TPB);
     sm_config_set_jmp_pin(&c, PIN_TPB);
@@ -121,6 +124,14 @@ uint32_t hostclk_measure(void) {
 }
 
 uint32_t hostclk_last_hz(void) { return last_hz; }
+
+// The TPB qualifier (bus.c sets it from the host clock): how long TPB must
+// stay high to count, in PIO cycles (Q-28: 31, 123 ns, missed TPBs above 7.8 MHz)
+void hostclk_set_filter(uint32_t cycles) {
+    if (sm < 0) return;
+    uint16_t i = tpb_count_program_instructions[tpb_count_offset_rise];
+    PIO_TC->instr_mem[tc_off + tpb_count_offset_rise] = (uint16_t)((i & ~(0x1Fu << 8)) | (cycles & 31) << 8);
+}
 
 void hostclk_debug(void) {
     if (sm < 0) { printf("    TPB counter: no state machine\n"); return; }

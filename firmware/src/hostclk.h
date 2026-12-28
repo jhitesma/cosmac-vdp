@@ -29,6 +29,7 @@ uint8_t hostclk_units(void);        // the CLKOUT value it runs (the console ste
 void hostclk_measure_init(void);    // after bus_init (PIO1's GPIO base)
 void hostclk_debug(void);           // Status: the counter's state machine
 uint32_t hostclk_measure(void);     // Hz
-uint32_t hostclk_last_hz(void);     // the last nonzero measurement (the loader's figure)
+uint32_t hostclk_last_hz(void);
+void hostclk_set_filter(uint32_t cycles);   // TPB counts if still high this many PIO cycles after rising     // the last nonzero measurement (the loader's figure)
 
 #endif

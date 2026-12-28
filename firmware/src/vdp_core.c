@@ -376,6 +376,26 @@ static uint8_t read_reg(vdp_t *v, uint8_t a) {
 }
 
 uint8_t vdp_peek_data(const vdp_t *v) { return peek_reg(v, v->sel); }
+
+// The registers a write only stores (write_reg's default, no side effect):
+// IRQ_ENABLE, IRQ_LINE, FLAG_SRC, BACKDROP, STEP0, STEP1, WINDOW and the
+// layers, the blitter's parameters (not BLT_OP). Reads return the byte.
+static bool plain_reg(uint8_t a) {
+    return a == 0x09 || a == 0x0B || a == 0x0C || a == 0x0D || a == 0x0E || a == 0x13 || a == 0x14 || a == 0x1B ||
+           a == 0x1C || (a >= 0x28 && a <= 0x4F) || (a >= 0x60 && a <= 0x6E);
+}
+
+// A data-port write to such a register, the short way (bus.c's fast path,
+// Q-28: back-to-back OUTs at 8 MHz leave ~500 CPU cycles each): false, and
+// nothing done, if the selected register isn't one or a blit is running
+// (vdp_write_data then finishes it, or ignores a blitter register).
+bool vdp_write_plain(vdp_t *v, uint8_t value) {
+    uint8_t a = v->sel;
+    if (v->busy || !plain_reg(a)) return false;
+    v->regs[a] = value;
+    v->sel = (uint8_t)(a + 1);
+    return true;
+}
 uint8_t vdp_peek_reg(const vdp_t *v, uint8_t a) { return peek_reg(v, a); }
 
 // The select table (bus.c, Q-28): t[a] = register a as a read returns it.
