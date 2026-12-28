@@ -1,177 +1,158 @@
-# Q-28: the bus timing model, rebuilt against the bench (2026-12-27)
+# Q-28: the bus timing model against the bench (third revision, 2026-12-28)
 
-Scope: `model/cardtiming.js` (rewritten), `model/test/cardtiming.test.js`, `tools/q28-timing.mjs`,
-and three small edits in `model/machine.js`. No firmware changed, nothing committed.
-`node tools/q28-timing.mjs` prints the model beside every bench run.
+Scope: `model/cardtiming.js`, `model/test/cardtiming.test.js`, `tools/q28-timing.mjs`
+(`model/machine.js` is as committed in 94fd4a0). No firmware changed by me. This revision is not
+committed. `node tools/q28-timing.mjs` prints the model beside every bench run.
 
-## 1. What the old model got wrong
+## 0. Where the model stands
 
-It fitted four effective costs and a random jitter to one night's error totals, then predicted the
-lean build by guessing which costs the restructure removed. Three specific faults:
+The scope replaced the three numbers the last revision had only fitted, and the lean build at
+4 MHz now comes out right with nothing fitted to it. Above about 4.5 MHz the model gives the total
+within a factor of 1.5 and says which test class fails, but it does not reproduce the T1 / T2 split
+at 5.04 MHz, and it should not be used for that.
 
-- **It only looked at error rates.** `s` also prints which path applied each cycle, how long each
-  waited for its interrupt and how many landed during a service. Those were never compared, so a
-  wrong structure could still hit four totals.
-- **It had no interrupt masking.** The lean build's doorbell handler runs its drain, raster and
-  restage with interrupts off. The old model's `bellPreempt` treated that part as merely "short".
-- **Its jitter was invented.** The profile's longest segments sit close to their means (to the word
-  66 / 77, staging 82 / 97, applying 136 / 251 over 9.4M handlers). There is no long random tail
-  inside a handler, so the spread in `s` is the kind of cycle, not noise.
+| Was fitted | Fit | Scope | Effect of using the scope's figure |
+|---|---|---|---|
+| Read budget at 4.0 MHz | 2415 ns | 2448 ns | |
+| Read budget at 5.04 MHz | 1925 ns | 1964 ns | Budget is 9.38 clocks + 103 ns; 1666 ns at 6 MHz |
+| Doorbell's service, entry to end | 1.71 us | 1.60 us (1.56-1.62) | Lean at 4 MHz: 2.02 % (bench 2.02 and 1.92) |
+| Select, entry to staged | 0.98 us | 1.144 us (1.10-1.18) | A select costs the mean, not 40 cycles less |
+| VDATA read over a select | +140 cycles | +85 cycles (1.47 us group) | The checker's cost in fbdd85c had to come back (below) |
+| TPB to entry | 310-390 ns | 300 ns (296-304) | Entry has almost no jitter |
 
-## 2. The new model
+## 1. The three misses, and what each one was
 
-A small discrete-event simulation of core 0, structured as the firmware source is:
+**fbdd85c at 5.04 MHz (predicted 3.3 %, measured 7.74 %, T4 1.2 against 9.7 a round).**
+The model looked at the ring at the wrong points of `service()`'s trailing loop. The code reads
+the ring's pointer, then pays for the call, then checks the FIFO and ring again before it gives up
+a try; the model paid first and never re-checked. With the loop in the code's order the model
+gives T4 at 11 of 16 and T1 + T2 at 0 for 14 of 16 starting phases.
 
-- A CPU with a thread level, interrupt priorities, interrupts-off steps and tail-chaining.
-- PIO1's interrupt flag as the code handles it: cleared on entry, so a word the handler's own
-  polling catches leaves a second, empty service behind.
-- Core 1's doorbell every 31.75 us.
-- Each build's handlers as step sequences, with the ring read where the code reads it:
-  `service()` for fbdd85c and fe8eb5b, `on_pio` / `on_bell` for the lean build.
-- The blitter: BUSY staged, steps with interrupts off, data cycles held, `service()` at the end.
-- The card's own meters, taken where the firmware takes them, so runs compare bin for bin.
+**Why T4 fails there and T1 / T2 do not.** In fbdd85c a VDATA read's answer is staged about 1.9 us
+after its TPB; a select's about 1.3 us. The budget is 2.45 us at 4 MHz, 1.96 at 5.04 and 1.67
+at 6. T4 crosses its budget between 4.2 and 5.5 MHz; selects cross theirs only when something
+delays them.
 
-Parameter status (all marked in the source as [M] measured, [C] from code, [F] fitted, [G] guess):
+**The lean build at 5.04 MHz (predicted 6.5 %, T1 2, T2 17, T4 6; measured 10.9 %, T1 15.9,
+T2 0.75, T4 5.05).** That prediction was made at "5.0 MHz", a clock the card cannot make, and
+before the scope. At 5.04 MHz a line is exactly 160 host clocks, so T1 (272 clocks a pass) and T2
+(528) meet the doorbell at the same few places every pass. In the model T1 + T2 are then all or
+nothing with the starting phase:
 
-| Parameter | Value | Status |
-|---|---|---|
-| Lean handler segments | 66 / 66 / 139 / 82 / 214, 737 in all | Measured (lean profile, 4 and 6 MHz) |
-| Blit step | 360 cycles (1.43 us), 171 steps per 32 KB | Measured (three runs agree) |
-| fe8eb5b segments | 81 / 56 / 37 / 96 / 124 / 184 | Measured (profile, 6 MHz) |
-| TPB to interrupt | 150 ns | Computed from `bus.pio` |
-| Interrupt to entry stamp | 40-60 cycles | Fitted to the 0.3-0.5 us bin (83-86 % in every run) |
-| fbdd85c's costs | profile build less the profile | Inferred; only `apply + stamp` is pinned by `s` |
-| fbdd85c's polling length | middle 115, poll period 135 | Fitted to "by later drain" 36 % at 4 MHz |
-| **Read budget** | 9.5 host clocks + 40 ns | **Fitted, not measured** (`readNs` 0) |
-| **Doorbell lock (lean)** | 438 cycles, 1.74 us | **Fitted, not measured** |
-| **Cost by cycle kind** | select -40, VDATA read +100 cycles | **Fitted**, bounded by the profile's longest (251) |
-| Tail-chain, exit | 16, 10 cycles | Fitted to the 0.5-0.75 us bin at 6 MHz |
+| Lean at 5.04 MHz | Wrong | T1 | T2 | T4 a round |
+|---|---|---|---|---|
+| Bench | 10.9 % | 15.9 | 0.75 | 5.05 |
+| Model, 12 of 16 starting phases | 4.6 % | 0 | 0 | 3-4.5 |
+| Model, the other 4 | 12.4 % | 38 | 85 | 3-3.5 |
 
-## 3. Model against bench
+The bench sits between the two, with T1 failing and T2 not. **The model does not reproduce that
+split, and I do not know why.** The scope agrees on the cause (every one of the 175 late port-3
+cycles followed the doorbell), so the mechanism is right and the phase bookkeeping is not. My
+best guess is that the model re-randomises the phase differently from the Elf between rounds
+(blit lengths in T5, the `INC RC` an error adds); a capture triggered on a T2 select would show
+where the doorbell really falls against it.
 
-480 frames a run (about 100-160 rounds). "Per round" is busworst's own count on the screen.
+**The T1 / T2 split in general.** At 4.0 MHz, where the loops sweep every phase, the split is
+right in direction and T1 is close (4.1 against 3.8 a round) but T2 is low (1.1 against 1.7).
+So "T1 + T2 together" is the figure to trust, not each alone.
+
+## 2. Model against bench, every run
+
+300 frames a phase, four phases; "a round" is busworst's own screen count.
 
 | Build, clock | Wrong INPs: bench | model | Other checks (bench / model) |
 |---|---|---|---|
 | fbdd85c, 1.8 MHz | 0 | 0 | |
-| fbdd85c, 4.0 MHz | 0.09 % (two runs) | 0.16 % | T1 + T2: 0 / 0. Later drain: 36 / 38 %. Entry over 1 us: 5.9 / 4.5 % |
-| fbdd85c, 6.0 MHz | 16.6 % | 11.7 % | Later drain: 41 / 38 % |
-| fe8eb5b, 6.0 MHz | 31.6 % | 30.4 % | Later drain: 41 / 42 % |
-| lean, 4.0 MHz | 2.02 % | 2.09 % | T1 3.77 / 4.26, T2 1.75 / 1.84, T4 1.02 / 0.93 a round. Entry 1-1.5 us: 5.5 / 5.2 % |
-| lean, 6.0 MHz | 16.4 % | 14.5 % | Entry 0.5-0.75 us: 29.2 / 26.8 %. Later drain: 7.8 / 6.3 %. T2 23.8 / 25.0 a round. T4 16 / 7.9 of 16 |
+| fbdd85c, 4.0 MHz | 0.09 % (two runs) | 0.05 % | T1 + T2: 0 / 0. T4 only in both. Later drain: 36 / 38 % |
+| fbdd85c, 5.04 MHz | 7.74 % | 11.2 % (14 of 16 phases) | T4 9.7 / 11 of 16. T1 + T2: 0.44 / 0. Later drain: 38 / 42 % |
+| fbdd85c, 6.0 MHz | 16.6 % | 16.7 % | Later drain: 41 / 42 % |
+| fe8eb5b, 6.0 MHz | 31.6 % | 31.6 % (fitted) | |
+| lean, 4.0 MHz | 2.02 %, 1.92 % | 2.02 % | T1 3.8 / 4.1, T2 1.7 / 1.1, T4 1.0 / 0.9 a round. Entry 1-1.5 us: 5.5 / 6.1 % |
+| lean, 5.04 MHz | 10.9 % | 4.6 or 12.4 % by phase | See section 1 |
+| lean, 6.0 MHz | 16.4 % | 12.8 % | T2 23.8 / 23.5 a round. T4 16 / 11.6 of 16. Entry 0.5-0.75 us: 29.2 / 29.2 % |
 
-What is a fit and what is not:
+What is still fitted:
 
-- **Fitted to these numbers:** the read budget, the doorbell lock, the kind costs, fbdd85c's polling
-  length and `end`, fe8eb5b's `applyFirst` (268 against 263 measured).
-- **Not fitted, came out of the structure:** the lean build's TPB -> entry bins at both clocks, the
-  later-drain shares in the lean build, T1 > T2 at 4 MHz and T2 >> T1 at 6 MHz (a phase effect of the
-  loop lengths against the line), and that fbdd85c's errors at 4 MHz are in T4 only.
+- **fbdd85c's INP checker, 70 cycles before staging for a data INP.** It is bounded by fe8eb5b's
+  profile (37 on average over all cycles, 221 at the longest) and fitted to T4 at 4 and 5.04 MHz.
+- **fe8eb5b's first-word cost** (250 cycles against 226-245 from its own profile). A select there
+  is staged 1.65 us after TPB against 1.67 allowed; three cycles less gives 21 % instead of
+  32 %.
+- fbdd85c's polling lengths (to "by later drain" at 4 MHz), tail-chain and exit costs.
 
-Where it is off, and should not be trusted:
+What is still off:
 
-- **fbdd85c at 6 MHz is 30 % low** (179 against 255 wrong a round). Its T1 / T2 share is probably
-  too small; the screen counts for that run were not noted, so I cannot say which test.
-- **T4 at 6 MHz in the lean build is half of what the Elf shows** (7.9 against 16 of 16 last reads
-  wrong). The handler's time per cycle is within a few percent of the 2.67 us between reads, so the
-  result flips with small cost errors. Read the model's T4 figures at 5 MHz and above as "fails
-  badly", not as a number.
-- **fe8eb5b's fit is a knife edge.** Its select is staged about 1.56 us after TPB and the budget is
-  1.62 us. Moving `readNs` from 0 to 50 ns takes that build from 30 % to 12 %, and barely moves the others.
+- fbdd85c at 5.04 MHz is 45 % high in total while its last-read count is close.
+- The lean build's T4 at 6 MHz (11.6 against 16 of 16).
+- The T1 / T2 split at 5.04 MHz, as above.
 
-## 4. Why the lean build is worse at 4 MHz, ranked by confidence
+## 3. Why the lean build is worse at 4 MHz: now measured
 
-**1. The doorbell handler's interrupts-off window (high confidence in the mechanism, about 80 %).**
-In fbdd85c both interrupts ran `service()`, which polls the ring after its raster, so a select that
-landed during a line's service waited at most the raster and skipped interrupt entry. In the lean
-build `on_bell` holds interrupts off for drain + raster + restage + pins, about 1.7 us by the fit.
-A select landing there waits the rest of the lock, then pays a full entry and the full path, and
-misses the 2.4 us budget.
+1. **The doorbell handler's interrupts-off window. Confirmed by the scope.** Every late port-3
+   cycle at both clocks followed a doorbell service that began before its TPB. The service runs
+   1.60 us with interrupts off; the bus service then enters about 0.1 us later and stages
+   1.14 us after that, 2.46-2.73 us after TPB against 2.45 allowed. With the measured lock,
+   select cost and budget, and nothing fitted, the model gives 2.02 % (T1 4.1, T2 1.1, T4 0.9 a
+   round); with the lock cut to its drain and restage it gives 0.
+2. **The handler did not get shorter (measured).** 355 cycles to staged against 357, and 737 in
+   all, which leaves 0.6 us before the next back-to-back cycle at 4 MHz.
+3. **Nothing random is involved.** Entry is 300 ns ± 4 and a select's path 1.144 us ± 0.04. The
+   flat ~3 cycles an instruction is still unexplained.
 
-- The Elf: T1 and T2 went from 0 errors in 696,000 pairs to 3.8 and 1.75 a round.
-- The model: one lock length reproduces T1, T2, T4 and the total, and the 1-1.5 us bump in the
-  entry bins that fbdd85c does not have in that shape.
-- The model with the lock cut to the drain and restage: 0 errors at 4 MHz.
-- T4 at 4 MHz is the same cause. A doorbell that fires during a PIO handler runs straight after it,
-  lock first, in the 0.6 us gap before the next read's interrupt.
+## 4. Bench steps that would settle what is left, cheapest first
 
-The lock's length is fitted, not measured. If it is really 1.2 us, something else carries part of
-T1 / T2.
+1. **Lean build at 3.19 and 4.5 MHz**, where the phases sweep. Model: 0.1 % at 3.19 (T4 only,
+   about 0.2 a round); 1.9 % at 4.5 with T1 + T2 near 29 a round and T4 near 0. These are the
+   first predictions made with measured parameters.
+2. **A capture at 5.04 MHz triggered on a T2 select** (N0 rising after a data-port cycle about
+   12 us earlier), to see where the doorbell falls against it. That is the T1 / T2 split.
+3. **N1 on a fourth probe instead of the clock**, so data-port cycles can be told apart: which
+   of the 1.28 / 1.47 / 1.6 us groups is a VDATA read is inferred from their shares, not seen.
+4. **fbdd85c with GPIO 45 on the scope at 4 or 5.04 MHz**: its service length and polling, which
+   are the remaining fitted numbers for that build. Only worth it if fbdd85c still matters.
+5. Read the 6 MHz screen before 500 rounds (did T1 / T2 wrap); the model says T2 did not.
+6. `s` with core 1 held: whether the 3 cycles an instruction is contention.
 
-**2. The handler did not get shorter (certain; it is measured).** Entry to staged is 355 cycles
-against 357 before. The checker moved after staging, but the profile is always on (my estimate: about 12 cycles a
-segment), and the handler in all is 737 cycles (2.9 us). At 4 MHz that leaves 0.6 us
-before the next back-to-back cycle, so any delay carries into the next read. fbdd85c hid this
-because its long service picked up the following cycle by polling (37 % of cycles).
+## 5. Firmware changes the model favours
 
-**3. Nothing random is needed (fairly confident, about 70 %).** No SRAM-contention jitter, no DMA
-priority effect, no blit steps: with blit steps set to nothing the model's lean figures do not move.
-What is still unexplained is the flat ~3 cycles an instruction (`vdp_bus_cycle`: ~40 instructions,
-~140 cycles). It does not explain the regression, but it decides how much a trim can gain.
+Predicted wrong INPs, %, at clocks where the phases sweep, with the measured parameters. The
+candidates' own costs are estimates.
 
-At 6 MHz the wall is different, which is why the two builds measure the same there:
+| Build | 3.19 | 4.0 | 4.5 | 4.755 | 5.48 | 6.0 | 6.46 MHz |
+|---|---|---|---|---|---|---|---|
+| fbdd85c | 0 | 0.05 | 3.5 | 4.7 | 16.5 | 16.8 | 18.2 |
+| Lean as built | 0.1 | 2.0 | 1.9 | 0.8 | 11.3 | 12.8 | 17.6 |
+| A: short doorbell lock | 0 | 0 | 0.04 | 0.04 | 5.8 | 11.6 | 15.9 |
+| B: no profile, checker and meters out of the handler | 0 | 0.6 | 1.5 | 2.1 | 7.3 | 5.4 | 15.3 |
+| A + B | 0 | 0 | 0 | 0 | 0.1 | 1.6 | 15.7 |
+| A + B + VDATA staged ahead (fix 4) | 0 | 0 | 0 | 0 | 0 | 0.1 | 0.4 |
 
-- A VDATA read's answer is staged about 1.7 us after its TPB, against a 1.62 us budget, in every
-  build. The pointer step and prefetch refill add ~100 cycles to "applying".
-- The lean handler (3.3 us a cycle with entry and exit) is longer than the 2.67 us between reads.
-- fe8eb5b doubled the errors because its extra ~55 cycles put selects on the budget's edge.
+1. **Cut the doorbell's lock (A). High confidence, about 85 %,** that it clears T1 / T2 up to
+   about 5 MHz: the cause is measured, not inferred. It needs a design decision: the raster
+   would run with the bus interrupt able to apply a cycle mid-way, which `raster()`'s comment
+   forbids. Polling the ring at the end of the lock, as fbdd85c did, is the smaller change but
+   saves less (the lock still delays the cycle; it only skips the entry).
+2. **Take the profile, checker and meters out of the PIO handler (B), about 60 %.** With A it
+   moves the wall from about 5 to about 6 MHz in the model. Its costs are my estimates.
+3. **Stage the next VDATA byte ahead (fix 4), about 45 %.** At 6.46 MHz a VDATA read's 1.47 us
+   plus entry is past the 1.55 us budget whatever else is done, so the spec's 6.4 MHz needs it.
+4. Preemptible blit steps do nothing for busworst in the model. Selects by DMA (fix 5) are not
+   modelled; the last row leaves T1 + T2 at about 5 a round at 6.46 MHz, which is what it would
+   address.
 
-## 5. What the data cannot separate, and what would, cheapest first
+How far to trust the table: the 4 MHz column and row A rest on measurements. From 5.48 MHz up the
+figures are within a few percent of several budgets at once and should be read as "clean",
+"marginal" or "fails", not as numbers.
 
-| # | Bench step | Effort | What it settles |
-|---|---|---|---|
-| 1 | fbdd85c (flashed now) at 5.0 MHz, note the screen early | No reflash | An out-of-sample check. Model: 3.3 % wrong; T1 1.6, T2 3.3, T4 1.2 a round |
-| 2 | Lean build at 3.2 and 5.0 MHz | One reflash | Model: 0.2 % at 3.2 (T4 only), 6.5 % at 5.0 (T1 2, T2 17, T4 6 a round) |
-| 3 | Read the screen at 6 MHz before 500 rounds | None | Whether T1 / T2 wrapped. The model says they did not (T2 25 against 23.8 a round) |
-| 4 | Scope TPB, N0 and GPIO 45 (the service pin) at 4 MHz | A scope shot, no firmware | The read budget directly (`readNs`); the handler's length; the doorbell's lock, since the pin is high across it |
-| 5 | `s` with core 1 held (the bench app's Hold test) | None | Whether the 3 cycles an instruction is contention with core 1 and the video DMA: the profile drops, or it does not |
-| 6 | A DWT meter around `on_bell`'s lock, average and longest | ~6 lines | Replaces the fitted 1.74 us |
-| 7 | Wrong INPs counted by the cycle before them (select / data write / VDATA read) | ~10 lines | The T1 + T2 against T4 split at any clock, with no counter to wrap |
-| 8 | A late entry tagged with the region it waited behind (doorbell lock, blit step, neither) | ~15 lines | Whether anything besides the lock delays entries |
-| 9 | The profile split by cycle kind | ~15 lines | The +100 cycles of a VDATA read, which is the 6 MHz wall |
-| 10 | A build with the profile compiled out | A build | The profile's own cost (model: ~36-48 cycles a first word) |
+## 6. Changes in this revision
 
-Steps 1 to 3 test the model before anything is built. If step 1 or 2 lands outside a factor of two,
-the model is still wrong and the list in section 6 should wait.
-
-## 6. Firmware changes the model favours
-
-Predicted busworst wrong INPs, % (candidates' costs are estimates; nothing here is measured):
-
-| Build | 3.2 | 4.0 | 5.0 | 6.0 | 6.4 MHz |
-|---|---|---|---|---|---|
-| fbdd85c (fit) | 0 | 0.16 | 3.3 | 11.7 | 15.0 |
-| Lean as built (fit) | 0.23 | 2.1 | 6.5 | 14.5 | 16.8 |
-| A: short doorbell lock | 0 | 0 | 5.1 | 13.0 | 16.2 |
-| B: no profile, checker and meters out of the handler | 0.15 | 0.8 | 2.6 | 17 | 15 |
-| A + B | 0 | 0 | 0.1 | 15 | 14 |
-| A + B + VDATA staged ahead (fix 4) | 0 | 0 | 0 | 0.02 | 0.35 |
-
-1. **Cut the doorbell's lock to what must be atomic** (A). Confidence about 75 % that it clears T1
-   and T2 at 4 MHz; the size depends on the fitted lock. It needs a design decision: the raster
-   then runs with the bus interrupt able to apply a cycle in the middle of it, which the current
-   comment in `raster()` forbids for a reason. Polling the ring at the end of the lock, as
-   fbdd85c's service did, is the smaller change.
-2. **Take the profile, checker and meters out of the PIO handler** (B). Confidence about 60 %. It
-   shortens the handler from ~737 to ~440 cycles (estimated), which is what back-to-back reads need at 4-5 MHz.
-   Alone it does not fix T1 / T2.
-3. **Stage the next VDATA byte ahead** (fix 4). Confidence about 40 %: it is the only thing in the
-   table that moves 6 MHz, but the prediction leans on three fitted numbers (the budget, the kind
-   costs, a guessed 60 cycles for the extra staging).
-4. **Preemptible blit steps:** no effect on busworst in the model (T5 is 0.03 errors a round). Still
-   right for out2, but not for this problem.
-5. **Selects by DMA lookup (fix 5):** not modelled this time. At 6.4 MHz the table's last row leaves
-   T1 / T2 at ~2.6 a round, which is what it would address.
-
-## 7. Changes to know about
-
-- `FW_2026_12_27` is now `FW_DIAG`; `FW_PROFILE`, `FW_LEAN_BELL`, `FW_LEAN_BARE`,
-  `FW_LEAN_BARE_BELL`, `FW_LEAN_BARE_BELL_AHEAD` are new; `FW_LEAN_AHEAD` and
-  `FW_LEAN_AHEAD_DMA` are gone. `BENCH` in `cardtiming.js` holds the bench figures.
-- `model/machine.js` (not on the list of files I was given, but `timedInp` is the model): it now
-  tells the timing model when an OUT starts a blit and when a read is a VDATA read, answers
-  STATUS.BUSY from what was staged, and adds `readNs` to the read time.
-- `build/bench-runs/2026-12-27-night-diag-and-profile-6mhz.txt`: the raw `s` outputs of last night's
-  6 MHz runs, recovered from the session log (they were only quoted in Q-28).
-- Q-28's notes in `plans/outstanding-questions.md` still describe the old model and its
-  predictions; I did not edit them.
+- `model/cardtiming.js`:
+  - measured values for the read budget (`readClk` -0.12, `readNs` 63), entry (38 cycles, almost
+    no jitter), the cost by cycle kind, the doorbell's service (402 cycles) and the entry after a
+    lock (`pendEntry`);
+  - `service()`'s trailing loop in the code's order, and an empty first drain returns at once;
+  - `inpCheck` for fbdd85c and fe8eb5b; `phase`; `BENCH` has the three new runs.
+- `tools/q28-timing.mjs`: `cardClock()` snaps to clk_sys / n; `busworstPhases()` averages over
+  starting phases and reports the range; `--phases N`.
+- `model/test/cardtiming.test.js`: tests for fbdd85c and the lean build at 5.04 MHz (8 tests).
+- Q-28's notes in `plans/outstanding-questions.md` still describe the first model; not edited.

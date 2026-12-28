@@ -16,7 +16,29 @@ let prog;
 
 // busworst for nframes frames at hz. Returns the card's checker (wrong of inps), the
 // program's own errors per round and the model's meters.
+// The card's CLKOUT is clk_sys / n (hostclk.c): the clock nearest to hz that it can make.
+// It matters: at 5.04 MHz (252 / 50) a line is exactly 160 host clocks, so busworst's loops
+// (T1 272 clocks, T2 528) meet the line at only ten phases, and T1 / T2's errors are all
+// or nothing with where those fall; at 4.0 (/ 63: 126.98 clocks a line) and 6.0 (/ 42:
+// 190.48) they sweep every phase.
+export const cardClock = hz => T.SYS_HZ / Math.round(T.SYS_HZ / hz);
+
+// busworst over `phases` starting phases of the line against the program (the model's one
+// free initial condition), averaged; min / max of the wrong % in `range`.
+export function busworstPhases(hz, params, nframes, phases = 4) {
+  const rs = [];
+  for (let i = 0; i < phases; i++) rs.push(busworst(hz, { ...params, phase: i / phases + 0.037 * i }, nframes));
+  const avg = f => rs.reduce((a, r) => a + f(r), 0) / rs.length;
+  return {
+    rounds: Math.round(avg(r => r.rounds)), pct: avg(r => r.pct), range: [Math.min(...rs.map(r => r.pct)), Math.max(...rs.map(r => r.pct))],
+    perRound: [0, 1, 2, 3, 4].map(i => avg(r => r.perRound[i])), wrongPerRound: avg(r => r.wrongPerRound),
+    perRoundRange: [0, 1, 2, 3, 4].map(i => [Math.min(...rs.map(r => r.perRound[i])), Math.max(...rs.map(r => r.perRound[i]))]),
+    later: avg(r => r.later), mid: avg(r => r.mid), wait: rs[0].wait.map((_, i) => avg(r => r.wait[i])),
+  };
+}
+
 export function busworst(hz, params, nframes) {
+  hz = cardClock(hz);
   prog ||= assemble(readFileSync(join(root, 'bringup', 'hwtest', 'busworst.asm'), 'utf8'));
   const { out, syms: S } = prog;
   const timing = new T.CardTiming(params);
@@ -48,9 +70,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const set = Object.fromEntries((opt('--set', '') || '').split(',').filter(Boolean)
     .map(kv => { const [k, v] = kv.split('='); return [k, +v]; }));
   const show = (name, mhz, b) => {
-    const r = busworst(mhz * 1e6, { ...T[name], ...set }, frames);
-    console.log(`${name} at ${mhz} MHz (${r.rounds} rounds)`);
-    console.log(`  wrong INPs  model ${f2(r.pct)} %` + (b ? `   bench ${f2(b.pct)} %   (${b.note})` : ''));
+    const r = busworstPhases(mhz * 1e6, { ...T[name], ...set }, frames, +opt('--phases', 4));
+    console.log(`${name} at ${(cardClock(mhz * 1e6) / 1e6).toFixed(3)} MHz (${r.rounds} rounds a phase)`);
+    console.log(`  wrong INPs  model ${f2(r.pct)} % (by phase ${r.range.map(x => x.toFixed(2)).join(' .. ')})` + (b ? `   bench ${f2(b.pct)} %   (${b.note})` : ''));
     console.log(`  per round T1-T5   model ${r.perRound.map(f2).join(' ')}` +
       (b?.tests ? `\n                    bench ${b.tests.map(f2).join(' ')}` : ''));
     console.log(`  later drain / landed in a service   model ${f2(r.later)} / ${f2(r.mid)} %` +
