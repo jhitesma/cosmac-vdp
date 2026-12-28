@@ -68,9 +68,10 @@ export class CPU1802 {
       case 0x3: {                                     // short branches; 38 is SKP (NBR)
         // Note 2: the address byte replaces the low byte of the program counter, a branch
         // "within ... the page which holds the branching address".
-        if (n === 8) { r[P] = (r[P] + 1) & 0xFFFF; break; }
-        const at = r[P];
-        if (this.cond(n)) r[P] = (at & 0xFF00) | bus.read(at);
+        // The address byte is read whether or not the branch is taken (SKP too):
+        // SingleStepTests/cdp1802, verified on a CDP1802ACE (model/sst/).
+        const at = r[P], b = bus.read(at);
+        if (n !== 8 && this.cond(n)) r[P] = (at & 0xFF00) | b;
         else r[P] = (at + 1) & 0xFFFF;
         break;
       }
@@ -78,7 +79,7 @@ export class CPU1802 {
       case 0x5: bus.write(r[n], this.d); break;                               // STR
       case 0x6: {
         const X = this.x;
-        if (n === 0) r[X] = (r[X] + 1) & 0xFFFF;                              // IRX
+        if (n === 0) { bus.read(r[X]); r[X] = (r[X] + 1) & 0xFFFF; }          // IRX (reads M(R(X)), model/sst/)
         else if (n < 8) { bus.out(n, bus.read(r[X])); r[X] = (r[X] + 1) & 0xFFFF; }   // OUT n
         else { const v = bus.inp(n - 8) & 0xFF; bus.write(r[X], v); this.d = v; }     // INP n; 68 as INP 0
         break;
@@ -141,8 +142,7 @@ export class CPU1802 {
   // Cx: C0-C3 and C9-CB long branch, C8 LSKP/NLBR, C4 NOP, the rest long skips.
   opC(n) {
     const bus = this.bus, r = this.r, P = this.p;
-    if (n === 4) return;                                       // NOP
-    let t;
+    let t = false;                                             // NOP (C4): never skips
     switch (n) {
       case 0x0: t = true; break;                               // LBR
       case 0x1: t = this.q === 1; break;                       // LBQ
@@ -160,12 +160,17 @@ export class CPU1802 {
       case 0xE: t = this.d === 0; break;                       // LSZ
       case 0xF: t = this.df === 1; break;                      // LSDF
     }
+    // The bus as the real CPU drives it (SingleStepTests/cdp1802, verified on a
+    // CDP1802ACE, model/sst/): a long branch reads both address bytes, taken or
+    // not; a skip that skips reads the two bytes it skips; NOP and a skip that
+    // doesn't skip read the byte after the opcode twice.
     const isBranch = n <= 3 || (n >= 9 && n <= 11);
-    if (isBranch && t) {
-      const hi = bus.read(r[P]), lo = bus.read((r[P] + 1) & 0xFFFF);
-      r[P] = (hi << 8) | lo;
-    } else if (isBranch || t) {
-      r[P] = (r[P] + 2) & 0xFFFF;                              // branch not taken, or skip taken
+    const at = r[P], next = (at + 1) & 0xFFFF;
+    if (isBranch || t) {
+      const hi = bus.read(at), lo = bus.read(next);
+      r[P] = isBranch && t ? (hi << 8) | lo : (at + 2) & 0xFFFF;   // taken; or not taken, or skipped
+    } else {
+      bus.read(at); bus.read(at);
     }
   }
 

@@ -34,13 +34,17 @@ EMMA_COMMIT := 9bd1cdb1fd020081d6536a94d19351c94578acd0
 EMMA_SHA256 := 4b8e8bbbbdcd2fa8b19a66df057222d17ae6a777eba4af16ed3f37fc64e2a7e5
 EMMA := $(BUILD)/emma
 
+# SingleStepTests/cdp1802 (MIT): 5,000 hardware-verified tests per opcode (make sst).
+SST_COMMIT := e2268ebd5802b8213ffbface2a6c995cfa489895
+SST := $(BUILD)/sst
+
 # unscii 2.1 (github.com/viznut/unscii), public domain: the power-on fonts.
 UNSCII_COMMIT := 257b4dfeb50651510fe8b9cf4f151a148a4490e4
 UNSCII8_SHA256 := 03094f7fbab7085cf6a6b624cee61e47e71ce5d0c2f308c2f4436afdc17f776c
 UNSCII16_SHA256 := 2642c8b748fa81f24d76772d70c55faa720d98fadfec8133daf89136c5c8bfb1
 UNSCII := $(BUILD)/unscii
 
-.PHONY: all test fw docs tools flash clean emma fonts conformance site serve demo bringup-pcb bench-app
+.PHONY: all test fw docs tools flash clean emma sst fonts conformance site serve demo bringup-pcb bench-app
 all: test fw
 
 test:
@@ -143,6 +147,15 @@ test:
 emma: $(EMMA)/emma1802
 	$(PY) tools/asm1802.py model/emma/progs/interrupt.asm $(EMMA)/interrupt.json
 	$(NODE) model/emma/compare.mjs $(EMMA)/emma1802 $(EMMA)/work 1000 4000 $(EMMA)/interrupt.json
+
+sst: $(SST)/repo/v2
+	$(NODE) model/sst/run.mjs $(SST)/repo/v2
+
+$(SST)/repo/v2:
+	rm -rf $(SST)/repo && mkdir -p $(SST)/repo
+	git -C $(SST)/repo init -q
+	git -C $(SST)/repo fetch -q --depth 1 https://github.com/SingleStepTests/cdp1802.git $(SST_COMMIT)
+	git -C $(SST)/repo checkout -q FETCH_HEAD
 
 conformance:
 	$(NODE) conformance/run.mjs --update $(BUILD)/conformance

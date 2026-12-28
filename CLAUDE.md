@@ -138,6 +138,11 @@ module); the spec is the contract and hardware conforms to it.
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
   change; CI runs it.
+- `make sst` runs `model/cpu1802.js` against SingleStepTests/cdp1802 (MIT;
+  5,000 tests for each opcode but IDL, verified on a real CDP1802ACE):
+  registers, memory, cycle counts, every memory access in order and the
+  I/O. Fetched at a pinned commit into `build/sst/` (~700 MB, network on
+  first run). Run it after any CPU change too.
 - `make fw` builds the RP2350 firmware to `build/fw/cosmac_vdp.uf2`, and
   `cosmac_vdp_txb.uf2` for the interim TXS0108E breakout
   (`bringup/BREAKOUT.md`) (ARM toolchain + `PICO_SDK_PATH`, both in the
