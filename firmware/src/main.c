@@ -172,6 +172,10 @@ static void status(void) {
            (unsigned long)(vs.max_cycles[0] / mhz), (unsigned long)(vs.max_cycles[1] / mhz));
     printf("  frame count resyncs: %lu; raster jumps over 8 lines: %lu, the most %lu lines (since boot)\n",
            (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max);
+    uint32_t rl, rh, rn = dvi_restarts(&rl, &rh);
+    printf("  DVI out of step, started again: %lu times (since boot)", (unsigned long)rn);
+    if (rn) printf(", the last at DVI line %lu, channels %lu", (unsigned long)rl, (unsigned long)rh);
+    printf("\n");
     printf("  core 0: longest service %lu.%lu us (path %lu, %lu words), line tick waited %lu us at most, cycles waited %lu us behind"
            " a blit; %lu blits, %lu KB in %lu ms of CPU, longest %lu us, longest step %lu.%lu us\n",
            (unsigned long)(b.service_max / mhz), (unsigned long)(b.service_max * 10 / mhz % 10),

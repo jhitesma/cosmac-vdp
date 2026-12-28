@@ -12,13 +12,20 @@ A job, build\bench\NAME.job, is lines (paths relative to the repo):
   scene build/scenes/X.scn        load a scene (key U) and wait for its report
   keys sc 2000                    type keys, then record for 2000 ms
   wait 1000                       pause
+  snap NAME [DEVICE]              one frame from the HDMI capture device to
+                                  build\bench\NAME.png (needs ffmpeg, e.g.
+                                  winget install Gyan.FFmpeg; the device is
+                                  DEVICE, -Capture, or the first video one;
+                                  close any viewer first: a capture device
+                                  opens in one program at a time)
+  devices                         list the capture devices ffmpeg sees
 The record goes to NAME.out, then the job is renamed NAME.done.
 build\bench\agent.alive holds the time of the agent's last look.
 
 usage (from the repo folder):
   powershell -ExecutionPolicy Bypass -File tools\bench-agent.ps1 [-Port COM6]
 #>
-param([string]$Port = 'COM6')
+param([string]$Port = 'COM6', [string]$Capture = '')
 $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path $PSScriptRoot -Parent
@@ -65,6 +72,36 @@ function Flash($file, $sb) {
     [void]$sb.Append("flash: $Port not back after 20 s`r`n")
 }
 
+function Find-Ffmpeg {
+    $c = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    $w = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($w) { return $w.FullName }
+    return $null
+}
+
+function Capture-Devices($ff) {
+    $ErrorActionPreference = 'Continue'
+    $t = & $ff -hide_banner -list_devices true -f dshow -i dummy 2>&1 | Out-String
+    return $t
+}
+
+function Snap($name, $want, $sb) {
+    $ff = Find-Ffmpeg
+    if (-not $ff) { [void]$sb.Append("snap: no ffmpeg (winget install Gyan.FFmpeg)`r`n"); return }
+    $dev = if ($want) { $want } else { $Capture }
+    if (-not $dev) {
+        $m = [regex]::Matches((Capture-Devices $ff), '"([^"]+)" \(video\)')
+        if ($m.Count -gt 0) { $dev = $m[0].Groups[1].Value }
+    }
+    if (-not $dev) { [void]$sb.Append("snap: no video capture device`r`n"); return }
+    $out = Join-Path $dir "$name.png"
+    $ErrorActionPreference = 'Continue'
+    $log = & $ff -hide_banner -loglevel error -y -f dshow -i "video=$dev" -frames:v 1 $out 2>&1 | Out-String
+    if (Test-Path $out) { [void]$sb.Append("snap: $dev to $out`r`n") }
+    else { [void]$sb.Append("snap: $dev failed: $log`r`n") }
+}
+
 Write-Host "bench agent: watching $dir (Ctrl+C stops)"
 while ($true) {
     Set-Content -Path (Join-Path $dir 'agent.alive') -Value (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
@@ -102,6 +139,11 @@ while ($true) {
                         } finally { $p.Close() }
                     }
                     'wait' { Start-Sleep -Milliseconds ([int]$w[1]) }
+                    'snap' { Snap $w[1] $(if ($w.Count -gt 2) { $w[2] } else { '' }) $sb }
+                    'devices' {
+                        $ff = Find-Ffmpeg
+                        if ($ff) { [void]$sb.Append((Capture-Devices $ff)) } else { [void]$sb.Append("no ffmpeg`r`n") }
+                    }
                     default { [void]$sb.Append("unknown command`r`n") }
                 }
             }

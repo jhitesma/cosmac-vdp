@@ -19,5 +19,11 @@ typedef void (*dvi_tick_fn)(uint32_t line);
 // Hz (SPEC §2.3: the v1 card's clock; the standard's 25.175 MHz is 0.1 % slower).
 void dvi_start(dvi_line_fn src, dvi_tick_fn tick);
 
+// Times the output fell out of step and was started again at a frame
+// (the DMA interrupt a whole block late); the last one's line (the DVI's
+// numbering, 0 = the front porch) and channels (bit 0 ping done, 1 pong
+// done, 2 pong expected).
+uint32_t dvi_restarts(uint32_t *line, uint32_t *how);
+
 // Frames started since dvi_start().
 uint32_t dvi_frame_count(void);

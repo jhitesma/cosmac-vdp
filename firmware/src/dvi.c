@@ -18,6 +18,7 @@
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/structs/bus_ctrl.h"
+#include "hardware/structs/resets.h"
 #include "hardware/structs/hstx_ctrl.h"
 #include "hardware/structs/hstx_fifo.h"
 #include "pico/platform.h"
@@ -91,8 +92,22 @@ static dvi_line_fn line_src;
 static dvi_tick_fn tick;
 static volatile uint32_t frames;
 
+static void dvi_restart(uint32_t ints);
+
 static void __scratch_x("") dma_irq_handler(void) {
     uint ch_num = dma_pong ? dmach_pong : dmach_ping;
+    uint32_t ints = dma_hw->ints0 & ((1u << dmach_ping) | (1u << dmach_pong));
+    if (!ints) return;
+    if (ints != 1u << ch_num) {
+        // Out of step: both channels done (this interrupt came over a whole
+        // block late, and the chain has restarted the one not yet reloaded,
+        // sending what follows its list), or the other one done instead.
+        // Left alone the toggle stays wrong and every reload lands on the
+        // running channel: lines too short, no picture until a reboot
+        // (bench 2026-12-28, 167 frames a second). Start again cleanly.
+        dvi_restart(ints);
+        return;
+    }
     dma_channel_hw_t *ch = &dma_hw->ch[ch_num];
     dma_hw->intr = 1u << ch_num;
     dma_pong = !dma_pong;
@@ -128,10 +143,7 @@ uint32_t dvi_frame_count(void) {
 
 // ---------------------------------------------------------------------------
 
-void dvi_start(dvi_line_fn src, dvi_tick_fn tick_fn) {
-    line_src = src;
-    tick = tick_fn;
-
+static void hstx_setup(void) {
     // TMDS encoder, RGB565 in each halfword: red bits 15-11 (lane 2,
     // rotate right 8 to bits 7-3), green 10-5 (lane 1, right 3 to 7-2),
     // blue 4-0 (lane 0, right 29 = left 3 to 7-3). NBITS fields hold
@@ -175,11 +187,11 @@ void dvi_start(dvi_line_fn src, dvi_tick_fn tick_fn) {
         hstx_ctrl_hw->bit[bit    ] = sel;
         hstx_ctrl_hw->bit[bit + 1] = sel | HSTX_CTRL_BIT0_INV_BITS;
     }
-    for (int i = 12; i <= 19; ++i)
-        gpio_set_function(i, GPIO_FUNC_HSTX);
+}
 
-    dmach_ping = dma_claim_unused_channel(true);
-    dmach_pong = dma_claim_unused_channel(true);
+// Both channels queued with a blank line, the count at the frame's third
+// line (the first interrupt queues line 2)
+static void dma_setup(void) {
     dma_channel_config c = dma_channel_get_default_config(dmach_ping);
     channel_config_set_chain_to(&c, dmach_pong);
     channel_config_set_dreq(&c, DREQ_HSTX);
@@ -190,6 +202,52 @@ void dvi_start(dvi_line_fn src, dvi_tick_fn tick_fn) {
     channel_config_set_dreq(&c, DREQ_HSTX);
     dma_channel_configure(dmach_pong, &c, &hstx_fifo_hw->fifo,
                           vblank_line_vsync_off, count_of(vblank_line_vsync_off), false);
+
+    dma_pong = false;
+    v_scanline = 2;
+    vactive_cmdlist_posted = false;
+}
+
+static volatile uint32_t restarts, restart_line, restart_ints;
+
+static void __not_in_flash_func(dvi_restart)(uint32_t ints) {
+    uint32_t mask = (1u << dmach_ping) | (1u << dmach_pong);
+    restarts++;
+    restart_line = v_scanline;
+    restart_ints = (ints & 1u << dmach_ping ? 1 : 0) | (ints & 1u << dmach_pong ? 2 : 0) | (dma_pong ? 4 : 0);
+    // Chains off first, so an abort can't start the other channel
+    hw_clear_bits(&dma_hw->ch[dmach_ping].al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
+    hw_clear_bits(&dma_hw->ch[dmach_pong].al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
+    dma_hw->abort = mask;
+    while (dma_hw->abort & mask) tight_loop_contents();
+    dma_hw->intr = mask;
+    // The HSTX holds a part-sent command and words of the bad lists: reset
+    // it (EN low alone neither empties the FIFO nor the command expander)
+    hw_set_bits(&resets_hw->reset, RESETS_RESET_HSTX_BITS);
+    hw_clear_bits(&resets_hw->reset, RESETS_RESET_HSTX_BITS);
+    while (!(resets_hw->reset_done & RESETS_RESET_HSTX_BITS)) tight_loop_contents();
+    hstx_setup();
+    dma_setup();
+    dma_channel_start(dmach_ping);
+}
+
+uint32_t dvi_restarts(uint32_t *line, uint32_t *how) {
+    if (line) *line = restart_line;
+    if (how) *how = restart_ints;
+    return restarts;
+}
+
+void dvi_start(dvi_line_fn src, dvi_tick_fn tick_fn) {
+    line_src = src;
+    tick = tick_fn;
+
+    hstx_setup();
+    for (int i = 12; i <= 19; ++i)
+        gpio_set_function(i, GPIO_FUNC_HSTX);
+
+    dmach_ping = dma_claim_unused_channel(true);
+    dmach_pong = dma_claim_unused_channel(true);
+    dma_setup();
 
     uint32_t mask = (1u << dmach_ping) | (1u << dmach_pong);
     dma_hw->ints0 = mask;
