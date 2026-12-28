@@ -34,6 +34,14 @@ typedef struct {
     // mismatch with the word bus_inp had staged then (Q-15 diagnostics)
     uint32_t inp_checked, inp_wrong;
     uint8_t wrong_got, wrong_want, wrong_staged;
+    // the last wrong INP (Q-28): the cycles before it (ring words, ns before its
+    // TPB; [0] is the INP), the answers the CPU staged around it (ns relative to
+    // its TPB, + after), and bus_sel's channel b then (an entry, or -1 parked)
+    uint32_t snap_w[7];
+    int32_t snap_ns[7];
+    uint8_t snap_hd[6];
+    int32_t snap_hns[6];
+    int16_t snap_sel;
     // /CLEAR and host-power changes shorter than 100 us (with the filter on,
     // not acted on), and the times the host's power went off (Q-15)
     uint32_t clear_blips, pwr_blips, host_offs;
@@ -70,6 +78,7 @@ typedef struct {
     // same drain; the bus carried what was staged while the INP was being
     // driven or just before (late), or not (never: the drive, Q-28 (f))
     uint32_t wrong_first, wrong_after_ours, wrong_late, wrong_never;
+    uint32_t wrong_after[6];            // by the card's cycles before: select, data OUT, data INP, STATUS INP, none, data OUT + select
     uint8_t never_got, never_want;
     uint16_t never_effect;              // the answer in effect before it (0x100: none known)
     uint32_t never_ago_ns;              // staged this long before its TPB (~0: unknown, over 400 us)
@@ -88,6 +97,8 @@ typedef struct {
     } slow;
 } bus_stats_t;
 void bus_stats(bus_stats_t *s);     // (the longest ones start again)
+void bus_set_profile(bool on);  // the profile line in s (off: nothing timed, ~80 cycles a cycle saved)
+bool bus_profile(void);
 void bus_clear_stats(void);     // the counters back to 0
 
 // The filter on /CLEAR and the host's +5 V (on at power-on): a change is

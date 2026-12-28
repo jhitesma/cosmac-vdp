@@ -86,8 +86,11 @@ int main(int argc, char **argv) {
         char kind;
         unsigned n, val;
         int bad = 0, accesses = 0;
+        uint8_t tab[256], all[256];             // bus.c's select table, kept as the card keeps it
+        vdp_table_all(&v, tab);
         while (fscanf(f, "%lu %c", &dots, &kind) == 2) {
             vdp_advance(&v, (uint32_t)(dots - now));
+            vdp_table_live(&v, tab);            // (the card: each line's doorbell)
             now = dots;
             if (kind == 'e') break;
             if (fscanf(f, "%u %u", &n, &val) != 2) { bad++; break; }
@@ -98,7 +101,14 @@ int main(int argc, char **argv) {
             uint8_t got = (uint8_t)(n == 2 ? staged : n == 3 ? staged >> 8 : 0xFF);
             uint32_t w = bus_word((uint8_t)n, (uint8_t)val, kind == 'i');
             bool ours;
+            const uint8_t a = v.sel;
             uint32_t next = vdp_bus_cycle(&v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
+            if (ours && BUS_N(w) == 2) vdp_table_after(&v, tab, a, !BUS_MRD(w), BUS_D(w));
+            vdp_table_all(&v, all);
+            for (int r = 0; r < 256; r++)
+                if (tab[r] != all[r] && bad++ < 3)
+                    printf("FAIL vdp core %s: select table [%02X] %02X, the register reads %02X (after %c %u %02X at dot %lu)\n",
+                           name, r, tab[r], all[r], kind, n, val, dots);
             if (ours && next != bus_stage(&v) && bad++ < 3)     // the bus path's one call
                 printf("FAIL vdp core %s: vdp_bus_cycle staged %04X, bus_stage %04X\n", name,
                        (unsigned)next, (unsigned)bus_stage(&v));
@@ -118,6 +128,6 @@ int main(int argc, char **argv) {
     if (fast_bad) { printf("FAIL vdp render: %ld of %ld lines differ\n", fast_bad, fast_lines); return 1; }
     printf("ok   vdp render: fast renderer = reference on all %ld lines of every frame\n", fast_lines);
     if (failures) { printf("FAIL vdp core: %d of %d programs read differently\n", failures, programs); return 1; }
-    printf("ok   vdp core: %d programs (conformance suite, demos) replayed through vdp_bus_cycle (= bus_stage after each), every INP staged as the model read it\n", programs);
+    printf("ok   vdp core: %d programs (conformance suite, demos) replayed through vdp_bus_cycle (= bus_stage after each, the select table kept exact), every INP staged as the model read it\n", programs);
     return 0;
 }

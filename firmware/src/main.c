@@ -129,6 +129,7 @@ static void bus_outputs_released(void) {
 }
 
 static void core1_main(void) { video_core1_main(bus_tick); }
+static absolute_time_t hold_until;         // the C key: core 1 held until then
 static uint32_t core1_stack[1024];          // 4 KB (SCRATCH_X holds the DVI interrupt)
 
 // ---- the console ----
@@ -240,6 +241,17 @@ static void status(void) {
                " %lu first in their drain, %lu after a cycle of ours in it\n",
                (unsigned long)b.wrong_late, (unsigned long)b.wrong_never, (unsigned long)b.wrong_first,
                (unsigned long)b.wrong_after_ours);
+        printf("    by the card's cycles before: a select %lu (T1), a data OUT then a select %lu (T2), a data INP %lu (T3, T4),"
+               " a STATUS INP %lu (T5), a data OUT %lu, none %lu\n",
+               (unsigned long)b.wrong_after[0], (unsigned long)b.wrong_after[5], (unsigned long)b.wrong_after[2],
+               (unsigned long)b.wrong_after[3], (unsigned long)b.wrong_after[1], (unsigned long)b.wrong_after[4]);
+        printf("    the last one: cycles before it (N, D, OUT/INP, ns before its TPB):");
+        for (int k = 6; k >= 0; k--)
+            printf(" %u:%02X%s@%ld", (unsigned)((b.snap_w[k] >> 8) & 7), (unsigned)(b.snap_w[k] & 0xFF),
+                   (b.snap_w[k] >> 20) & 1 ? "i" : "o", (long)b.snap_ns[k]);
+        printf("\n      staged by the CPU (byte@ns from its TPB):");
+        for (int k = 5; k >= 0; k--) printf(" %02X@%ld", b.snap_hd[k], (long)b.snap_hns[k]);
+        printf("; bus_sel's channel at entry %d\n", b.snap_sel);
         if (b.wrong_never) {
             printf("    last never staged: bus %02X, meant %02X, ", b.never_got, b.never_want);
             if (b.never_effect > 0xFF) printf("nothing staged known before it\n");
@@ -427,6 +439,7 @@ static void help(void) {
            "  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,\n"
            "  b load test (lines drawn 0-3 more times),\n"
            "  k what the screen on show costs to draw, line by line,\n"
+           "  P the bus profile on / off, C core 1 held 2 s then s (Q-28),\n"
            "  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),\n"
            "  + / - the host clock out (GPIO 0, Q-13) a step faster / slower,\n"
            "  M test the PSRAM nothing uses (holds the main loop ~2.7 s; Elf idle),\n"
@@ -499,6 +512,17 @@ static void console_task(void) {
         video_clear_stats();
         loop_max = loop_part_max[0] = loop_part_max[1] = loop_part_max[2] = 0;
         break;
+    case 'P':               // the bus profile (s): costs the host ~80 CPU cycles a cycle when on
+        bus_set_profile(!bus_profile());
+        printf("bus profile %s\n", bus_profile() ? "on" : "off");
+        break;
+    case 'C':               // Q-28: is core 1 in core 0's way? Core 1 stops drawing 2 s (core 0
+        printf("core 1 held 2 s, then s\n");   // draws what it can: lines go late), then s
+        stdio_flush();
+        bus_clear_stats();
+        video_hold = true;
+        hold_until = make_timeout_time_ms(2000);
+        break;
     case 'h': case '?': help(); break;
     default: break;
     }
@@ -538,6 +562,11 @@ int main(void) {
     bool greeted = false;
     uint32_t measured_frame = 0;
     while (true) {
+        if (video_hold && !is_nil_time(hold_until) && time_reached(hold_until)) {
+            video_hold = false;                     // the C key's test is over
+            hold_until = nil_time;
+            status();
+        }
         if (card.frames != measured_frame) {        // HOSTCLK, once a frame (SPEC §4.7)
             measured_frame = card.frames;
             card.host_hz = hostclk_measure();

@@ -101,7 +101,9 @@ static uint32_t drain_applied;          // cycles applied by the drain running n
 // service() entry, at each step of the first drain's first word
 static uint32_t svc_c0;                 // service()'s entry, DWT cycles
 static bool prof_on;                    // this drain's first word is being timed
+static volatile bool prof_enabled;      // the console's P (off at power-on)
 static bool drain_ours;                 // one of them was ours
+static uint8_t prev_kind = 4, prev2_kind = 4;   // the card's last two cycles: 0 select, 1 data OUT, 2 data INP, 3 STATUS INP
 static int doorbell;
 static vdp_t *card;
 static volatile uint32_t tick_line;
@@ -114,6 +116,14 @@ static uint32_t staged = 0xFFFFFFFF;
 #endif
 #if VDP_SEL_DMA
 static uint8_t sel_tab[256] __attribute__((aligned(256)));
+// Whether bus_sel has answered a select the CPU hasn't applied yet: the
+// CPU parks channel b's read address at 0 as it applies each select, and a
+// lookup since then has left the entry's address there. While one has, a
+// newer select's answer is in bus_inp's register, and the CPU must not stage
+// an older cycle's answer over it. (A repeat lookup within one TPB changes
+// nothing: the same address again.)
+static int sel_cb = -1;
+static inline bool sel_newer(void) { return sel_cb >= 0 && dma_hw->ch[sel_cb].read_addr != 0; }
 #endif
 static bool host_on, clear_was_low, lent, inp_on;
 // Whether bus_inp may answer INP cycles (drive D0-D7). On at power-on since
@@ -383,7 +393,15 @@ static uint32_t lat_ns(uint32_t ticks) {
 // as it drives an INP, so whatever is here then is what the host gets.
 static void stage(uint32_t s) {
 #if !VDP_SEL_DMA
-    if (s == staged) return;            // (with bus_sel the DMA may have written since)
+    if (s == staged) return;
+#else
+    // bus_sel has answered a select this CPU hasn't applied yet: its answer is
+    // in the data-port register and newer than anything here (the doorbell's
+    // restage once wrote over it, 2026-12-28); STATUS still goes
+    if (sel_newer()) {
+        PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
+        return;
+    }
 #endif
     PIO_INP->rxf_putget[SM_INP][port & 3] = s & 0xFF;
     PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
@@ -432,6 +450,9 @@ static bool __not_in_flash_func(blit_step)(vdp_t *v, bool in_service) {
         st.slow.bytes = done1 - done0;
     }
     if (!more) {
+#if VDP_SEL_DMA
+        vdp_table_live(v, sel_tab);             // IRQ_STATUS.BLIT
+#endif
         uint32_t us = time_us_32() - blit_since;
         if (us > st.blit_max_us) st.blit_max_us = us;
     }
@@ -454,6 +475,24 @@ static void __not_in_flash_func(check_inp)(uint32_t w, uint32_t meant, uint32_t 
     st.inp_checked++;
     if (BUS_D(w) == want) return;
     st.inp_wrong++;
+    st.wrong_after[prev_kind == 0 && prev2_kind == 1 ? 5 : prev_kind]++;
+    {
+        uint32_t t0 = stamp_of(i);
+        for (int k = 0; k < 7; k++) {
+            uint32_t j = (i + RING_N - (uint32_t)k) % RING_N;
+            st.snap_w[k] = ring[j];
+            st.snap_ns[k] = (int32_t)(int16_t)(t0 - ring_t[j]) * (int32_t)(STAMP_DIV * 1000) / 252;
+        }
+        for (uint32_t k = 0; k < 6; k++) {
+            const uint32_t h = (hist_n - 1 - k) % HIST_N;
+            st.snap_hd[k] = hist[h].d;
+            st.snap_hns[k] = (int32_t)(int16_t)(hist[h].t - t0) * (int32_t)(STAMP_DIV * 1000) / 252;
+        }
+#if VDP_SEL_DMA
+        uint32_t ra = sel_cb >= 0 ? dma_hw->ch[sel_cb].read_addr : 0;
+        st.snap_sel = ra ? (int16_t)(ra - (uintptr_t)sel_tab) : -1;
+#endif
+    }
     st.wrong_got = BUS_D(w);
     st.wrong_want = want;
     st.wrong_staged = (uint8_t)staged;
@@ -505,28 +544,31 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         uint32_t next = vdp_bus_cycle(v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
         if (timing) prof(2, &pc);               // 2: applying it and working out the answer
 #if VDP_SEL_DMA
-        // a newer cycle waiting may be a select bus_sel has answered already:
-        // staging this one's answer now would overwrite that; it stages its own
-        if (ours && inp_on && rd == ring_wr() && pio_sm_is_rx_fifo_empty(PIO_MON, SM)) stage(next | busy);
+        // a select bus_sel has answered since this cycle: its answer is in the
+        // register, and this cycle's would overwrite it; that select stages its own
+        if (ours && BUS_N(w) == port + 1 && !BUS_MRD(w)) {     // a select: its own lookup is done
+            // channel b still at this select's entry: no newer one since. Park it, and
+            // stage (the table could have been behind); at another entry: leave both
+            if (dma_hw->ch[sel_cb].read_addr == (uintptr_t)&sel_tab[BUS_D(w)]) {
+                dma_hw->ch[sel_cb].read_addr = 0;
+                if (inp_on) stage(next | busy);
+            }
+        } else if (ours && inp_on) stage(next | busy);         // (stage() minds a newer select)
 #else
         if (ours && inp_on) stage(next | busy);
 #endif
         if (timing) prof(3, &pc);               // 3: the answer worked out and staged
         // ---- the host has its answer: the rest is upkeep and measuring
 #if VDP_SEL_DMA
-        if (ours && BUS_N(w) == port) {         // a data cycle: register a, and what follows from it
-            if (!BUS_MRD(w) && a == 0x08 && (BUS_D(w) & 0x80)) vdp_table_all(v, sel_tab);   // CTRL.RESET
-            else {
-                sel_tab[a] = vdp_peek_reg(v, a);
-                vdp_table_live(v, sel_tab);
-            }
-        }
+        if (ours && BUS_N(w) == port) vdp_table_after(v, sel_tab, a, !BUS_MRD(w), BUS_D(w));
 #endif
         st.cycles++;
         if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !was_busy && meant != 0xFFFFFFFF)
             check_inp(w, meant, i);
         drain_applied++;
         if (ours) {
+            prev2_kind = prev_kind;
+            prev_kind = BUS_N(w) == port ? (BUS_MRD(w) ? 2 : 1) : (BUS_MRD(w) ? 3 : 0);
             st.ours++;
             drain_ours = true;
             lat_note(stamp_of(i));
@@ -632,7 +674,7 @@ static inline void __not_in_flash_func(svc_begin)(uint8_t path) {
     gpio_put(VDP_SERVICE_PIN, 1);
 #endif
     svc_c0 = m33_hw->dwt_cyccnt;
-    prof_on = true;
+    prof_on = prof_enabled;
     svc_t = stamp_now();
     svc_path = path;
 }
@@ -752,6 +794,8 @@ static void sel_init(vdp_t *v, uint8_t p) {
     channel_config_set_dreq(&a, pio_get_dreq(PIO_MON, sm, false));
     dma_channel_configure((uint)ca, &a, &dma_hw->ch[cb].al3_read_addr_trig, &PIO_MON->rxf[sm],
                           dma_encode_endless_transfer_count(), true);
+    dma_hw->ch[cb].read_addr = 0;                    // parked (sel_newer)
+    sel_cb = cb;
     pio_sm_set_enabled(PIO_MON, sm, true);
 }
 #endif
@@ -903,6 +947,9 @@ uint8_t bus_release(void) { return release; }
 
 void bus_set_filter(bool on) { filter = on; }
 bool bus_filter(void) { return filter; }
+
+void bus_set_profile(bool on) { prof_enabled = on; }
+bool bus_profile(void) { return prof_enabled; }
 
 void bus_clear_stats(void) {
     uint32_t save = save_and_disable_interrupts();

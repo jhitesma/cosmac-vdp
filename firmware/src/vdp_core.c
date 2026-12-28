@@ -387,6 +387,33 @@ void vdp_table_live(const vdp_t *v, uint8_t *t) {
     for (unsigned i = 0; i < sizeof live; i++) t[live[i]] = peek_reg(v, live[i]);
 }
 
+// After a data-port cycle on register a (a write of d, or a read): the
+// entries it can change, and only those (it runs in the bus interrupt)
+void vdp_table_after(const vdp_t *v, uint8_t *t, uint8_t a, bool write, uint8_t d) {
+    if (write && a == R_CTRL && (d & CTRL_RESET)) {
+        vdp_table_all(v, t);
+        return;
+    }
+    if (a == R_VDATA0 || a == R_VDATA1) {               // the pointer steps, the prefetch follows
+        int ra = a == R_VDATA0 ? R_ADDR0 : R_ADDR1;
+        for (int i = 0; i < 3; i++) t[ra + i] = peek_reg(v, (uint8_t)(ra + i));
+        t[a] = peek_reg(v, a);
+        return;
+    }
+    if (a == R_PAL_DATA) {                              // the palette steps
+        t[R_PAL_INDEX] = peek_reg(v, R_PAL_INDEX);
+        t[R_PAL_DATA] = peek_reg(v, R_PAL_DATA);
+        return;
+    }
+    if (a == R_HOSTCLK) t[R_HOSTCLK + 1] = peek_reg(v, R_HOSTCLK + 1);   // a read latches the high byte
+    if (!write) return;                                 // other reads change nothing
+    t[a] = peek_reg(v, a);
+    t[R_IRQ_STATUS] = peek_reg(v, R_IRQ_STATUS);        // a write can start or finish a blit (IRQ_BLIT)
+    if (a >= R_ADDR0 && a <= R_ADDR0 + 2) t[R_VDATA0] = peek_reg(v, R_VDATA0);
+    else if (a >= R_ADDR1 && a <= R_ADDR1 + 2) t[R_VDATA1] = peek_reg(v, R_VDATA1);
+    else if (a == R_PAL_INDEX) t[R_PAL_DATA] = peek_reg(v, R_PAL_DATA);
+}
+
 void vdp_table_all(const vdp_t *v, uint8_t *t) {
     for (int a = 0; a < 256; a++) t[a] = peek_reg(v, (uint8_t)a);
 }
