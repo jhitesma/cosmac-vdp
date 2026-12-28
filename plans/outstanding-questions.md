@@ -268,6 +268,33 @@ clocks + 40 ns), the doorbell lock, the cost by cycle kind.
   model favours a shorter doorbell lock (A) plus the profile, checker and
   meters out of the PIO handler (B), then the next VDATA byte staged ahead
   (fix 4) for 6 MHz.
+**2026-12-28 (bench, unattended through the bench agent): busworst clean to
+8.13 MHz.** The scope showed the doorbell's lock behind every late answer and
+the CPU's floor (1.45 us TPB -> staged) too close to 6.4 MHz's budget, so the
+answers were moved off the CPU's critical path where possible (commits
+45dd313 .. 9e5d8e9; `plans/bench-runs/2026-12-28-*`):
+- bus_sel (PIO1's last 15 instructions) + two DMA channels answer a register
+  select from `sel_tab`, the CPU's table of every register's read value
+  (kept per cycle, `vdp_table_after`, checked exact in make test); the CPU
+  never stages over a newer lookup (channel b's read address as the flag).
+- The doorbell no longer drains with interrupts off; only each line start
+  and STATUS's restage are locked. BUSY is set in the bus interrupt's first
+  lines when the next word starts a blit. A fast path for data OUTs to
+  plain registers stages the next answer straight from the table. The
+  profile and the staging meters are off by default (console P, T).
+- bus_mon's and tpb_count's TPB qualifier scale with the host clock (60 % of
+  a TPB): the fixed 123 ns missed every TPB above ~7.8 MHz.
+- Clock steps 7.0-8.13 MHz added (the Elf's 1802ACE ran busworst at 8.13).
+- Ruled out by measurement: SRAM contention with core 1 (C key), code fetch
+  from SRAM vs flash (6 %, X key), register access cost (~3 cycles).
+Result (wrong data INPs; late BUSY after a blit's start): 0 at 1.8, 4.0,
+5.04, 6.46, 7.64, 7.875, 8.13 MHz (0.6-1.7 M reads each); 7.4 MHz 1 late BUSY.
+The T4 stream read-ahead was not needed for busworst at 8 MHz.
+- **Still to do before calling SPEC 3.2 met:** LIFE-4, OUT 2, the loaders and
+  the Q terminal on this firmware (the user's to run); `s` showed one
+  41-140 us interrupts-off window (service() at a blit's end?) that an INP
+  would miss; bus_sel's lookup channel has no recovery beyond the next
+  select; meters on (T) still make 6+ MHz fail, so diagnostics change timing.
 - Side issue seen: after the console's power-on reset at 6 MHz the console
   showed CLKOUT 18 and HOSTCLK 0 kHz with 6000 kHz still on the pin;
   fbdd85c at 4.0 MHz also showed HOSTCLK 0 kHz. Not looked into yet.
