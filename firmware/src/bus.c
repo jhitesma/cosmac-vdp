@@ -102,6 +102,10 @@ static uint32_t drain_applied;          // cycles applied by the drain running n
 static uint32_t svc_c0;                 // service()'s entry, DWT cycles
 static bool prof_on;                    // this drain's first word is being timed
 static volatile bool prof_enabled;      // the console's P (off at power-on)
+// The staging meters (lat_note's bins, the paths, the stage history): the
+// console's T. Off at power-on: they cost the bus handler ~100 cycles a cycle
+static volatile bool meters_on;
+static bool pins_dirty;                 // a data OUT may have changed /INT or /FLAG
 static bool drain_ours;                 // one of them was ours
 static uint8_t prev_kind = 4, prev2_kind = 4;   // the card's last two cycles: 0 select, 1 data OUT, 2 data INP, 3 STATUS INP
 static int doorbell;
@@ -405,11 +409,17 @@ static void stage(uint32_t s) {
 #endif
     PIO_INP->rxf_putget[SM_INP][port & 3] = s & 0xFF;
     PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
+#if VDP_SEL_DMA
+    // a lookup between the look above and the write: put its answer back
+    // (channel b's read address is the newest lookup's entry)
+    if (sel_newer()) PIO_INP->rxf_putget[SM_INP][port & 3] = *(volatile uint8_t *)dma_hw->ch[sel_cb].read_addr;
+#endif
 #if VDP_SERVICE_PIN >= 0 && VDP_PIN_AT_STAGE
     gpio_put(VDP_SERVICE_PIN, 0);
 #endif
     staged = s;
     uint32_t i = hist_n++ % HIST_N;
+    if (!meters_on) return;
     hist[i].t = stamp_now();
     hist[i].us = time_us_32();
     hist[i].d = (uint8_t)s;
@@ -483,7 +493,7 @@ static void __not_in_flash_func(check_inp)(uint32_t w, uint32_t meant, uint32_t 
             st.snap_w[k] = ring[j];
             st.snap_ns[k] = (int32_t)(int16_t)(t0 - ring_t[j]) * (int32_t)(STAMP_DIV * 1000) / 252;
         }
-        for (uint32_t k = 0; k < 6; k++) {
+        for (uint32_t k = 0; k < 6 && meters_on; k++) {
             const uint32_t h = (hist_n - 1 - k) % HIST_N;
             st.snap_hd[k] = hist[h].d;
             st.snap_hns[k] = (int32_t)(int16_t)(hist[h].t - t0) * (int32_t)(STAMP_DIV * 1000) / 252;
@@ -499,7 +509,8 @@ static void __not_in_flash_func(check_inp)(uint32_t w, uint32_t meant, uint32_t 
     if (drain_applied == 0) st.wrong_first++;
     if (drain_ours) st.wrong_after_ours++;
     uint32_t effect, ago;
-    if (was_staged(BUS_D(w), stamp_of(i), &effect, &ago)) {
+    if (!meters_on) {                           // (no stage history kept: not told apart)
+    } else if (was_staged(BUS_D(w), stamp_of(i), &effect, &ago)) {
         st.wrong_late++;
     } else {
         st.wrong_never++;
@@ -544,12 +555,16 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         uint32_t next = vdp_bus_cycle(v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
         if (timing) prof(2, &pc);               // 2: applying it and working out the answer
 #if VDP_SEL_DMA
+        // the table first: a select right after this cycle looks it up ~0.2 us after its TPB
+        if (ours && BUS_N(w) == port) vdp_table_after(v, sel_tab, a, !BUS_MRD(w), BUS_D(w));
         // a select bus_sel has answered since this cycle: its answer is in the
         // register, and this cycle's would overwrite it; that select stages its own
         if (ours && BUS_N(w) == port + 1 && !BUS_MRD(w)) {     // a select: its own lookup is done
             // channel b still at this select's entry: no newer one since. Park it, and
             // stage (the table could have been behind); at another entry: leave both
             if (dma_hw->ch[sel_cb].read_addr == (uintptr_t)&sel_tab[BUS_D(w)]) {
+                // bus_sel looks again while TPB is high (560 ns at 1.79 MHz): park after it
+                for (int n = 0; n < 200 && gpio_get(PIN_TPB); n++) {}
                 dma_hw->ch[sel_cb].read_addr = 0;
                 if (inp_on) stage(next | busy);
             }
@@ -559,19 +574,17 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
 #endif
         if (timing) prof(3, &pc);               // 3: the answer worked out and staged
         // ---- the host has its answer: the rest is upkeep and measuring
-#if VDP_SEL_DMA
-        if (ours && BUS_N(w) == port) vdp_table_after(v, sel_tab, a, !BUS_MRD(w), BUS_D(w));
-#endif
         st.cycles++;
         if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !was_busy && meant != 0xFFFFFFFF)
             check_inp(w, meant, i);
         drain_applied++;
         if (ours) {
+            if (BUS_N(w) == port && !BUS_MRD(w)) pins_dirty = true;
             prev2_kind = prev_kind;
             prev_kind = BUS_N(w) == port ? (BUS_MRD(w) ? 2 : 1) : (BUS_MRD(w) ? 3 : 0);
             st.ours++;
             drain_ours = true;
-            lat_note(stamp_of(i));
+            if (meters_on) lat_note(stamp_of(i));
         }
         if (timing) {
             prof(4, &pc);                       // 4: the checker and the meters
@@ -675,7 +688,7 @@ static inline void __not_in_flash_func(svc_begin)(uint8_t path) {
 #endif
     svc_c0 = m33_hw->dwt_cyccnt;
     prof_on = prof_enabled;
-    svc_t = stamp_now();
+    if (meters_on) svc_t = stamp_now();
     svc_path = path;
 }
 
@@ -720,7 +733,10 @@ static void __not_in_flash_func(on_pio)(void) {
     // keep the ring busy for long; the next word raises the interrupt anyway)
     for (int n = 0; n < 64 && !held && word_coming(); n++) held = drain(v);
     if (held) note_held(true, time_us_32());
-    pins(v);
+    if (pins_dirty) {                           // only a data OUT changes /INT or /FLAG here
+        pins_dirty = false;
+        pins(v);
+    }
     if (st.prof_n != n0) {                      // 5: the whole handler, entry to here
         uint32_t d = m33_hw->dwt_cyccnt - svc_c0;
         st.prof_sum[5] += d;
@@ -949,6 +965,8 @@ void bus_set_filter(bool on) { filter = on; }
 bool bus_filter(void) { return filter; }
 
 void bus_set_profile(bool on) { prof_enabled = on; }
+void bus_set_meters(bool on) { meters_on = on; }
+bool bus_meters(void) { return meters_on; }
 bool bus_profile(void) { return prof_enabled; }
 
 void bus_clear_stats(void) {

@@ -439,7 +439,7 @@ static void help(void) {
            "  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,\n"
            "  b load test (lines drawn 0-3 more times),\n"
            "  k what the screen on show costs to draw, line by line,\n"
-           "  P the bus profile on / off, C core 1 held 2 s then s (Q-28),\n"
+           "  P the bus profile on / off, T the staging meters on / off, C core 1 held 2 s then s (Q-28),\n"
            "  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),\n"
            "  + / - the host clock out (GPIO 0, Q-13) a step faster / slower,\n"
            "  M test the PSRAM nothing uses (holds the main loop ~2.7 s; Elf idle),\n"
@@ -515,6 +515,10 @@ static void console_task(void) {
     case 'P':               // the bus profile (s): costs the host ~80 CPU cycles a cycle when on
         bus_set_profile(!bus_profile());
         printf("bus profile %s\n", bus_profile() ? "on" : "off");
+        break;
+    case 'T':               // the staging meters (s): ~100 CPU cycles a bus cycle when on
+        bus_set_meters(!bus_meters());
+        printf("staging meters %s\n", bus_meters() ? "on" : "off");
         break;
     case 'C':               // Q-28: is core 1 in core 0's way? Core 1 stops drawing 2 s (core 0
         printf("core 1 held 2 s, then s\n");   // draws what it can: lines go late), then s

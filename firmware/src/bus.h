@@ -99,6 +99,8 @@ typedef struct {
 void bus_stats(bus_stats_t *s);     // (the longest ones start again)
 void bus_set_profile(bool on);  // the profile line in s (off: nothing timed, ~80 cycles a cycle saved)
 bool bus_profile(void);
+void bus_set_meters(bool on);   // the staging meters in s (bins, paths, late / never): off at power-on
+bool bus_meters(void);
 void bus_clear_stats(void);     // the counters back to 0
 
 // The filter on /CLEAR and the host's +5 V (on at power-on): a change is
