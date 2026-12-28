@@ -197,6 +197,13 @@ static void ptr_step(vdp_t *v, int n) {
     put24(v->regs, ra, (uint32_t)((int32_t)get24(v->regs, ra) + s) & 0xFFFFFF);
     fetch(v, n);
 }
+uint8_t vdp_stream_ahead(const vdp_t *v, int n, uint32_t k) {
+    if (k == 0) return v->prefetch[n];
+    int ra = n ? R_ADDR1 : R_ADDR0;
+    uint32_t step = get16(v->regs, n ? R_STEP1 : R_STEP0);
+    int32_t s = step & 0x8000 ? (int32_t)step - 0x10000 : (int32_t)step;
+    return v->vram[(uint32_t)((int32_t)get24(v->regs, ra) + s * (int32_t)k) & 0xFFFFFF & v->mask];
+}
 static void stream_write(vdp_t *v, int n, uint8_t b) {
     v->vram[get24(v->regs, n ? R_ADDR1 : R_ADDR0) & v->mask] = b;
     ptr_step(v, n);
@@ -502,6 +509,14 @@ uint8_t vdp_read_data(vdp_t *v) {
     uint8_t b = read_reg(v, a);
     if (!stream(a)) v->sel = (uint8_t)(a + 1);
     return b;
+}
+
+uint8_t vdp_read_stream(vdp_t *v, uint8_t *t) {
+    const int n = v->sel == R_VDATA1;
+    const int ra = n ? R_ADDR1 : R_ADDR0;
+    ptr_step(v, n);
+    for (int i = 0; i < 3; i++) t[ra + i] = v->regs[ra + i];
+    return t[n ? R_VDATA1 : R_VDATA0] = v->prefetch[n];
 }
 
 bool vdp_out(vdp_t *v, uint8_t n, uint8_t value) {

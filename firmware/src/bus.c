@@ -26,6 +26,9 @@
 #define RING_BITS 12                            // 4 KB: 1024 cycles (8 KB cost ~8 KB of padding: its alignment)
 #define RING_N (1u << (RING_BITS - 2))
 #define MON_N 256
+#ifndef VDP_READ_AHEAD
+#define VDP_READ_AHEAD 1                        // the stream read-ahead (Q-28; 0: off, to compare)
+#endif
 #ifndef VDP_BLIT_ASYNC
 #define VDP_BLIT_ASYNC 1
 #endif
@@ -356,7 +359,7 @@ static inline uint32_t stamp_now(void) { return pwm_hw->slice[STAMP_SLICE].ctr; 
 #define VDP_TRACE 0
 #endif
 enum { TR_ST = 0x20000000, TR_PIO_IN = 1, TR_PIO_OUT, TR_BELL_IN, TR_BELL_UNLOCK, TR_BELL_OUT, TR_STEP_IN, TR_STEP_OUT, TR_SVC_IN, TR_SVC_OUT,
-       TR_WORD = 0x40000000 };
+       TR_WORD = 0x40000000, TR_DATA = 0x10000000 };
 #if VDP_TRACE
 #define TR_N 160
 static struct { uint32_t t, tpb, what; } tr[TR_N];
@@ -453,6 +456,11 @@ static uint8_t tr_last_st = 0xFF;
 #else
 #define TRACE_ST(b, src) ((void)0)
 #endif
+#if VDP_TRACE
+#define TRACE_D(b, src) trace(TR_DATA | (src) << 8 | (uint8_t)(b))
+#else
+#define TRACE_D(b, src) ((void)0)
+#endif
 #if VDP_SEL_DMA
 // The data port's answer alone (STATUS unchanged), for the fast path: the
 // table's entry for the register now selected (it is exact: make test)
@@ -461,6 +469,7 @@ static inline void stage_data(uint8_t d) {
     PIO_INP->rxf_putget[SM_INP][port & 3] = d;
     if (sel_newer()) PIO_INP->rxf_putget[SM_INP][port & 3] = *(volatile uint8_t *)dma_hw->ch[sel_cb].read_addr;
     staged = (staged & 0xFF00) | d;
+    TRACE_D(d, 1);
 }
 #endif
 
@@ -480,6 +489,7 @@ static void stage(uint32_t s) {
 #endif
     PIO_INP->rxf_putget[SM_INP][port & 3] = s & 0xFF;
     PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
+    TRACE_D(s, 2);
 #if VDP_SEL_DMA
     // a lookup between the look above and the write: put its answer back
     // (channel b's read address is the newest lookup's entry)
@@ -548,6 +558,44 @@ static inline void __not_in_flash_func(prof)(int k, uint32_t *at) {
     *at = c;
 }
 
+#if VDP_SEL_DMA && VDP_READ_AHEAD
+// The stream read-ahead (Q-28, T3/T4): while the CPU is behind a run of
+// back-to-back INPs of VDATA0/1, the answer it would stage after applying
+// them all is known now (vdp_stream_ahead): stage it at once, not after
+// applying each one (that was ~14 % stale at 4.5-6.46 MHz). Only when every
+// waiting cycle of ours is an INP (an OUT changes what comes next).
+// ahead[i]: the byte staged this way for ring word i, the next INP to come
+// when it was staged (bit 8 set), so the checker knows what that INP saw.
+static uint16_t ahead[RING_N];
+static uint32_t ahead_wr = 0xFFFFFFFF;          // the ring's wr the last look saw
+static void __not_in_flash_func(read_ahead)(vdp_t *v, uint32_t wr) {
+    ahead_wr = wr;
+    const uint8_t a = v->sel;
+    if (!inp_on || v->busy || !(a == 0x15 || a == 0x1D)) return;
+    uint32_t k = 0;
+    for (uint32_t j = rd; j != wr; j = (j + 1) % RING_N) {
+        uint32_t u = ring[j];
+        if (BUS_N(u) == port) {
+            if (!BUS_MRD(u)) return;
+            k++;
+        } else if (BUS_N(u) == port + 1 && !BUS_MRD(u)) return;
+    }
+    if (k == 0) return;
+    uint8_t d = vdp_stream_ahead(v, a == 0x1D, k);
+    if (sel_newer()) return;
+    PIO_INP->rxf_putget[SM_INP][port & 3] = d;
+    if (sel_newer()) {
+        PIO_INP->rxf_putget[SM_INP][port & 3] = *(volatile uint8_t *)dma_hw->ch[sel_cb].read_addr;
+        return;
+    }
+    ahead[wr] = 0x100 | d;
+    TRACE_D(d, 3);
+    st.ahead_n++;
+}
+#else
+#define read_ahead(v, wr) ((void)0)
+#endif
+
 // Apply the waiting cycles in order; true if one has to wait behind a blit.
 // The INP checker (Q-15 diagnostics): an INP P against what the card meant,
 // the answer staged before the cycle was applied (Q-28: it runs after the next
@@ -598,6 +646,13 @@ static void __not_in_flash_func(check_inp)(uint32_t w, uint32_t meant, uint32_t 
     st.inp_wrong++;
     st.wrong_after[prev_kind == 0 && prev2_kind == 1 ? 5 : prev_kind]++;
     snap(i, false);
+#if VDP_TRACE
+    if (!tr_frozen) {
+        trace2(TR_WORD | 0x80000 | (w & 0x1007FF), stamp_of(i));    // this INP, marked
+        tr_at = stamp_of(i);
+        tr_frozen = true;
+    }
+#endif
     st.wrong_got = BUS_D(w);
     st.wrong_want = want;
     st.wrong_staged = (uint8_t)staged;
@@ -655,6 +710,16 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
     while (rd != wr) {
         uint32_t i = rd;
         uint32_t w = ring[i];
+#if VDP_SEL_DMA && VDP_READ_AHEAD
+        if (ahead[i]) {                         // this word came after a read-ahead staged this
+            staged = (staged & 0xFF00) | (ahead[i] & 0xFF);
+            ahead[i] = 0;
+        }
+        {
+            uint32_t now_wr = ring_wr();
+            if (now_wr != ahead_wr) read_ahead(v, now_wr);
+        }
+#endif
         if (v->busy && !bus_event_now(v, w)) return true;
         rd = (i + 1) % RING_N;
         // The short way for the commonest cycle: a data OUT to a register that only
@@ -667,7 +732,7 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
                 sel_tab[a] = BUS_D(w);
 #endif
 #if VDP_SEL_DMA
-                if (inp_on && rd == wr) {
+                if (inp_on && rd == ring_wr()) {        // (live: a read-ahead may have staged newer words)
                     if (a == 0x09) stage(bus_stage(v));     // IRQ_ENABLE: STATUS.IRQ may change
                     else stage_data(sel_tab[v->sel]);
                 }
@@ -692,6 +757,31 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
                 continue;
             }
         }
+#if VDP_SEL_DMA
+        // the short way for a stream's INP (T3/T4: VDATA0 back to back): the
+        // pointer steps, the table follows, the next byte is staged
+        if (BUS_N(w) == port && BUS_MRD(w) && (v->sel == 0x15 || v->sel == 0x1D) && !v->busy && inp_on) {
+            uint32_t meant = staged;
+            uint8_t d = vdp_read_stream(v, sel_tab);
+            if (rd == ring_wr()) stage_data(d);
+            if (meant != 0xFFFFFFFF) check_inp(w, meant, i);
+            applied_gen++;
+            prev2_kind = prev_kind;
+            prev_kind = 2;
+            blit_just_started = false;
+            drain_applied++;
+            drain_ours = true;
+            st.cycles++;
+            st.ours++;
+            st.stream_fast++;
+            if (meters_on) lat_note(stamp_of(i));
+            mon[mon_head % MON_N] = w;
+            mon_head++;
+            trace2(TR_WORD | (w & 0x1007FF), ring_t[i]);
+            timing = false;
+            continue;
+        }
+#endif
         bool was_busy = v->busy;
         bool starts = bus_starts_blit(v, w);
         uint32_t busy = starts ? (uint32_t)BUS_ST_BUSY << 8 : 0;
@@ -721,7 +811,7 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
                 dma_hw->ch[sel_cb].read_addr = 0;
                 if (inp_on) stage(next | busy);
             }
-        } else if (ours && inp_on && rd == wr) stage(next | busy);  // (stage() minds a newer select)
+        } else if (ours && inp_on && rd == ring_wr()) stage(next | busy);  // (stage() minds a newer select)
         // (more cycles waiting: only the newest one's answer matters, and catching
         // up sooner is what the host is waiting on)
 #else
@@ -905,6 +995,7 @@ static void __not_in_flash_func(on_pio)(void) {
             BUS_D(w0) <= 2)
             PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (uint8_t)(staged >> 8) | BUS_ST_BUSY;
     }
+    read_ahead(card, ring_wr());                // then a stream's next byte (Q-28, T3/T4)
     fp_on = prof_enabled;
     fp_hit = false;
     trace(TR_PIO_IN);
@@ -1204,10 +1295,10 @@ bool bus_filter(void) { return filter; }
 
 void bus_trace_dump(void) {
 #if VDP_TRACE
-    if (!tr_frozen) { printf("trace (Y): not frozen yet (no late BUSY)\n"); return; }
+    if (!tr_frozen) { printf("trace (Y): not frozen yet (no late BUSY or wrong INP)\n"); return; }
     static const char *const nm[] = {"", "pio in", "pio out", "bell in", "bell unlock", "bell out", "step in", "step out",
                                      "service in", "service out"};
-    printf("trace (Y): ns from the late STATUS read's TPB; words: N:D o/i, its TPB\n");
+    printf("trace (Y): ns from the marked read's TPB (a late STATUS or a wrong data INP); words: N:D o/i, its TPB\n");
     for (uint32_t k = 0; k < TR_N; k++) {
         uint32_t i = (tr_n + k) % TR_N;
         int32_t ns = (int32_t)(int16_t)(tr[i].t - tr_at) * (int32_t)(STAMP_DIV * 1000) / 252;
@@ -1215,9 +1306,11 @@ void bus_trace_dump(void) {
         if (wv & TR_WORD) {
             int32_t tp = (int32_t)(int16_t)(tr[i].tpb - tr_at) * (int32_t)(STAMP_DIV * 1000) / 252;
             printf("  %7ld  word %u:%02X%s (TPB %ld)%s\n", (long)ns, (unsigned)((wv >> 8) & 7), (unsigned)(wv & 0xFF),
-                   (wv >> 20) & 1 ? "i" : "o", (long)tp, wv & 0x80000 ? "  <== BUSY clear" : "");
+                   (wv >> 20) & 1 ? "i" : "o", (long)tp, wv & 0x80000 ? "  <== this one" : "");
         } else if (wv & TR_ST) printf("  %7ld  STATUS %02X (by %s)\n", (long)ns, (unsigned)(wv & 0xFF),
                                        ((wv >> 8) & 3) == 1 ? "stage" : ((wv >> 8) & 3) == 2 ? "lookahead" : "doorbell");
+        else if (wv & TR_DATA) printf("  %7ld  data %02X (by %s)\n", (long)ns, (unsigned)(wv & 0xFF),
+                                         ((wv >> 8) & 3) == 1 ? "fast path" : ((wv >> 8) & 3) == 2 ? "stage" : "read-ahead");
         else printf("  %7ld  %s\n", (long)ns, wv < 10 ? nm[wv] : "?");
     }
     tr_frozen = false;
@@ -1235,6 +1328,7 @@ void bus_clear_stats(void) {
     uint32_t save = save_and_disable_interrupts();
     st.cycles = st.ours = st.clears = st.ring_max = 0;
     st.inp_checked = st.inp_wrong = 0;
+    st.ahead_n = st.stream_fast = 0;
     st.clear_blips = st.pwr_blips = st.host_offs = 0;
     st.blits = 0;
     st.blit_bytes = st.blit_cycles = 0;

@@ -200,6 +200,9 @@ static void status(void) {
                (unsigned long)b.inp_wrong, b.inp_wrong ? "" : "\n");
     if (b.inp_wrong)
         printf(" (last: bus %02X, meant %02X, staged %02X)\n", b.wrong_got, b.wrong_want, b.wrong_staged);
+    if (b.ahead_n || b.stream_fast)
+        printf("    stream INPs the short way: %lu; answers staged ahead (read-ahead): %lu\n", (unsigned long)b.stream_fast,
+               (unsigned long)b.ahead_n);
     if (b.lat_n) {
         // Q-28: TPB of a cycle of ours to the next answer staged. The budget
         // is the time to the next INP's N: ~1.4 us at 6.4 MHz, ~5 at 1.79.

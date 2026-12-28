@@ -100,6 +100,13 @@ uint32_t vdp_bus_cycle(vdp_t *v, uint8_t n, uint8_t d, bool inp, bool *ours);
 // The byte the next data-port INP will return, without its side effects
 // (the bus firmware stages it for the PIO before the INP arrives).
 uint8_t vdp_peek_data(const vdp_t *v);
+// The byte a stream register (VDATA0: n 0, VDATA1: n 1) will answer after k
+// more data-port INPs of it, nothing else in between (bus.c's read-ahead, Q-28)
+uint8_t vdp_stream_ahead(const vdp_t *v, int n, uint32_t k);
+// A data-port INP of VDATA0/1 (the one selected; no blit running) the short
+// way: as vdp_read_data, with the select table t kept (as vdp_table_after);
+// returns the next answer, the new prefetch (bus.c's fast path, Q-28)
+uint8_t vdp_read_stream(vdp_t *v, uint8_t *t);
 // A data-port write to a register that only stores it (no side effects), done the
 // short way; false (nothing done) for any other register or while a blit runs
 bool vdp_write_plain(vdp_t *v, uint8_t value);

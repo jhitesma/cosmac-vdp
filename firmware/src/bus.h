@@ -82,6 +82,8 @@ typedef struct {
     // driven or just before (late), or not (never: the drive, Q-28 (f))
     uint32_t wrong_first, wrong_after_ours, wrong_late, wrong_never;
     uint32_t wrong_after[6];
+    uint32_t stream_fast;               // stream INPs the short way (vdp_read_stream)
+    uint32_t ahead_n;                   // stream answers staged ahead (read_ahead, Q-28)
     uint32_t fp_n;                      // the fast path's first word, profiled (P): entry->svc_begin done, ->drain's loop, ->written+staged, ->handler end
     uint64_t fp_sum[4];
     uint32_t fp_max[4];

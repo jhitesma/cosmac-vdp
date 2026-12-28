@@ -75,6 +75,7 @@ int main(int argc, char **argv) {
     FILE *list = fopen(path, "r");
     if (!list) { printf("FAIL vdp core: no %s\n", path); return 1; }
     int failures = 0, programs = 0;
+    long ahead_checked = 0, stream_fast = 0;
     while (fscanf(list, "%127s", name) == 1) {
         snprintf(path, sizeof path, "%s/%s.trace", argv[1], name);
         FILE *f = fopen(path, "r");
@@ -100,6 +101,19 @@ int main(int argc, char **argv) {
             uint32_t staged = bus_stage(&v);
             uint8_t got = (uint8_t)(n == 2 ? staged : n == 3 ? staged >> 8 : 0xFF);
             uint32_t w = bus_word((uint8_t)n, (uint8_t)val, kind == 'i');
+            // bus.c's stream read-ahead: k more INPs of VDATA0/1 answer what it says
+            if (n == 2 && kind == 'i' && (v.sel == 0x15 || v.sel == 0x1D) && !v.busy) {
+                vdp_t c = v;                    // (INPs only read VRAM)
+                for (uint32_t k = 0; k <= 8; k++) {
+                    uint8_t want = vdp_stream_ahead(&v, v.sel == 0x1D, k);
+                    if (vdp_peek_data(&c) != want && bad++ < 3)
+                        printf("FAIL vdp core %s: stream read-ahead %u INPs on gives %02X, the INPs %02X (dot %lu)\n",
+                               name, (unsigned)k, want, vdp_peek_data(&c), dots);
+                    bool o;
+                    (void)vdp_bus_cycle(&c, 2, 0, true, &o);
+                }
+                ahead_checked++;
+            }
             bool ours;
             const uint8_t a = v.sel;
             uint32_t next;
@@ -107,6 +121,13 @@ int main(int argc, char **argv) {
                 ours = true;
                 tab[a] = BUS_D(w);
                 next = bus_stage(&v);
+            } else if (BUS_N(w) == 2 && BUS_MRD(w) && (a == 0x15 || a == 0x1D) && !v.busy) {   // and a stream's
+                ours = true;
+                uint8_t d = vdp_read_stream(&v, tab);
+                next = bus_stage(&v);
+                if ((uint8_t)next != d && bad++ < 3)
+                    printf("FAIL vdp core %s: vdp_read_stream gave %02X, the register reads %02X\n", name, d, (unsigned)(uint8_t)next);
+                stream_fast++;
             } else {
                 next = vdp_bus_cycle(&v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
                 if (ours && BUS_N(w) == 2) vdp_table_after(&v, tab, a, !BUS_MRD(w), BUS_D(w));
@@ -135,6 +156,10 @@ int main(int argc, char **argv) {
     if (fast_bad) { printf("FAIL vdp render: %ld of %ld lines differ\n", fast_bad, fast_lines); return 1; }
     printf("ok   vdp render: fast renderer = reference on all %ld lines of every frame\n", fast_lines);
     if (failures) { printf("FAIL vdp core: %d of %d programs read differently\n", failures, programs); return 1; }
+    if (!stream_fast) { printf("FAIL vdp core: no stream INP took the fast path\n"); return 1; }
+    printf("ok   vdp core: %ld stream INPs the short way (vdp_read_stream), the select table exact after each\n", stream_fast);
+    if (!ahead_checked) { printf("FAIL vdp core: no stream INP to check the read-ahead on\n"); return 1; }
+    printf("ok   vdp core: the stream read-ahead right %ld INPs on at each of %ld stream INPs\n", 8L, ahead_checked);
     printf("ok   vdp core: %d programs (conformance suite, demos) replayed through vdp_bus_cycle (= bus_stage after each, the select table kept exact), every INP staged as the model read it\n", programs);
     return 0;
 }
