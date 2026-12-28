@@ -1,0 +1,369 @@
+== flash build/fw/cosmac_vdp_trace3.uf2
+flash: COM6 at 1200 baud: Exception calling "Open" with "0" argument(s): "A device attached to the system is not functioning.
+"
+flash: copied D:\gits\cosmac-vdp\build\fw\cosmac_vdp_trace3.uf2 to I:
+flash: COM6 is back
+== wait 3000
+== keys +++++++++++ 1500
+host clock out: 2000000 Hz (clk_sys / 126; CLKOUT 20)
+host clock out: 2495049 Hz (clk_sys / 101; CLKOUT 25)
+COSMAC VDP console: s status, m bus monitor on/off, d answer INP (drive D0-D7) on/off,
+  r reset the card's registers, p power-on state (clears VRAM; Elf idle),
+  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,
+  b load test (lines drawn 0-3 more times),
+  k what the screen on show costs to draw, line by line,
+  P the bus profile on / off, T the staging meters on / off, C core 1 held 2 s then s (Q-28),
+  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),
+  + / - the host clock out (GPIO 0, Q-13) a step faster / slower,
+  M test the PSRAM nothing uses (holds the main loop ~2.7 s; Elf idle),
+  c clear the counters, h help
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 361
+  main loop: longest pass 199 us (USB 26, loaders and Q 198, console 39)
+  video: 172800 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 24794 / 148012, a line 15 / 13 us on average, the slowest 32 / 15 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 5.5 us, line tick waited 26 us at most, cycles waited 0 us behind a blit; 140 blits, 4480 KB in 34 ms of CPU, longest 438 us, longest step 1.8 us
+  blit steps: 23940, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 4444 ms, in the main loop: op 0 (fill), 256 x 128, from row 91 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 138172 I/O cycles, 138137 ours, 0 resets, ring peak 1
+  INP 2: 53515 read, 0 not what the card meant
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 25): 2495 kHz (+ / -); measured (HOSTCLK) 2224 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FFEB59B0, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39876 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+host clock out: 3000000 Hz (clk_sys / 84; CLKOUT 30)
+host clock out: 3189873 Hz (clk_sys / 79; CLKOUT 32)
+host clock out: 3600000 Hz (clk_sys / 70; CLKOUT 36)
+host clock out: 4000000 Hz (clk_sys / 63; CLKOUT 40)
+host clock out: 4500000 Hz (clk_sys / 56; CLKOUT 45)
+host clock out: 5040000 Hz (clk_sys / 50; CLKOUT 50)
+host clock out: 5600000 Hz (clk_sys / 45; CLKOUT 56)
+host clock out: 6000000 Hz (clk_sys / 42; CLKOUT 60)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 5000
+== keys Y 3000
+trace (Y): ns from the late STATUS read's TPB; words: N:D o/i, its TPB
+  -204539  step out
+  -204380  step in
+  -202777  step out
+  -202571  pio in
+  -200809  word 3:50i (TPB -202841)
+  -200380  pio out
+  -200158  step in
+  -198015  step out
+  -197857  step in
+  -195730  step out
+  -195571  step in
+  -193984  step out
+  -193761  pio in
+  -192031  word 3:50i (TPB -194269)
+  -191619  pio out
+  -191365  step in
+  -189809  step out
+  -189650  step in
+  -187476  step out
+  -187317  step in
+  -185206  step out
+  -184984  pio in
+  -183253  word 3:50i (TPB -185714)
+  -182857  pio out
+  -182603  bell in
+  -181206  bell unlock
+  -180095  bell out
+  -179857  step in
+  -178206  step out
+  -178031  step in
+  -176460  step out
+  -176253  pio in
+  -174492  word 3:50i (TPB -177142)
+  -174063  pio out
+  -173841  step in
+  -171650  step out
+  -171492  step in
+  -169301  step out
+  -169142  step in
+  -167539  step out
+  -167333  pio in
+  -165571  word 3:50i (TPB -168571)
+  -165174  pio out
+  -164936  step in
+  -163396  step out
+  -163238  step in
+  -161079  step out
+  -160920  step in
+  -158777  step out
+  -158571  pio in
+  -156841  word 3:50i (TPB -159984)
+  -156412  pio out
+  -156190  step in
+  -154603  step out
+  -154444  step in
+  -152888  step out
+  -152730  step in
+  -150571  step out
+  -150365  pio in
+  -148650  word 3:50i (TPB -151412)
+  -148222  pio out
+  -147968  bell in
+  -146571  bell unlock
+  -145460  bell out
+  -145222  step in
+  -143063  step out
+  -142904  step in
+  -141253  step out
+  -141047  pio in
+  -139301  word 3:50i (TPB -142841)
+  -138888  pio out
+  -138650  step in
+  -137079  step out
+  -136920  step in
+  -134777  step out
+  -134603  step in
+  -132444  step out
+  -132238  pio in
+  -130492  word 3:50i (TPB -134269)
+  -130079  pio out
+  -129841  step in
+  -128238  step out
+  -128079  step in
+  -126507  step out
+  -126349  step in
+  -124222  step out
+  -124015  pio in
+  -122253  word 3:50i (TPB -125714)
+  -121841  pio out
+  -121587  step in
+  -119460  step out
+  -119222  bell in
+  -117841  bell unlock
+  -116952  pio in
+  -115174  word 3:50i (TPB -117142)
+  -114761  pio out
+  -114222  bell out
+  -113984  step in
+  -112365  step out
+  -112206  step in
+  -110587  step out
+  -110428  step in
+  -108238  step out
+  -108015  pio in
+  -106238  word 3:50i (TPB -108555)
+  -105825  pio out
+  -105587  step in
+  -103269  service in
+  -101619  STATUS 10 (by stage)
+  -101000  service out
+  -100841  step out
+   -99825  pio in
+   -98079  word 3:10i (TPB -100000)
+   -97666  pio out
+   -87587  bell in
+   -86222  bell unlock
+   -85158  bell out
+   -55761  bell in
+   -54396  bell unlock
+   -53333  bell out
+   -48380  pio in
+   -46412  word 3:60o (TPB -48555)
+   -46000  pio out
+   -45539  pio in
+   -43238  word 2:00o (TPB -45698)
+   -42539  pio out
+   -42317  pio in
+   -40047  word 2:00o (TPB -42841)
+   -37714  word 2:00o (TPB -39984)
+   -36968  pio out
+   -36746  pio in
+   -34460  word 2:00o (TPB -37126)
+   -32126  word 2:00o (TPB -34269)
+   -31396  pio out
+   -31158  pio in
+   -28904  word 2:02o (TPB -31412)
+   -28174  pio out
+   -27936  pio in
+   -25650  word 2:00o (TPB -28555)
+   -23317  word 2:01o (TPB -25698)
+   -22587  pio out
+   -22349  pio in
+   -20126  word 2:80o (TPB -22841)
+   -17761  word 2:00o (TPB -19984)
+   -17063  pio out
+   -16825  pio in
+   -14492  word 2:00o (TPB -17126)
+   -12126  word 2:00o (TPB -14269)
+   -11396  pio out
+   -11158  pio in
+    -8904  word 2:00o (TPB -11412)
+    -8206  pio out
+    -7968  pio in
+    -5682  word 2:01o (TPB -8555)
+    -3333  word 2:FFo (TPB -5698)
+    -2619  pio out
+    -2380  pio in
+    -1349  STATUS 50 (by stage)
+     2507  word 2:00o (TPB -2841)
+     4158  word 3:10i (TPB 0)  <== BUSY clear
+== wait 20000
+== keys Y 4000
+trace (Y): ns from the late STATUS read's TPB; words: N:D o/i, its TPB
+  -495063  pio in
+  -492730  word 2:03o (TPB -495238)
+  -492015  pio out
+  -482857  bell in
+  -481619  bell unlock
+  -480587  bell out
+  -467825  pio in
+  -466047  word 3:15o (TPB -468000)
+  -465619  pio out
+  -462873  pio in
+  -460158  word 2:00i (TPB -463047)
+  -457460  word 2:00i (TPB -460571)
+  -454761  word 2:00i (TPB -458095)
+  -452015  word 2:00i (TPB -455619)
+  -449285  word 2:00i (TPB -453142)
+  -446539  word 2:00i (TPB -450666)
+  -443730  word 2:00i (TPB -448190)
+  -441000  word 2:00i (TPB -445714)
+  -438206  word 2:00i (TPB -443238)
+  -435841  word 2:00i (TPB -440761)
+  -433079  word 2:00i (TPB -438285)
+  -430746  word 2:00i (TPB -435809)
+  -427984  word 2:00i (TPB -433333)
+  -425666  word 2:00i (TPB -430857)
+  -422825  word 2:00i (TPB -428380)
+  -420476  word 2:00i (TPB -425904)
+  -420079  pio out
+  -419841  pio in
+  -419142  pio out
+  -418888  bell in
+  -417269  bell unlock
+  -416222  bell out
+  -387587  bell in
+  -386333  bell unlock
+  -385285  bell out
+  -383555  pio in
+  -381777  word 3:10o (TPB -383809)
+  -381365  pio out
+  -381126  pio in
+  -378777  word 2:00o (TPB -381333)
+  -378063  pio out
+  -371253  pio in
+  -368888  word 2:00o (TPB -371428)
+  -368174  pio out
+  -361349  pio in
+  -359047  word 2:03o (TPB -361523)
+  -358317  pio out
+  -355793  bell in
+  -354539  bell unlock
+  -353460  bell out
+  -334111  pio in
+  -332349  word 3:15o (TPB -334285)
+  -331936  pio out
+  -329158  pio in
+  -326492  word 2:00i (TPB -329333)
+  -323761  word 2:00i (TPB -326857)
+  -321015  word 2:00i (TPB -324380)
+  -318269  word 2:00i (TPB -321904)
+  -315476  word 2:00i (TPB -319428)
+  -312746  word 2:00i (TPB -316952)
+  -309968  word 2:00i (TPB -314476)
+  -307222  word 2:00i (TPB -312000)
+  -304476  word 2:00i (TPB -309523)
+  -302111  word 2:00i (TPB -307047)
+  -299380  word 2:00i (TPB -304571)
+  -297047  word 2:00i (TPB -302095)
+  -294269  word 2:00i (TPB -299619)
+  -291968  word 2:00i (TPB -297142)
+  -289174  word 2:00i (TPB -294666)
+  -286809  word 2:00i (TPB -292190)
+  -286396  pio out
+  -286158  pio in
+  -285460  pio out
+  -285206  bell in
+  -283571  bell unlock
+  -282492  bell out
+  -260619  bell in
+  -259412  bell unlock
+  -258349  bell out
+  -249936  pio in
+  -248174  word 3:10o (TPB -250095)
+  -247746  pio out
+  -247428  pio in
+  -245095  word 2:00o (TPB -247619)
+  -244380  pio out
+  -237539  pio in
+  -235206  word 2:00o (TPB -237714)
+  -234507  pio out
+  -228888  bell in
+  -227587  pio in
+  -225317  word 2:03o (TPB -227809)
+  -224603  pio out
+  -224412  bell unlock
+  -223349  bell out
+  -200396  pio in
+  -198619  word 3:15o (TPB -200571)
+  -198190  pio out
+  -197126  bell in
+  -195904  bell unlock
+  -195444  pio in
+  -192746  word 2:00i (TPB -195619)
+  -189920  word 2:00i (TPB -193142)
+  -187158  word 2:00i (TPB -190666)
+  -184365  word 2:00i (TPB -188190)
+  -181634  word 2:00i (TPB -185714)
+  -178920  word 2:00i (TPB -183238)
+  -176174  word 2:00i (TPB -180761)
+  -173444  word 2:00i (TPB -178285)
+  -170682  word 2:00i (TPB -175809)
+  -168349  word 2:00i (TPB -173333)
+  -165603  word 2:00i (TPB -170857)
+  -163238  word 2:00i (TPB -168380)
+  -160396  word 2:00i (TPB -165904)
+  -158063  word 2:00i (TPB -163428)
+  -155238  word 2:00i (TPB -160952)
+  -152888  word 2:00i (TPB -158476)
+  -152476  pio out
+  -152253  pio in
+  -151555  pio out
+  -150666  bell out
+  -150396  bell in
+  -149174  bell unlock
+  -148111  bell out
+  -133634  bell in
+  -132396  bell unlock
+  -131333  bell out
+  -101888  bell in
+  -100650  bell unlock
+   -99587  bell out
+   -70142  bell in
+   -68904  bell unlock
+   -67841  bell out
+   -41936  pio in
+   -40126  word 3:60o (TPB -42095)
+   -39714  pio out
+   -39476  pio in
+   -37238  word 2:00o (TPB -39619)
+   -34920  word 2:00o (TPB -37142)
+   -34206  pio out
+   -33984  pio in
+   -31714  word 2:00o (TPB -34666)
+   -29333  word 2:00o (TPB -32190)
+   -26984  word 2:00o (TPB -29714)
+   -24634  word 2:02o (TPB -27238)
+   -22269  word 2:00o (TPB -24761)
+   -19952  word 2:01o (TPB -22285)
+   -17619  word 2:80o (TPB -19809)
+   -16904  pio out
+   -16666  pio in
+   -14412  word 2:00o (TPB -17333)
+   -12095  word 2:00o (TPB -14857)
+    -9730  word 2:00o (TPB -12380)
+    -7380  word 2:00o (TPB -9904)
+    -5063  word 2:01o (TPB -7428)
+    -2746  word 2:00o (TPB -4952)
+    -2031  pio out
+    -1793  pio in
+     -809  STATUS 50 (by stage)
+     3111  word 2:00o (TPB -2476)
+     4777  word 3:10i (TPB 0)  <== BUSY clear

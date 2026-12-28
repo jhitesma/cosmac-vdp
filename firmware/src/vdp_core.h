@@ -106,6 +106,9 @@ uint8_t vdp_peek_reg(const vdp_t *v, uint8_t a);
 // without being written themselves (live)
 void vdp_table_all(const vdp_t *v, uint8_t *t);
 void vdp_table_live(const vdp_t *v, uint8_t *t);
+// the registers a line start can change, and their entries
+bool vdp_raster_reg(uint8_t a);
+void vdp_table_raster(const vdp_t *v, uint8_t *t);
 // after a data-port cycle on register a (write: the byte d): the entries it changed
 void vdp_table_after(const vdp_t *v, uint8_t *t, uint8_t a, bool write, uint8_t d);
 bool vdp_irq(const vdp_t *v);                   // /INT low

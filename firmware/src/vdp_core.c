@@ -414,6 +414,15 @@ void vdp_table_after(const vdp_t *v, uint8_t *t, uint8_t a, bool write, uint8_t 
     else if (a == R_PAL_INDEX) t[R_PAL_DATA] = peek_reg(v, R_PAL_DATA);
 }
 
+// What a line start can change (line_start: the IRQ latches, COMMIT, HOSTCLK
+// at VBLANK): whether register a is one, and their entries
+bool vdp_raster_reg(uint8_t a) { return a == R_CTRL || a == R_IRQ_STATUS || a == R_HOSTCLK || a == R_HOSTCLK + 1; }
+
+void vdp_table_raster(const vdp_t *v, uint8_t *t) {
+    static const uint8_t r[] = {R_CTRL, R_IRQ_STATUS, R_HOSTCLK, R_HOSTCLK + 1};
+    for (unsigned i = 0; i < sizeof r; i++) t[r[i]] = peek_reg(v, r[i]);
+}
+
 void vdp_table_all(const vdp_t *v, uint8_t *t) {
     for (int a = 0; a < 256; a++) t[a] = peek_reg(v, (uint8_t)a);
 }

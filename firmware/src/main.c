@@ -17,6 +17,11 @@
 #include "hardware/clocks.h"
 #include "hardware/psram.h"
 #include "hardware/xip_cache.h"
+#include "hardware/structs/dma.h"
+#include "hardware/structs/pio.h"
+#include "hardware/structs/pwm.h"
+#include "hardware/structs/timer.h"
+#include "hardware/structs/sio.h"
 #include "hardware/structs/m33.h"
 #include "hardware/structs/qmi.h"
 #include "hardware/vreg.h"
@@ -226,15 +231,35 @@ static void status(void) {
                    (unsigned long)bins[k][3], (unsigned long)bins[k][4], (unsigned long)bins[k][5],
                    (unsigned long)bins[k][6]);
         printf("    landed while a service ran: %lu\n", (unsigned long)b.mid_service);
-        if (b.prof_n) {
-            static const char *const seg[6] = {"to the word", "word + blit checks", "applying + the answer",
-                                               "staging", "checker + meters", "| the PIO handler in all"};
-            printf("    a service's first cycle, CPU cycles on average (longest), %lu timed:", (unsigned long)b.prof_n);
-            for (int k = 0; k < 6; k++)
-                printf("%s %s %lu (%lu)", k ? "," : "", seg[k], (unsigned long)(b.prof_sum[k] / b.prof_n),
-                       (unsigned long)b.prof_max[k]);
-            printf("\n");
-        }
+    }
+    if (b.prof_n) {
+        static const char *const seg[6] = {"to the word", "word + blit checks", "applying + the answer",
+                                           "staging", "checker + meters", "| the PIO handler in all"};
+        printf("    a service's first cycle, CPU cycles on average (longest), %lu timed:", (unsigned long)b.prof_n);
+        for (int k = 0; k < 6; k++)
+            printf("%s %s %lu (%lu)", k ? "," : "", seg[k], (unsigned long)(b.prof_sum[k] / b.prof_n),
+                   (unsigned long)b.prof_max[k]);
+        printf("\n");
+    }
+    if (b.bell_n) {
+        printf("    the line doorbell, CPU cycles on average (longest), %lu timed: entry %lu (%lu), raster %lu (%lu),"
+               " restage %lu (%lu) (the parts with interrupts off), table + pins %lu (%lu), the slow side %lu (%lu)\n", (unsigned long)b.bell_n,
+               (unsigned long)(b.bell_sum[0] / b.bell_n), (unsigned long)b.bell_max[0],
+               (unsigned long)(b.bell_sum[1] / b.bell_n), (unsigned long)b.bell_max[1],
+               (unsigned long)(b.bell_sum[2] / b.bell_n), (unsigned long)b.bell_max[2],
+               (unsigned long)(b.bell_sum[3] / b.bell_n), (unsigned long)b.bell_max[3],
+               (unsigned long)(b.bell_sum[4] / b.bell_n), (unsigned long)b.bell_max[4]);
+    }
+    if (b.status_wrong)
+        printf("  STATUS right after a blit started, BUSY clear: %lu (last: bus %02X)\n", (unsigned long)b.status_wrong, b.status_got);
+    if (b.inp_wrong || b.status_wrong) {
+        printf("    the last wrong %s: cycles before it (N, D, OUT/INP, ns before its TPB):", b.snap_status ? "STATUS read" : "data INP");
+        for (int k = 9; k >= 0; k--)
+            printf(" %u:%02X%s@%ld", (unsigned)((b.snap_w[k] >> 8) & 7), (unsigned)(b.snap_w[k] & 0xFF),
+                   (b.snap_w[k] >> 20) & 1 ? "i" : "o", (long)b.snap_ns[k]);
+        printf("\n      staged by the CPU (data/STATUS@ns from its TPB):");
+        for (int k = 7; k >= 0; k--) printf(" %02X/%02X@%ld", b.snap_hd[k], b.snap_hs[k], (long)b.snap_hns[k]);
+        printf("; bus_sel's channel at entry %d\n", b.snap_sel);
     }
     if (b.inp_wrong) {
         printf("  wrong INPs: %lu late (the bus had what was staged as it was driven), %lu never staged then;"
@@ -245,13 +270,6 @@ static void status(void) {
                " a STATUS INP %lu (T5), a data OUT %lu, none %lu\n",
                (unsigned long)b.wrong_after[0], (unsigned long)b.wrong_after[5], (unsigned long)b.wrong_after[2],
                (unsigned long)b.wrong_after[3], (unsigned long)b.wrong_after[1], (unsigned long)b.wrong_after[4]);
-        printf("    the last one: cycles before it (N, D, OUT/INP, ns before its TPB):");
-        for (int k = 6; k >= 0; k--)
-            printf(" %u:%02X%s@%ld", (unsigned)((b.snap_w[k] >> 8) & 7), (unsigned)(b.snap_w[k] & 0xFF),
-                   (b.snap_w[k] >> 20) & 1 ? "i" : "o", (long)b.snap_ns[k]);
-        printf("\n      staged by the CPU (byte@ns from its TPB):");
-        for (int k = 5; k >= 0; k--) printf(" %02X@%ld", b.snap_hd[k], (long)b.snap_hns[k]);
-        printf("; bus_sel's channel at entry %d\n", b.snap_sel);
         if (b.wrong_never) {
             printf("    last never staged: bus %02X, meant %02X, ", b.never_got, b.never_want);
             if (b.never_effect > 0xFF) printf("nothing staged known before it\n");
@@ -323,6 +341,60 @@ static void bench_bands(const uint32_t *t, uint32_t mhz) {
         printf(" %lu", (unsigned long)(c / 48 / mhz));
     }
     printf("\n");
+}
+
+
+// Q-28: what does code cost to fetch from SRAM (the M33's system bus, shared
+// with every load and store) against the XIP cache (its code bus)? The same
+// loop of loads, stores and branches twice: one in RAM, one in flash (.flashdata)
+#define XBENCH_BODY \
+    uint32_t y = 0; \
+    for (int i = 0; i < n; i++) { \
+        uint8_t a = r[(i * 7) & 255]; \
+        y += t[a]; \
+        if (y & 1) r[i & 255] ^= (uint8_t)y; \
+        else y += a; \
+    } \
+    return y;
+static uint32_t __attribute__((noinline)) xbench_ram(uint8_t *r, const uint8_t *t, int n) { XBENCH_BODY }
+static uint32_t __attribute__((noinline, section(".flashdata.xbench"))) xbench_flash(uint8_t *r, const uint8_t *t, int n) { XBENCH_BODY }
+
+static void xbench(void) {
+    static uint8_t r[256], t[256];
+    for (int i = 0; i < 256; i++) { r[i] = (uint8_t)(i * 13); t[i] = (uint8_t)(i * 29); }
+    uint32_t save = save_and_disable_interrupts();
+    uint32_t c[2][2], y = 0;
+    for (int pass = 0; pass < 2; pass++) {          // the second pass: the cache warm
+        uint32_t c0 = m33_hw->dwt_cyccnt;
+        y += xbench_ram(r, t, 4096);
+        uint32_t c1 = m33_hw->dwt_cyccnt;
+        y += xbench_flash(r, t, 4096);
+        uint32_t c2 = m33_hw->dwt_cyccnt;
+        c[pass][0] = c1 - c0;
+        c[pass][1] = c2 - c1;
+    }
+    // and one access to each kind of register the bus handler touches, 64 times
+    uint32_t pa[6];
+    volatile uint32_t sink = 0;
+#define XTIME(k, stmt) do { uint32_t q0 = m33_hw->dwt_cyccnt; for (int j = 0; j < 64; j++) { stmt; } pa[k] = m33_hw->dwt_cyccnt - q0; } while (0)
+    XTIME(0, sink += dma_hw->ch[11].read_addr);
+    XTIME(1, pio2_hw->rxf_putget[3][3] = (uint32_t)j);
+    XTIME(2, sink += pwm_hw->slice[11].ctr);
+    XTIME(3, sink += timer_hw->timerawl);
+    XTIME(4, sink += sio_hw->gpio_hi_in);
+    XTIME(5, sink += r[j]);
+    restore_interrupts(save);
+    printf("register access (X), CPU cycles each: DMA read %lu.%02lu, PIO write %lu.%02lu, PWM read %lu.%02lu,"
+           " timer read %lu.%02lu, SIO GPIO read %lu.%02lu, SRAM read %lu.%02lu\n",
+           (unsigned long)(pa[0] / 64), (unsigned long)(pa[0] % 64 * 100 / 64), (unsigned long)(pa[1] / 64),
+           (unsigned long)(pa[1] % 64 * 100 / 64), (unsigned long)(pa[2] / 64), (unsigned long)(pa[2] % 64 * 100 / 64),
+           (unsigned long)(pa[3] / 64), (unsigned long)(pa[3] % 64 * 100 / 64), (unsigned long)(pa[4] / 64),
+           (unsigned long)(pa[4] % 64 * 100 / 64), (unsigned long)(pa[5] / 64), (unsigned long)(pa[5] % 64 * 100 / 64));
+    printf("code fetch (X): 4096 iterations, CPU cycles each: from RAM %lu.%02lu, from flash (XIP cache) %lu.%02lu"
+           " (cold %lu.%02lu) [%lu]\n",
+           (unsigned long)(c[1][0] / 4096), (unsigned long)(c[1][0] % 4096 * 100 / 4096),
+           (unsigned long)(c[1][1] / 4096), (unsigned long)(c[1][1] % 4096 * 100 / 4096),
+           (unsigned long)(c[0][1] / 4096), (unsigned long)(c[0][1] % 4096 * 100 / 4096), (unsigned long)(y & 1));
 }
 
 static void bench(void) {
@@ -516,6 +588,8 @@ static void console_task(void) {
         bus_set_profile(!bus_profile());
         printf("bus profile %s\n", bus_profile() ? "on" : "off");
         break;
+    case 'X': xbench(); break;
+    case 'Y': bus_trace_dump(); break;
     case 'T':               // the staging meters (s): ~100 CPU cycles a bus cycle when on
         bus_set_meters(!bus_meters());
         printf("staging meters %s\n", bus_meters() ? "on" : "off");

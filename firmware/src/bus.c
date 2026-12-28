@@ -1,4 +1,5 @@
 // The card on the 1802 bus: see bus.h.
+#include <stdio.h>
 #include "bus.h"
 #include "hostclk.h"
 
@@ -93,7 +94,7 @@ static uint32_t work_bound[6];          // entry -> staged bins in ticks
 // apart: did the bus carry what was staged when it was driven (staging was
 // late), or something never staged then (the drive itself, Q-28 (f))?
 #define HIST_N 16
-static struct { uint32_t t, us; uint8_t d; } hist[HIST_N];
+static struct { uint32_t t, us; uint8_t d, st; } hist[HIST_N];
 static uint32_t hist_n;
 static volatile uint32_t mcyc_ticks = 300;  // a host machine cycle (8 clocks) + the stamp's lag, in ticks
 static uint32_t drain_applied;          // cycles applied by the drain running now
@@ -106,6 +107,7 @@ static volatile bool prof_enabled;      // the console's P (off at power-on)
 // console's T. Off at power-on: they cost the bus handler ~100 cycles a cycle
 static volatile bool meters_on;
 static bool pins_dirty;                 // a data OUT may have changed /INT or /FLAG
+static volatile uint32_t applied_gen;   // cycles of ours applied (the doorbell's table refresh reruns if it moved)
 static bool drain_ours;                 // one of them was ours
 static uint8_t prev_kind = 4, prev2_kind = 4;   // the card's last two cycles: 0 select, 1 data OUT, 2 data INP, 3 STATUS INP
 static int doorbell;
@@ -323,6 +325,31 @@ static void mon_init(void) {
 
 static inline uint32_t stamp_now(void) { return pwm_hw->slice[STAMP_SLICE].ctr; }
 
+// A diagnostic trace (-DVDP_TRACE=1, Q-28): core 0's bus work on the stamp
+// clock, frozen at the first late BUSY (check_status); the console's Y prints it
+#ifndef VDP_TRACE
+#define VDP_TRACE 0
+#endif
+enum { TR_ST = 0x20000000, TR_PIO_IN = 1, TR_PIO_OUT, TR_BELL_IN, TR_BELL_UNLOCK, TR_BELL_OUT, TR_STEP_IN, TR_STEP_OUT, TR_SVC_IN, TR_SVC_OUT,
+       TR_WORD = 0x40000000 };
+#if VDP_TRACE
+#define TR_N 160
+static struct { uint32_t t, tpb, what; } tr[TR_N];
+static uint32_t tr_n, tr_at;
+static volatile bool tr_frozen;
+static void trace2(uint32_t what, uint32_t tpb) {
+    if (tr_frozen) return;
+    uint32_t i = tr_n++ % TR_N;
+    tr[i].t = stamp_now();
+    tr[i].tpb = tpb;
+    tr[i].what = what;
+}
+#define trace(w) trace2((w), 0)
+#else
+#define trace(w) ((void)0)
+#define trace2(w, t) ((void)0)
+#endif
+
 // The stamp of ring word i: its channel runs right after the word lands,
 // so wait for it a moment (never long: a few bus clocks)
 static uint32_t __not_in_flash_func(stamp_of)(uint32_t i) {
@@ -395,7 +422,14 @@ static uint32_t lat_ns(uint32_t ticks) {
 // The answers into bus_inp's registers (bus.pio): the data port's byte
 // (bits 0-7) at P & 3, STATUS (bits 8-15) at (P + 1) & 3. bus_inp reads one
 // as it drives an INP, so whatever is here then is what the host gets.
+#if VDP_TRACE
+static uint8_t tr_last_st = 0xFF;
+#define TRACE_ST(b, src) do { if ((uint8_t)(b) != tr_last_st) { tr_last_st = (uint8_t)(b); trace(TR_ST | (src) << 8 | (uint8_t)(b)); } } while (0)
+#else
+#define TRACE_ST(b, src) ((void)0)
+#endif
 static void stage(uint32_t s) {
+    TRACE_ST(s >> 8, 1);
 #if !VDP_SEL_DMA
     if (s == staged) return;
 #else
@@ -404,6 +438,7 @@ static void stage(uint32_t s) {
     // restage once wrote over it, 2026-12-28); STATUS still goes
     if (sel_newer()) {
         PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
+        staged = (staged & 0xFF) | (s & 0xFF00);
         return;
     }
 #endif
@@ -423,6 +458,7 @@ static void stage(uint32_t s) {
     hist[i].t = stamp_now();
     hist[i].us = time_us_32();
     hist[i].d = (uint8_t)s;
+    hist[i].st = (uint8_t)(s >> 8);
 }
 
 static inline uint32_t ring_wr(void) {
@@ -480,29 +516,52 @@ static inline void __not_in_flash_func(prof)(int k, uint32_t *at) {
 // The INP checker (Q-15 diagnostics): an INP P against what the card meant,
 // the answer staged before the cycle was applied (Q-28: it runs after the next
 // answer is staged, so it costs the host nothing)
+static void __not_in_flash_func(snap)(uint32_t i, bool status) {
+    st.snap_status = status;
+    uint32_t t0 = stamp_of(i);
+    for (int k = 0; k < 10; k++) {
+        uint32_t j = (i + RING_N - (uint32_t)k) % RING_N;
+        st.snap_w[k] = ring[j];
+        st.snap_ns[k] = (int32_t)(int16_t)(t0 - ring_t[j]) * (int32_t)(STAMP_DIV * 1000) / 252;
+    }
+    for (uint32_t k = 0; k < 8 && meters_on; k++) {
+        const uint32_t h = (hist_n - 1 - k) % HIST_N;
+        st.snap_hd[k] = hist[h].d;
+        st.snap_hs[k] = hist[h].st;
+        st.snap_hns[k] = (int32_t)(int16_t)(hist[h].t - t0) * (int32_t)(STAMP_DIV * 1000) / 252;
+    }
+#if VDP_SEL_DMA
+    uint32_t ra = sel_cb >= 0 ? dma_hw->ch[sel_cb].read_addr : 0;
+    st.snap_sel = ra ? (int16_t)(ra - (uintptr_t)sel_tab) : -1;
+#endif
+}
+
+// STATUS read against what was staged (Q-28: BUSY late after BLT_OP)
+// (only the read right after a blit's start: BUSY must be set, SPEC 4.6)
+static bool blit_just_started;
+static void __not_in_flash_func(check_status)(uint32_t w, uint32_t meant, uint32_t i) {
+    (void)meant;
+    if (BUS_D(w) & BUS_ST_BUSY) return;
+    st.status_wrong++;
+#if VDP_TRACE
+    if (!tr_frozen) {
+        trace2(TR_WORD | 0x80000 | (w & 0x1007FF), stamp_of(i));    // this STATUS read, marked
+        tr_at = stamp_of(i);
+        tr_frozen = true;
+    }
+#endif
+    st.status_got = BUS_D(w);
+    st.status_want = (uint8_t)(meant >> 8);
+    snap(i, true);
+}
+
 static void __not_in_flash_func(check_inp)(uint32_t w, uint32_t meant, uint32_t i) {
     uint8_t want = (uint8_t)meant;
     st.inp_checked++;
     if (BUS_D(w) == want) return;
     st.inp_wrong++;
     st.wrong_after[prev_kind == 0 && prev2_kind == 1 ? 5 : prev_kind]++;
-    {
-        uint32_t t0 = stamp_of(i);
-        for (int k = 0; k < 7; k++) {
-            uint32_t j = (i + RING_N - (uint32_t)k) % RING_N;
-            st.snap_w[k] = ring[j];
-            st.snap_ns[k] = (int32_t)(int16_t)(t0 - ring_t[j]) * (int32_t)(STAMP_DIV * 1000) / 252;
-        }
-        for (uint32_t k = 0; k < 6 && meters_on; k++) {
-            const uint32_t h = (hist_n - 1 - k) % HIST_N;
-            st.snap_hd[k] = hist[h].d;
-            st.snap_hns[k] = (int32_t)(int16_t)(hist[h].t - t0) * (int32_t)(STAMP_DIV * 1000) / 252;
-        }
-#if VDP_SEL_DMA
-        uint32_t ra = sel_cb >= 0 ? dma_hw->ch[sel_cb].read_addr : 0;
-        st.snap_sel = ra ? (int16_t)(ra - (uintptr_t)sel_tab) : -1;
-#endif
-    }
+    snap(i, false);
     st.wrong_got = BUS_D(w);
     st.wrong_want = want;
     st.wrong_staged = (uint8_t)staged;
@@ -536,6 +595,26 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
     if (rd != wr) {
         uint32_t waiting = (wr - rd) % RING_N;
         if (waiting > st.ring_max) st.ring_max = waiting;
+        // Behind: a blit started by a write still waiting here has started on the
+        // bus already, and STATUS must say BUSY now (SPEC 4.6), not when the
+        // CPU gets to it (Q-28: after 16 back-to-back writes it was 12 words
+        // behind). Follow the selection through the waiting words to find one.
+        if (waiting > 1 && !v->busy && inp_on) {
+            uint8_t sel = v->sel;
+            for (uint32_t j = rd; j != wr; j = (j + 1) % RING_N) {
+                uint32_t u = ring[j];
+                if (BUS_N(u) == port + 1) {
+                    if (!BUS_MRD(u)) sel = BUS_D(u);
+                } else if (BUS_N(u) == port) {
+                    if (!BUS_MRD(u) && sel == 0x6F && BUS_D(u) <= 2) {
+                        PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (staged >> 8 | BUS_ST_BUSY) & 0xFF;
+                        TRACE_ST(staged >> 8 | BUS_ST_BUSY, 2);
+                        break;
+                    }
+                    if (!(sel == 0x15 || sel == 0x1D || sel == 0x21)) sel++;    // (VDATA0, VDATA1, PAL_DATA: streams)
+                }
+            }
+        }
     }
     while (rd != wr) {
         uint32_t i = rd;
@@ -545,13 +624,16 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         bool was_busy = v->busy;
         bool starts = bus_starts_blit(v, w);
         uint32_t busy = starts ? (uint32_t)BUS_ST_BUSY << 8 : 0;
-        if (starts && inp_on) stage(bus_stage(v) | busy);
+        if (starts && inp_on) {                 // BUSY first, straight into the register: the host's
+            uint8_t sb = (uint8_t)(vdp_read_status(v) | BUS_ST_BUSY);   // STATUS read can be 1.5 us away
+            PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = sb;
+            staged = (staged & 0xFF) | (uint32_t)sb << 8;
+            TRACE_ST(sb, 1);
+        }
         uint32_t meant = staged;                // what an INP here was answered from
         if (timing) prof(1, &pc);               // 1: the word read, the blit checks
         bool ours;
-#if VDP_SEL_DMA
         const uint8_t a = v->sel;               // the register a data cycle reads or writes
-#endif
         uint32_t next = vdp_bus_cycle(v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
         if (timing) prof(2, &pc);               // 2: applying it and working out the answer
 #if VDP_SEL_DMA
@@ -568,7 +650,9 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
                 dma_hw->ch[sel_cb].read_addr = 0;
                 if (inp_on) stage(next | busy);
             }
-        } else if (ours && inp_on) stage(next | busy);         // (stage() minds a newer select)
+        } else if (ours && inp_on && rd == wr) stage(next | busy);  // (stage() minds a newer select)
+        // (more cycles waiting: only the newest one's answer matters, and catching
+        // up sooner is what the host is waiting on)
 #else
         if (ours && inp_on) stage(next | busy);
 #endif
@@ -577,9 +661,14 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         st.cycles++;
         if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !was_busy && meant != 0xFFFFFFFF)
             check_inp(w, meant, i);
+        if (inp_on && BUS_MRD(w) && BUS_N(w) == port + 1 && blit_just_started) check_status(w, meant, i);
+        if (ours) blit_just_started = starts;
         drain_applied++;
         if (ours) {
-            if (BUS_N(w) == port && !BUS_MRD(w)) pins_dirty = true;
+            applied_gen++;
+            // /INT and /FLAG follow IRQ_ENABLE, IRQ_STATUS, FLAG_SRC and BUSY
+            if (BUS_N(w) == port && !BUS_MRD(w) && (starts || a == 0x09 || a == 0x0A || a == 0x0D || a == 0x08))
+                pins_dirty = true;
             prev2_kind = prev_kind;
             prev_kind = BUS_N(w) == port ? (BUS_MRD(w) ? 2 : 1) : (BUS_MRD(w) ? 3 : 0);
             st.ours++;
@@ -599,6 +688,7 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         }
         mon[mon_head % MON_N] = w;
         mon_head++;
+        trace2(TR_WORD | (w & 0x1007FF), ring_t[i]);
     }
     return false;
 }
@@ -642,7 +732,15 @@ static void __not_in_flash_func(raster)(vdp_t *v, uint32_t now) {
         st.line_jumps++;                        // (video.c puts the frame count right)
         if (jump > st.line_jump_max) st.line_jump_max = jump;
     }
-    while (vdp_line(v) != target) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
+    // a line at a time with interrupts off (the IRQ latches against a bus write
+    // clearing them); the bus interrupt can come in between lines
+    for (;;) {
+        uint32_t save = save_and_disable_interrupts();
+        bool more = vdp_line(v) != target;
+        if (more) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
+        restore_interrupts(save);
+        if (!more) break;
+    }
 }
 
 // The slow side: the host's power and /CLEAR (debounced), the blit rescue.
@@ -706,6 +804,7 @@ static inline void __not_in_flash_func(svc_end)(void) {
 // the slow side, the ring again.
 static void __not_in_flash_func(service)(void) {
     vdp_t *v = card;
+    trace(TR_SVC_IN);
     svc_begin(PATH_OTHER);
     uint32_t now = time_us_32();
     bool held = drain(v);
@@ -717,6 +816,7 @@ static void __not_in_flash_func(service)(void) {
     if (inp_on) stage(bus_stage(v));
     pins(v);
     svc_end();
+    trace(TR_SVC_OUT);
 }
 
 // The bus (PIO1's IRQ 0, the highest priority): the cycles that have landed,
@@ -724,6 +824,7 @@ static void __not_in_flash_func(service)(void) {
 // the raster and the slow side are the doorbell's, below it.
 static void __not_in_flash_func(on_pio)(void) {
     pio_interrupt_clear(PIO_MON, 0);
+    trace(TR_PIO_IN);
     vdp_t *v = card;
     svc_begin(PATH_PIO);
     uint32_t n0 = st.prof_n;
@@ -737,33 +838,70 @@ static void __not_in_flash_func(on_pio)(void) {
         pins_dirty = false;
         pins(v);
     }
+    // one that landed meanwhile: now, not after leaving and coming back (~0.5 us)
+    for (int n = 0; n < 64 && !held && word_coming(); n++) held = drain(v);
     if (st.prof_n != n0) {                      // 5: the whole handler, entry to here
         uint32_t d = m33_hw->dwt_cyccnt - svc_c0;
         st.prof_sum[5] += d;
         if (d > st.prof_max[5]) st.prof_max[5] = d;
     }
     svc_end();
+    trace(TR_PIO_OUT);
 }
 
 // A line (core 1's doorbell, below the bus): with interrupts off the ring and
 // the raster, restaged; then the slow side with them on.
+static inline void __not_in_flash_func(bell_prof)(int k, uint32_t *at) {
+    uint32_t c = m33_hw->dwt_cyccnt, d = c - *at;
+    st.bell_sum[k] += d;
+    if (d > st.bell_max[k]) st.bell_max[k] = d;
+    *at = c;
+}
+
 static void __not_in_flash_func(on_bell)(void) {
     multicore_doorbell_clear_current_core((uint)doorbell);
     vdp_t *v = card;
-    uint32_t save = save_and_disable_interrupts();
-    svc_begin(PATH_BELL);
+    // No drain here (Q-28: holding the bus interrupt off for one was the
+    // longest wait an INP had): the bus interrupt is above this one, so the
+    // cycles that came before this line have been applied already, and those
+    // that come now are applied as they come. Only a line start's own updates
+    // run with interrupts off (raster), and STATUS restaged after them.
+    trace(TR_BELL_IN);
+    const bool p = prof_enabled;
+    uint32_t pc = m33_hw->dwt_cyccnt;
     uint32_t now = time_us_32();
-    bool held = drain(v);
+    if (p) bell_prof(0, &pc);
     raster(v, now);
+    if (p) bell_prof(1, &pc);
+    if (inp_on) {
+        // a line start changes STATUS, and the data port's answer only if a
+        // raster register is selected
+        uint32_t save = save_and_disable_interrupts();
+        uint32_t s = bus_stage(v);
+        if (vdp_raster_reg(v->sel)) stage(s);
+        else {
+            PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
+            staged = (staged & 0xFF) | (s & 0xFF00);
+            TRACE_ST(s >> 8, 3);
+        }
+        restore_interrupts(save);
+    }
+    if (p) bell_prof(2, &pc);
+    trace(TR_BELL_UNLOCK);
 #if VDP_SEL_DMA
-    vdp_table_live(v, sel_tab);                 // the IRQ latches, COMMIT, HOSTCLK
+    for (uint32_t g = applied_gen - 1; g != applied_gen;) {     // again if a cycle came in meanwhile
+        g = applied_gen;
+        vdp_table_raster(v, sel_tab);
+    }
 #endif
-    note_held(held, now);
-    if (inp_on) stage(bus_stage(v));
     pins(v);
-    svc_end();
-    restore_interrupts(save);
+    if (p) bell_prof(3, &pc);
     slow_side(v, now);
+    trace(TR_BELL_OUT);
+    if (p) {
+        bell_prof(4, &pc);
+        st.bell_n++;
+    }
 }
 
 void __not_in_flash_func(bus_tick)(uint32_t line) {
@@ -877,7 +1015,9 @@ bool __not_in_flash_func(bus_blit_task)(void) {
     while (card->busy) {
         // interrupts get in between the steps; a reset there ends the blit
         uint32_t save = save_and_disable_interrupts();
+        trace(TR_STEP_IN);
         if (card->busy && !blit_step(card, false)) service();  // done: the held cycles, BUSY off
+        trace(TR_STEP_OUT);
         restore_interrupts(save);
         uint32_t t = time_us_32();
         blit_task_at = t;
@@ -964,6 +1104,30 @@ uint8_t bus_release(void) { return release; }
 void bus_set_filter(bool on) { filter = on; }
 bool bus_filter(void) { return filter; }
 
+void bus_trace_dump(void) {
+#if VDP_TRACE
+    if (!tr_frozen) { printf("trace (Y): not frozen yet (no late BUSY)\n"); return; }
+    static const char *const nm[] = {"", "pio in", "pio out", "bell in", "bell unlock", "bell out", "step in", "step out",
+                                     "service in", "service out"};
+    printf("trace (Y): ns from the late STATUS read's TPB; words: N:D o/i, its TPB\n");
+    for (uint32_t k = 0; k < TR_N; k++) {
+        uint32_t i = (tr_n + k) % TR_N;
+        int32_t ns = (int32_t)(int16_t)(tr[i].t - tr_at) * (int32_t)(STAMP_DIV * 1000) / 252;
+        uint32_t wv = tr[i].what;
+        if (wv & TR_WORD) {
+            int32_t tp = (int32_t)(int16_t)(tr[i].tpb - tr_at) * (int32_t)(STAMP_DIV * 1000) / 252;
+            printf("  %7ld  word %u:%02X%s (TPB %ld)%s\n", (long)ns, (unsigned)((wv >> 8) & 7), (unsigned)(wv & 0xFF),
+                   (wv >> 20) & 1 ? "i" : "o", (long)tp, wv & 0x80000 ? "  <== BUSY clear" : "");
+        } else if (wv & TR_ST) printf("  %7ld  STATUS %02X (by %s)\n", (long)ns, (unsigned)(wv & 0xFF),
+                                       ((wv >> 8) & 3) == 1 ? "stage" : ((wv >> 8) & 3) == 2 ? "lookahead" : "doorbell");
+        else printf("  %7ld  %s\n", (long)ns, wv < 10 ? nm[wv] : "?");
+    }
+    tr_frozen = false;
+#else
+    printf("trace (Y): build with -DVDP_TRACE=1\n");
+#endif
+}
+
 void bus_set_profile(bool on) { prof_enabled = on; }
 void bus_set_meters(bool on) { meters_on = on; }
 bool bus_meters(void) { return meters_on; }
@@ -986,7 +1150,11 @@ void bus_clear_stats(void) {
     }
     st.prof_n = 0;
     for (int k = 0; k < 6; k++) st.prof_sum[k] = st.prof_max[k] = 0;
+    st.status_wrong = 0;
     st.mid_service = st.wrong_first = st.wrong_after_ours = st.wrong_late = st.wrong_never = 0;
+    for (int k = 0; k < 6; k++) st.wrong_after[k] = 0;
+    st.bell_n = 0;
+    for (int k = 0; k < 5; k++) st.bell_sum[k] = st.bell_max[k] = 0;
     restore_interrupts(save);
 }
 

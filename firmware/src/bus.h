@@ -37,11 +37,14 @@ typedef struct {
     // the last wrong INP (Q-28): the cycles before it (ring words, ns before its
     // TPB; [0] is the INP), the answers the CPU staged around it (ns relative to
     // its TPB, + after), and bus_sel's channel b then (an entry, or -1 parked)
-    uint32_t snap_w[7];
-    int32_t snap_ns[7];
-    uint8_t snap_hd[6];
-    int32_t snap_hns[6];
+    uint32_t snap_w[10];
+    int32_t snap_ns[10];
+    uint8_t snap_hd[8], snap_hs[8];
+    int32_t snap_hns[8];
     int16_t snap_sel;
+    bool snap_status;                   // the snapshot is of a wrong STATUS read
+    uint32_t status_wrong;              // INP P + 1 not what was staged (BUSY late, Q-28)
+    uint8_t status_got, status_want;
     // /CLEAR and host-power changes shorter than 100 us (with the filter on,
     // not acted on), and the times the host's power went off (Q-15)
     uint32_t clear_blips, pwr_blips, host_offs;
@@ -78,7 +81,10 @@ typedef struct {
     // same drain; the bus carried what was staged while the INP was being
     // driven or just before (late), or not (never: the drive, Q-28 (f))
     uint32_t wrong_first, wrong_after_ours, wrong_late, wrong_never;
-    uint32_t wrong_after[6];            // by the card's cycles before: select, data OUT, data INP, STATUS INP, none, data OUT + select
+    uint32_t wrong_after[6];
+    uint32_t bell_n;                    // the doorbell's lock, profiled (P): entry->drained, raster, table, staged+pins, then the slow side
+    uint64_t bell_sum[5];
+    uint32_t bell_max[5];            // by the card's cycles before: select, data OUT, data INP, STATUS INP, none, data OUT + select
     uint8_t never_got, never_want;
     uint16_t never_effect;              // the answer in effect before it (0x100: none known)
     uint32_t never_ago_ns;              // staged this long before its TPB (~0: unknown, over 400 us)
@@ -99,6 +105,7 @@ typedef struct {
 void bus_stats(bus_stats_t *s);     // (the longest ones start again)
 void bus_set_profile(bool on);  // the profile line in s (off: nothing timed, ~80 cycles a cycle saved)
 bool bus_profile(void);
+void bus_trace_dump(void);       // the diagnostic trace (VDP_TRACE builds), console Y
 void bus_set_meters(bool on);   // the staging meters in s (bins, paths, late / never): off at power-on
 bool bus_meters(void);
 void bus_clear_stats(void);     // the counters back to 0
