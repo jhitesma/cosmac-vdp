@@ -14,11 +14,13 @@
 
 #include "dvi.h"
 
+#include "hardware/clocks.h"
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/structs/bus_ctrl.h"
 #include "hardware/structs/resets.h"
+#include "hardware/structs/m33.h"
 #include "hardware/structs/hstx_ctrl.h"
 #include "hardware/structs/hstx_fifo.h"
 #include "pico/platform.h"
@@ -94,11 +96,41 @@ static volatile uint32_t frames;
 
 static void dvi_restart(uint32_t ints);
 
-static void __scratch_x("") dma_irq_handler(void) {
+// Where core 1 was when each interrupt came (the exception frame's PC and
+// LR): a late interrupt is taken as soon as interrupts are on again, so its
+// PC is just past the code that held them off. Kept for the longest gap
+// between two interrupts and for the last restart (Q-28).
+static bool timed;                          // last_cyc is from this run
+static volatile uint32_t last_cyc, gap_max, gap_line, gap_pc, gap_lr, restart_pc, restart_lr;
+
+static void __scratch_x("") dma_irq_body(const uint32_t *frame);
+
+// The entry: hand the stacked frame (MSP or PSP, from EXC_RETURN) to the body
+static void __attribute__((naked, used)) __scratch_x("") dma_irq_handler(void) {
+    __asm volatile(
+        "tst lr, #4\n"
+        "ite eq\n"
+        "mrseq r0, msp\n"
+        "mrsne r0, psp\n"
+        "b dma_irq_body\n");
+}
+
+static void __attribute__((used)) __scratch_x("") dma_irq_body(const uint32_t *frame) {
+    uint32_t now = m33_hw->dwt_cyccnt, gap = now - last_cyc;
+    last_cyc = now;
+    if (gap > gap_max && timed) {
+        gap_max = gap;
+        gap_line = v_scanline;
+        gap_pc = frame[6];
+        gap_lr = frame[5];
+    }
+    timed = true;
     uint ch_num = dma_pong ? dmach_pong : dmach_ping;
     uint32_t ints = dma_hw->ints0 & ((1u << dmach_ping) | (1u << dmach_pong));
     if (!ints) return;
     if (ints != 1u << ch_num) {
+        restart_pc = frame[6];
+        restart_lr = frame[5];
         // Out of step: both channels done (this interrupt came over a whole
         // block late, and the chain has restarted the one not yet reloaded,
         // sending what follows its list), or the other one done instead.
@@ -213,6 +245,7 @@ static volatile uint32_t restarts, restart_line, restart_ints;
 static void __not_in_flash_func(dvi_restart)(uint32_t ints) {
     uint32_t mask = (1u << dmach_ping) | (1u << dmach_pong);
     restarts++;
+    timed = false;
     restart_line = v_scanline;
     restart_ints = (ints & 1u << dmach_ping ? 1 : 0) | (ints & 1u << dmach_pong ? 2 : 0) | (dma_pong ? 4 : 0);
     // Chains off first, so an abort can't start the other channel
@@ -230,6 +263,17 @@ static void __not_in_flash_func(dvi_restart)(uint32_t ints) {
     dma_setup();
     dma_channel_start(dmach_ping);
 }
+
+void dvi_timing(dvi_timing_t *t) {
+    t->gap_us = gap_max / (clock_get_hz(clk_sys) / 1000000);
+    t->gap_line = gap_line;
+    t->gap_pc = gap_pc;
+    t->gap_lr = gap_lr;
+    t->restart_pc = restart_pc;
+    t->restart_lr = restart_lr;
+}
+
+void dvi_timing_clear(void) { gap_max = 0; }
 
 uint32_t dvi_restarts(uint32_t *line, uint32_t *how) {
     if (line) *line = restart_line;

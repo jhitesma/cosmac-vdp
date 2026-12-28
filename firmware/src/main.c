@@ -174,8 +174,12 @@ static void status(void) {
            (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max);
     uint32_t rl, rh, rn = dvi_restarts(&rl, &rh);
     printf("  DVI out of step, started again: %lu times (since boot)", (unsigned long)rn);
-    if (rn) printf(", the last at DVI line %lu, channels %lu", (unsigned long)rl, (unsigned long)rh);
-    printf("\n");
+    dvi_timing_t dt;
+    dvi_timing(&dt);
+    if (rn) printf(", the last at DVI line %lu, channels %lu, core 1 at pc %08lx lr %08lx", (unsigned long)rl,
+                   (unsigned long)rh, (unsigned long)dt.restart_pc, (unsigned long)dt.restart_lr);
+    printf("\n  DVI interrupt: longest gap %lu us (a line is 31.7), at DVI line %lu, core 1 at pc %08lx lr %08lx\n",
+           (unsigned long)dt.gap_us, (unsigned long)dt.gap_line, (unsigned long)dt.gap_pc, (unsigned long)dt.gap_lr);
     printf("  core 0: longest service %lu.%lu us (path %lu, %lu words), line tick waited %lu us at most, cycles waited %lu us behind"
            " a blit; %lu blits, %lu KB in %lu ms of CPU, longest %lu us, longest step %lu.%lu us\n",
            (unsigned long)(b.service_max / mhz), (unsigned long)(b.service_max * 10 / mhz % 10),
@@ -613,6 +617,7 @@ static void console_task(void) {
         stdio_flush();
         bus_clear_stats();
         video_clear_stats();
+        dvi_timing_clear();
         loop_max = loop_part_max[0] = loop_part_max[1] = loop_part_max[2] = 0;
         break;
     case 'P':               // the bus profile (s): costs the host ~80 CPU cycles a cycle when on

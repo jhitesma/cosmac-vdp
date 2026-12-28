@@ -25,5 +25,15 @@ void dvi_start(dvi_line_fn src, dvi_tick_fn tick);
 // done, 2 pong expected).
 uint32_t dvi_restarts(uint32_t *line, uint32_t *how);
 
+// The DMA interrupt's timing (Q-28): the longest time between two of its
+// interrupts since the last clear (normally a line, 31.7 us), the DVI line it came
+// at and where core 1 was then (the PC and LR it interrupted); and where
+// core 1 was at the last restart.
+typedef struct {
+    uint32_t gap_us, gap_line, gap_pc, gap_lr, restart_pc, restart_lr;
+} dvi_timing_t;
+void dvi_timing(dvi_timing_t *t);
+void dvi_timing_clear(void);     // the longest gap starts again (the console's c)
+
 // Frames started since dvi_start().
 uint32_t dvi_frame_count(void);

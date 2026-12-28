@@ -67,8 +67,27 @@ static const void *__not_in_flash_func(line_src)(uint32_t y) {
     return ring[t % NBUF];
 }
 
+// Whether a ticket could be claimed now (the test under the lock below)
+static inline bool claimable(uint32_t s, uint32_t t, uint32_t ahead) {
+    if ((int32_t)(t - (s + 1)) < 0) t = s + 1;
+    return !((int32_t)(t - (s + NBUF - 1)) >= 0 || (int32_t)(t - (s + ahead)) < 0 ||
+             (int32_t)(t - DVI_HEIGHT * (card->frames + frame_off)) >= 0);
+}
+
 bool __not_in_flash_func(video_render_one)(uint32_t ahead) {
-    uint32_t save = spin_lock_blocking(lock);
+    // Both cores call this whenever they are idle, and in vertical blank
+    // nothing can be claimed for 45 lines: taking the lock on every call
+    // kept it busy enough that core 1, spinning for it with interrupts off,
+    // held the DVI interrupt off for over a line (bench 2026-12-28: the
+    // output restarted at DVI line 3-4, core 1 just past this lock). So look
+    // first without it, and wait for it with interrupts on.
+    if (!claimable(shown, next, ahead)) return false;
+    uint32_t save;
+    for (;;) {
+        save = save_and_disable_interrupts();
+        if (spin_try_lock_unsafe(lock)) break;
+        restore_interrupts_from_disabled(save);
+    }
     uint32_t s = shown, t = next;
     if ((int32_t)(t - (s + 1)) < 0) t = s + 1;              // fell behind: skip to the beam
     if ((int32_t)(t - (s + NBUF - 1)) >= 0 || (int32_t)(t - (s + ahead)) < 0 || (int32_t)(t - DVI_HEIGHT * (card->frames + frame_off)) >= 0) {
