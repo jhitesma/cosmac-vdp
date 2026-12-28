@@ -327,6 +327,12 @@ Result (wrong data INPs; late BUSY after a blit's start): 0 at 1.8, 4.0,
 - Side issue seen: after the console's power-on reset at 6 MHz the console
   showed CLKOUT 18 and HOSTCLK 0 kHz with 6000 kHz still on the pin;
   fbdd85c at 4.0 MHz also showed HOSTCLK 0 kHz. Not looked into yet.
+**Decided 2026-12-28 (user):** 6.4 MHz (SPEC 3.2) is met by busworst;
+pause the timing work and check the card thoroughly on hardware before any
+more firmware changes. 8 MHz is welcome if realistic but not required.
+LIFE-4's plan in cosmac-color-life went further (a 12 MHz, overvolted
+1802); the user doesn't want overclocking for its own sake: it was there to
+bring LIFE-4's generation times near the earlier versions'.
 
 ## 🟠 Before building hardware
 
