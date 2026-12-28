@@ -109,6 +109,40 @@ skip:
 .wrap
 
 ; ---------------------------------------------------------------------------
+; bus_sel (PIO1, beside bus_mon and tpb_count; exactly the 15 instructions
+; left): the select -> read answer without the CPU (Q-28's spike, fix 5). At
+; the TPB of an OUT P + 1 (a register select) push the address of that
+; register's entry in a 256-byte table the CPU keeps of what each register
+; reads as (X holds the table's address >> 8); two DMA channels copy the
+; entry into bus_inp's data-port register, ~0.2 us after TPB, where the CPU
+; takes 1.45 us. The three jmps test N0-N2 against P + 1, one bit each,
+; patched by bus.c (jmp !y: the bit must be 1; jmp y--: it must be 0).
+; in base 20 (D0-D7 bits 0-7, N bits 8-10, /MRD bit 20, TPB bit 21). No
+; second look at TPB: within one TPB a repeat looks up the same entry again.
+.program bus_sel
+.wrap_target
+top:
+    wait 1 pin 21 [24]          ; TPB, D valid (~100 ns in)
+    mov osr, pins
+    out null, 8
+    out y, 1
+public j0:
+    jmp !y, top                 ; N0 (patched)
+    out y, 1
+public j1:
+    jmp !y, top                 ; N1 (patched)
+    out y, 1
+public j2:
+    jmp !y, top                 ; N2 (patched)
+    out null, 9
+    out y, 1                    ; /MRD: high in an INP (a STATUS read)
+    jmp y--, top
+    mov isr, x
+    in pins, 8                  ; the table's address | the register selected
+    push noblock
+.wrap
+
+; ---------------------------------------------------------------------------
 ; bus_dmaload (PIO2): one DMA load (SPEC §3.4). in base 20 (TPB pin 21,
 ; /CLEAR pin 22), jmp pin 41 (TPB), out base 31 (DOUT0-7), set base 43
 ; (bit 0 DOE, bit 1 /DMA_IN asserted), autopush. Before it starts, the CPU

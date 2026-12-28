@@ -106,6 +106,15 @@ static int doorbell;
 static vdp_t *card;
 static volatile uint32_t tick_line;
 static uint32_t staged = 0xFFFFFFFF;
+// Q-28's spike (fix 5): a register select answered by PIO1's bus_sel and two
+// DMA channels from sel_tab, which the CPU keeps of what every register reads
+// as. -DVDP_SEL_DMA=0: the CPU answers selects, as before.
+#ifndef VDP_SEL_DMA
+#define VDP_SEL_DMA 1
+#endif
+#if VDP_SEL_DMA
+static uint8_t sel_tab[256] __attribute__((aligned(256)));
+#endif
 static bool host_on, clear_was_low, lent, inp_on;
 // Whether bus_inp may answer INP cycles (drive D0-D7). On at power-on since
 // the bus card's INP decoding was proven on an Elf II (2026-12-20, Q-15); the
@@ -373,7 +382,9 @@ static uint32_t lat_ns(uint32_t ticks) {
 // (bits 0-7) at P & 3, STATUS (bits 8-15) at (P + 1) & 3. bus_inp reads one
 // as it drives an INP, so whatever is here then is what the host gets.
 static void stage(uint32_t s) {
-    if (s == staged) return;
+#if !VDP_SEL_DMA
+    if (s == staged) return;            // (with bus_sel the DMA may have written since)
+#endif
     PIO_INP->rxf_putget[SM_INP][port & 3] = s & 0xFF;
     PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
 #if VDP_SERVICE_PIN >= 0 && VDP_PIN_AT_STAGE
@@ -488,11 +499,29 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         uint32_t meant = staged;                // what an INP here was answered from
         if (timing) prof(1, &pc);               // 1: the word read, the blit checks
         bool ours;
+#if VDP_SEL_DMA
+        const uint8_t a = v->sel;               // the register a data cycle reads or writes
+#endif
         uint32_t next = vdp_bus_cycle(v, BUS_N(w), BUS_D(w), BUS_MRD(w), &ours);
         if (timing) prof(2, &pc);               // 2: applying it and working out the answer
+#if VDP_SEL_DMA
+        // a newer cycle waiting may be a select bus_sel has answered already:
+        // staging this one's answer now would overwrite that; it stages its own
+        if (ours && inp_on && rd == ring_wr() && pio_sm_is_rx_fifo_empty(PIO_MON, SM)) stage(next | busy);
+#else
         if (ours && inp_on) stage(next | busy);
+#endif
         if (timing) prof(3, &pc);               // 3: the answer worked out and staged
-        // ---- the host has its answer: the rest is measuring
+        // ---- the host has its answer: the rest is upkeep and measuring
+#if VDP_SEL_DMA
+        if (ours && BUS_N(w) == port) {         // a data cycle: register a, and what follows from it
+            if (!BUS_MRD(w) && a == 0x08 && (BUS_D(w) & 0x80)) vdp_table_all(v, sel_tab);   // CTRL.RESET
+            else {
+                sel_tab[a] = vdp_peek_reg(v, a);
+                vdp_table_live(v, sel_tab);
+            }
+        }
+#endif
         st.cycles++;
         if (inp_on && BUS_MRD(w) && BUS_N(w) == port && !was_busy && meant != 0xFFFFFFFF)
             check_inp(w, meant, i);
@@ -582,6 +611,9 @@ static void __not_in_flash_func(slow_side)(vdp_t *v, uint32_t now) {
         if (on) {
             if (low && !clear_was_low) {        // the host went into reset (§5)
                 vdp_reset(v);
+#if VDP_SEL_DMA
+                vdp_table_all(v, sel_tab);
+#endif
                 st.clears++;
             }
             clear_was_low = low;
@@ -665,6 +697,9 @@ static void __not_in_flash_func(on_bell)(void) {
     uint32_t now = time_us_32();
     bool held = drain(v);
     raster(v, now);
+#if VDP_SEL_DMA
+    vdp_table_live(v, sel_tab);                 // the IRQ latches, COMMIT, HOSTCLK
+#endif
     note_held(held, now);
     if (inp_on) stage(bus_stage(v));
     pins(v);
@@ -680,6 +715,46 @@ void __not_in_flash_func(bus_tick)(uint32_t line) {
 }
 
 // ---- setup and the slow side ----
+
+#if VDP_SEL_DMA
+// bus_sel (PIO1) and its two channels: the select's entry pushed as an
+// address, channel a writes it into channel b's read address and triggers
+// it, b copies the byte into bus_inp's data-port register (an 8-bit write:
+// the bus replicates it in all four byte lanes; bus_inp drives bits 0-7).
+static void sel_init(vdp_t *v, uint8_t p) {
+    vdp_table_all(v, sel_tab);
+    if (p == 0) return;
+    uint sm = (uint)pio_claim_unused_sm(PIO_MON, true);
+    uint off = (uint)pio_add_program(PIO_MON, &bus_sel_program);
+    const uint8_t k = (uint8_t)(p + 1);
+    const uint8_t at[3] = {bus_sel_offset_j0, bus_sel_offset_j1, bus_sel_offset_j2};
+    for (int b = 0; b < 3; b++)
+        PIO_MON->instr_mem[off + at[b]] = (uint16_t)((k >> b & 1) ? pio_encode_jmp_not_y(off) : pio_encode_jmp_y_dec(off));
+    pio_sm_config c = bus_sel_program_get_default_config(off);
+    sm_config_set_in_pin_base(&c, PIN_DIN_BASE);
+    sm_config_set_in_shift(&c, false, false, 32);           // left: the address, then the byte
+    sm_config_set_out_shift(&c, true, false, 32);
+    sm_config_set_clkdiv_int_frac(&c, 1, 0);
+    pio_sm_init(PIO_MON, sm, off, &c);
+    pio_sm_put(PIO_MON, sm, (uint32_t)(uintptr_t)sel_tab >> 8);
+    pio_sm_exec(PIO_MON, sm, pio_encode_pull(false, true));
+    pio_sm_exec(PIO_MON, sm, pio_encode_mov(pio_x, pio_osr));
+    int cb = dma_claim_unused_channel(true), ca = dma_claim_unused_channel(true);
+    dma_channel_config b = dma_channel_get_default_config((uint)cb);
+    channel_config_set_transfer_data_size(&b, DMA_SIZE_8);
+    channel_config_set_read_increment(&b, false);
+    channel_config_set_write_increment(&b, false);
+    dma_channel_configure((uint)cb, &b, &PIO_INP->rxf_putget[SM_INP][p & 3], sel_tab, 1, false);
+    dma_channel_config a = dma_channel_get_default_config((uint)ca);
+    channel_config_set_transfer_data_size(&a, DMA_SIZE_32);
+    channel_config_set_read_increment(&a, false);
+    channel_config_set_write_increment(&a, false);
+    channel_config_set_dreq(&a, pio_get_dreq(PIO_MON, sm, false));
+    dma_channel_configure((uint)ca, &a, &dma_hw->ch[cb].al3_read_addr_trig, &PIO_MON->rxf[sm],
+                          dma_encode_endless_transfer_count(), true);
+    pio_sm_set_enabled(PIO_MON, sm, true);
+}
+#endif
 
 static uint8_t read_switch(void) {
     uint32_t bits = 0;
@@ -714,6 +789,9 @@ void bus_init(vdp_t *v) {
     port = read_switch();
     v->port = port;
     patch_table(port);
+#if VDP_SEL_DMA
+    sel_init(v, port);
+#endif
 
     doorbell = multicore_doorbell_claim_unused(0x3, true);
     irq_set_exclusive_handler(multicore_doorbell_irq_num((uint)doorbell), on_bell);

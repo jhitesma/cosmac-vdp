@@ -100,6 +100,12 @@ uint32_t vdp_bus_cycle(vdp_t *v, uint8_t n, uint8_t d, bool inp, bool *ours);
 // The byte the next data-port INP will return, without its side effects
 // (the bus firmware stages it for the PIO before the INP arrives).
 uint8_t vdp_peek_data(const vdp_t *v);
+// Register a as a read would return it, no side effects (bus.c's select table, Q-28)
+uint8_t vdp_peek_reg(const vdp_t *v, uint8_t a);
+// The select table: every register's read value (all), or those that change
+// without being written themselves (live)
+void vdp_table_all(const vdp_t *v, uint8_t *t);
+void vdp_table_live(const vdp_t *v, uint8_t *t);
 bool vdp_irq(const vdp_t *v);                   // /INT low
 bool vdp_flag(const vdp_t *v);                  // /FLAG low
 // Advance the raster. Each visible line is rendered at its start by the

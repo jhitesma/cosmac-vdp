@@ -376,6 +376,20 @@ static uint8_t read_reg(vdp_t *v, uint8_t a) {
 }
 
 uint8_t vdp_peek_data(const vdp_t *v) { return peek_reg(v, v->sel); }
+uint8_t vdp_peek_reg(const vdp_t *v, uint8_t a) { return peek_reg(v, a); }
+
+// The select table (bus.c, Q-28): t[a] = register a as a read returns it.
+// vdp_table_live refreshes the registers that change without being written
+// themselves (a stream's prefetch, the palette's step, CTRL.COMMIT, the IRQ
+// latches, HOSTCLK); a written register's own entry is the caller's.
+void vdp_table_live(const vdp_t *v, uint8_t *t) {
+    static const uint8_t live[] = {R_CTRL, R_IRQ_STATUS, R_VDATA0, R_VDATA1, R_PAL_DATA, R_HOSTCLK, R_HOSTCLK + 1};
+    for (unsigned i = 0; i < sizeof live; i++) t[live[i]] = peek_reg(v, live[i]);
+}
+
+void vdp_table_all(const vdp_t *v, uint8_t *t) {
+    for (int a = 0; a < 256; a++) t[a] = peek_reg(v, (uint8_t)a);
+}
 
 static void write_reg(vdp_t *v, uint8_t a, uint8_t b) {
     uint8_t *g = v->regs;
