@@ -1,0 +1,115 @@
+== f5cap1 (5.0 MHz)
+clock 5.0000 MHz (period 200.0 ns), window 12.00 ms
+TPB pulses 7560, machine cycle 1588 ns, TPB width median 200 ns
+N0 high intervals 441 (width median 1584 ns); G45 pulses 1261
+G45 width ns percentiles 5/25/50/75/95/99/max: [ 800. 1144. 1280. 1568. 1620. 1638. 1664.]
+TPB->G45 rise ns pct 5/25/50/75/95/99: [196. 304. 308. 744. 880. 980.]
+TPB->G45 fall ns pct 5/25/50/75/95/99: [1392. 1448. 1588. 2004. 2436. 2521.]
+port-3 cycles 441: N0 rise->TPB med 1252, TPB->N0 fall med 336 ns
+  after a port-3 TPB: G45 rise pct 50/95/99 [304. 924. 998.], G45 fall pct 50/95/99 [1448. 2060. 2132.]
+  deadline (INP exec cycle N rise + 40 ns, after TPB): 1964 ns = 9.82 clocks
+  share of port-3 cycles staged after that deadline: 7.26 %
+G45 pulses > 3 us: 0, longest 1.7 us
+== f5cap2 (5.0 MHz)
+clock 5.0000 MHz (period 200.0 ns), window 12.00 ms
+TPB pulses 7560, machine cycle 1588 ns, TPB width median 200 ns
+N0 high intervals 223 (width median 1584 ns); G45 pulses 994
+G45 width ns percentiles 5/25/50/75/95/99/max: [1116. 1424. 1480. 1584. 1604. 1624. 1644.]
+TPB->G45 rise ns pct 5/25/50/75/95/99: [296. 304. 324. 775. 905. 965.]
+TPB->G45 fall ns pct 5/25/50/75/95/99: [1424. 1721. 1800. 2356. 2433. 2492.]
+port-3 cycles 223: N0 rise->TPB med 1248, TPB->N0 fall med 336 ns
+  after a port-3 TPB: G45 rise pct 50/95/99 [304. 919. 983.], G45 fall pct 50/95/99 [1448. 2035. 2099.]
+  deadline (INP exec cycle N rise + 40 ns, after TPB): 1964 ns = 9.82 clocks
+  share of port-3 cycles staged after that deadline: 8.97 %
+G45 pulses > 3 us: 0, longest 1.6 us
+== f5cap3 (5.0 MHz)
+clock 5.0000 MHz (period 200.0 ns), window 12.00 ms
+TPB pulses 7560, machine cycle 1588 ns, TPB width median 200 ns
+N0 high intervals 456 (width median 1584 ns); G45 pulses 1290
+G45 width ns percentiles 5/25/50/75/95/99/max: [1108. 1144. 1464. 1576. 1608. 1628. 1648.]
+TPB->G45 rise ns pct 5/25/50/75/95/99: [292. 304. 308. 764. 908. 985.]
+TPB->G45 fall ns pct 5/25/50/75/95/99: [1424. 1460. 1776. 2319. 2424. 2516.]
+port-3 cycles 456: N0 rise->TPB med 1252, TPB->N0 fall med 336 ns
+  after a port-3 TPB: G45 rise pct 50/95/99 [304. 908. 977.], G45 fall pct 50/95/99 [1448. 2036. 2104.]
+  deadline (INP exec cycle N rise + 40 ns, after TPB): 1964 ns = 9.82 clocks
+  share of port-3 cycles staged after that deadline: 9.21 %
+G45 pulses > 3 us: 0, longest 1.6 us
+== f5cap4 (5.0 MHz)
+clock 5.0000 MHz (period 200.0 ns), window 12.00 ms
+TPB pulses 7560, machine cycle 1588 ns, TPB width median 200 ns
+N0 high intervals 455 (width median 1584 ns); G45 pulses 1286
+G45 width ns percentiles 5/25/50/75/95/99/max: [1104. 1140. 1464. 1568. 1604. 1628. 1644.]
+TPB->G45 rise ns pct 5/25/50/75/95/99: [ 292.  304.  308.  776.  956. 1245.]
+TPB->G45 fall ns pct 5/25/50/75/95/99: [1420. 1456. 1776. 2336. 2471. 2805.]
+port-3 cycles 455: N0 rise->TPB med 1252, TPB->N0 fall med 336 ns
+  after a port-3 TPB: G45 rise pct 50/95/99 [ 304.  932. 1018.], G45 fall pct 50/95/99 [1448. 2052. 2131.]
+  deadline (INP exec cycle N rise + 40 ns, after TPB): 1964 ns = 9.82 clocks
+  share of port-3 cycles staged after that deadline: 8.79 %
+G45 pulses > 3 us: 0, longest 1.6 us
+== f5cap5 (5.0 MHz)
+clock 5.0000 MHz (period 200.0 ns), window 12.00 ms
+TPB pulses 7560, machine cycle 1588 ns, TPB width median 200 ns
+N0 high intervals 455 (width median 1584 ns); G45 pulses 1287
+G45 width ns percentiles 5/25/50/75/95/99/max: [1108. 1144. 1464. 1568. 1608. 1629. 1664.]
+TPB->G45 rise ns pct 5/25/50/75/95/99: [ 292.  304.  308.  764.  916. 1189.]
+TPB->G45 fall ns pct 5/25/50/75/95/99: [1420. 1460. 1772. 2324. 2428. 2633.]
+port-3 cycles 455: N0 rise->TPB med 1252, TPB->N0 fall med 336 ns
+  after a port-3 TPB: G45 rise pct 50/95/99 [304. 908. 960.], G45 fall pct 50/95/99 [1448. 2036. 2088.]
+  deadline (INP exec cycle N rise + 40 ns, after TPB): 1964 ns = 9.82 clocks
+  share of port-3 cycles staged after that deadline: 9.01 %
+G45 pulses > 3 us: 0, longest 1.7 us
+
+== late port-3 cycles
+  late: rise 1.35 fall 2.49; previous pulse -0.38..1.23 us
+  late: rise 1.44 fall 2.58; previous pulse -0.28..1.32 us
+  late: rise 1.38 fall 2.52; previous pulse -0.37..1.25 us
+  late: rise 1.31 fall 2.46; previous pulse -0.44..1.18 us
+  late: rise 1.54 fall 2.67; previous pulse -0.20..1.41 us
+cap1.npz: deadline 2.45 us; port-3 cycles 352, late 5 {'after a pulse that began before TPB': 5, 'other': 0}
+  late: rise 1.56 fall 2.70; previous pulse -0.19..1.44 us
+  late: rise 1.44 fall 2.58; previous pulse -0.29..1.31 us
+  late: rise 1.31 fall 2.46; previous pulse -0.45..1.18 us
+cap2.npz: deadline 2.45 us; port-3 cycles 343, late 3 {'after a pulse that began before TPB': 3, 'other': 0}
+  late: rise 1.59 fall 2.73; previous pulse -0.16..1.46 us
+  late: rise 1.34 fall 2.48; previous pulse -0.40..1.21 us
+  late: rise 1.54 fall 2.69; previous pulse -0.21..1.42 us
+cap3.npz: deadline 2.45 us; port-3 cycles 308, late 3 {'after a pulse that began before TPB': 3, 'other': 0}
+  late: rise 1.68 fall 2.79; previous pulse -0.05..1.56 us
+  late: rise 1.44 fall 2.58; previous pulse -0.27..1.32 us
+cap4.npz: deadline 2.45 us; port-3 cycles 363, late 2 {'after a pulse that began before TPB': 2, 'other': 0}
+cap5.npz: deadline 2.45 us; port-3 cycles 161, late 0 {'after a pulse that began before TPB': 0, 'other': 0}
+  late: rise 0.92 fall 2.06; previous pulse -0.80..0.79 us
+  late: rise 1.00 fall 2.13; previous pulse -0.72..0.87 us
+  late: rise 1.14 fall 2.26; previous pulse -0.62..1.01 us
+  late: rise 0.94 fall 2.06; previous pulse -0.81..0.81 us
+  late: rise 0.92 fall 2.06; previous pulse -0.82..0.80 us
+  late: rise 0.92 fall 2.06; previous pulse -0.82..0.79 us
+f5cap1.npz: deadline 1.96 us; port-3 cycles 441, late 32 {'after a pulse that began before TPB': 32, 'other': 0}
+  late: rise 0.89 fall 1.99; previous pulse -0.83..0.76 us
+  late: rise 0.96 fall 2.10; previous pulse -0.74..0.84 us
+  late: rise 0.96 fall 2.10; previous pulse -0.77..0.83 us
+  late: rise 0.99 fall 2.10; previous pulse -0.74..0.86 us
+  late: rise 0.92 fall 2.02; previous pulse -0.80..0.79 us
+  late: rise 0.99 fall 2.10; previous pulse -0.74..0.86 us
+f5cap2.npz: deadline 1.96 us; port-3 cycles 222, late 20 {'after a pulse that began before TPB': 20, 'other': 0}
+  late: rise 0.92 fall 2.03; previous pulse -0.82..0.79 us
+  late: rise 0.94 fall 2.05; previous pulse -0.79..0.81 us
+  late: rise 0.96 fall 2.08; previous pulse -0.76..0.83 us
+  late: rise 0.90 fall 2.01; previous pulse -0.83..0.78 us
+  late: rise 0.89 fall 2.03; previous pulse -0.82..0.76 us
+  late: rise 1.00 fall 2.11; previous pulse -0.71..0.88 us
+f5cap3.npz: deadline 1.96 us; port-3 cycles 456, late 42 {'after a pulse that began before TPB': 42, 'other': 0}
+  late: rise 1.39 fall 2.52; previous pulse -0.34..1.26 us
+  late: rise 1.38 fall 2.49; previous pulse -0.33..1.26 us
+  late: rise 1.35 fall 2.48; previous pulse -0.37..1.22 us
+  late: rise 1.48 fall 2.58; previous pulse -0.37..0.90 us
+  late: rise 0.93 fall 2.04; previous pulse -0.76..0.80 us
+  late: rise 0.96 fall 2.06; previous pulse -0.74..0.83 us
+f5cap4.npz: deadline 1.96 us; port-3 cycles 454, late 40 {'after a pulse that began before TPB': 40, 'other': 0}
+  late: rise 1.42 fall 2.53; previous pulse -0.29..1.30 us
+  late: rise 0.90 fall 2.02; previous pulse -0.83..0.77 us
+  late: rise 0.89 fall 2.01; previous pulse -0.82..0.76 us
+  late: rise 0.92 fall 2.06; previous pulse -0.81..0.79 us
+  late: rise 0.93 fall 2.04; previous pulse -0.82..0.80 us
+  late: rise 0.94 fall 2.07; previous pulse -0.76..0.81 us
+f5cap5.npz: deadline 1.96 us; port-3 cycles 455, late 41 {'after a pulse that began before TPB': 41, 'other': 0}

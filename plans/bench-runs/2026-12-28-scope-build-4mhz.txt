@@ -1,0 +1,29 @@
+Scope build (lean + GPIO 45 falls at the first stage(); VDP_PIN_AT_STAGE=1), busworst at 4.0 MHz, during the scope captures
+(probes: CH1 clock, CH2 TPB on the Elf bus, CH3 N0 on the Elf bus (slot 76), CH4 GPIO 45 at the module).
+69,702 wrong of 3,627,765 = 1.92 % (lean build 2.02 %).
+Screen at the end: rounds 0F60 (3936); T1 3A1A (14874, 3.78 a round); T2 198E (6542, 1.66); T3 0; T4 0F3E (3902, 0.99); T5 008F (143, 0.036). The same split as the lean build at 4 MHz (3.77 / 1.75 / 1.02 a round).
+
+  COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 14628
+  main loop: longest pass 68 us (USB 63, loaders and Q 57, console 63)
+  video: 7020960 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 837415 / 6183551, a line 14 / 13 us on average, the slowest 80 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 40.5 us, line tick waited 19 us at most, cycles waited 376 us behind a blit; 9444 blits, 302208 KB in 2316 ms of CPU, longest 486 us, longest step 1.8 us
+  blit steps: 1614924, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 149316 ms, in the main loop: op 0 (fill), 256 x 128, from row 25 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 9567344 I/O cycles, 9564983 ours, 1 resets, ring peak 23
+  INP 2: 3627765 read, 69702 not what the card meant (last: bus 00, meant 11, staged EE)
+  staging after a cycle (Q-28): 9564983, the longest 323.77 us; by 0.5 / 1 / 1.4 / 2 / 5 / 10 us: 0 / 0 / 787 / 3755135 / 5807106 / 1, longer 1954; within 6.4 MHz's 1.4 us: 0.00 %
+    by PIO irq      9423389: 0 / 0 / 0 / 3699090 / 5724297 / 1, longer 1
+    by line irq       54409: 0 / 0 / 696 / 38131 / 15582 / 0, longer 0
+    by later drain    84613: 0 / 0 / 91 / 17781 / 66648 / 0, longer 93
+    by other           2572: 0 / 0 / 0 / 133 / 579 / 0, longer 1860
+    TPB to service entry by 0.3 / 0.5 / 0.75 / 1 / 1.5 / 2 us: 21816 / 8101245 / 497879 / 125073 / 491941 / 168967, longer 38728
+    entry to staged      by 0.3 / 0.5 / 0.75 / 1 / 1.5 / 2 us: 0 / 0 / 0 / 0 / 3679111 / 5706238, longer 60300
+    landed while a service ran: 119250
+    a service's first cycle, CPU cycles on average (longest), 9480955 timed: to the word 64 (75), word + blit checks 67 (219), applying + the answer 139 (6918), staging 83 (98), checker + meters 213 (405), | the PIO handler in all 734 (7514)
+  wrong INPs: 69702 late (the bus had what was staged as it was driven), 0 never staged then; 69619 first in their drain, 83 after a cycle of ours in it
+  /CLEAR and host power: filter on (f), 0 and 37 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 40): 4000 kHz (+ / -); measured (HOSTCLK) 4000 kHz
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 51008 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024

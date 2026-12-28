@@ -1,0 +1,19 @@
+Scope build (= lean timing), busworst at 5.04 MHz, 2026-12-28, during the 5 MHz scope captures.
+566,344 wrong of 5,174,416 = 10.9 %. Screen: rounds 0E3B (3643); T1 E1C5 (57797, 15.9 a round of 512 checks, unless it wrapped); T2 0AB1 (2737, 0.75 of 512); T3 0; T4 47EC (18412, 5.05 of 16); T5 0.
+Fable's prediction for the lean build at 5.0 MHz: 6.5 %, T1 2, T2 17, T4 6 a round.
+
+  INP 2: 5174416 read, 566344 not what the card meant (last: bus 00, meant EE, staged 22)
+  staging after a cycle (Q-28): 13873365, the longest 28.92 us; by 0.5 / 1 / 1.4 / 2 / 5 / 10 us: 0 / 0 / 2166 / 5490299 / 8380899 / 0, longer 1
+    by PIO irq     12739719: 0 / 0 / 0 / 5038267 / 7701451 / 0, longer 1
+    by line irq      477813: 0 / 0 / 193 / 309685 / 167935 / 0, longer 0
+    by later drain   649190: 0 / 0 / 1973 / 140141 / 507076 / 0, longer 0
+    by other           6643: 0 / 0 / 0 / 2206 / 4437 / 0, longer 0
+    TPB to service entry by 0.3 / 0.5 / 0.75 / 1 / 1.5 / 2 us: 63859 / 10250783 / 1013362 / 782404 / 461640 / 158623, longer 78154
+    entry to staged      by 0.3 / 0.5 / 0.75 / 1 / 1.5 / 2 us: 0 / 0 / 0 / 0 / 5643465 / 7008790, longer 156570
+    landed while a service ran: 1064540
+    a service's first cycle, CPU cycles on average (longest), 13227543 timed: to the word 64 (75), word + blit checks 67 (219), applying + the answer 137 (6916), staging 83 (98), checker + meters 212 (407), | the PIO handler in all 733 (7509)
+  wrong INPs: 566344 late (the bus had what was staged as it was driven), 0 never staged then; 566344 first in their drain, 0 after a cycle of ours in it
+  main loop: longest pass 73 us; video: 5996871 lines sent, 0 late; core 0 / 1 drew 527169 / 5469703, 17 / 13 us a line
+  core 0: longest service 29.8 us, line tick waited 51 us at most, cycles waited 0 us behind a blit; 13472 blits; longest step 1.8 us
+  bus: 13876733 I/O cycles, 13873365 ours, 0 resets, ring peak 1; /CLEAR 0 blips this run
+  host clock out (CLKOUT 50): 5040 kHz; measured (HOSTCLK) 5040 kHz

@@ -58,6 +58,11 @@
 #ifndef VDP_SERVICE_PIN
 #define VDP_SERVICE_PIN 45
 #endif
+// -DVDP_PIN_AT_STAGE=1 (a scope build, Q-28): the pin falls as soon as an
+// answer is staged instead, so its width is entry -> staged on the scope
+#ifndef VDP_PIN_AT_STAGE
+#define VDP_PIN_AT_STAGE 0
+#endif
 
 static uint32_t ring[RING_N] __attribute__((aligned(1u << RING_BITS)));
 // Each ring word's arrival time (Q-28's meter): a second DMA channel,
@@ -371,6 +376,9 @@ static void stage(uint32_t s) {
     if (s == staged) return;
     PIO_INP->rxf_putget[SM_INP][port & 3] = s & 0xFF;
     PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
+#if VDP_SERVICE_PIN >= 0 && VDP_PIN_AT_STAGE
+    gpio_put(VDP_SERVICE_PIN, 0);
+#endif
     staged = s;
     uint32_t i = hist_n++ % HIST_N;
     hist[i].t = stamp_now();
