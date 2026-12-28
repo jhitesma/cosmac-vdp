@@ -333,6 +333,21 @@ more firmware changes. 8 MHz is welcome if realistic but not required.
 LIFE-4's plan in cosmac-color-life went further (a 12 MHz, overvolted
 1802); the user doesn't want overclocking for its own sake: it was there to
 bring LIFE-4's generation times near the earlier versions'.
+**2026-12-28 evening (bench): the video can stop for good.** Twice at
+6.46 MHz under busworst (once after ~3 h, once within minutes) the card sent
+~167 frames a second (lines too short) and the monitor lost the picture; the
+bus stayed clean (0 wrong) and only a reboot brought it back. Cause: the
+DVI's DMA interrupt (core 1) took its two channels to finish in turn; once
+it was a whole block late both had finished, the chain had restarted the
+one not reloaded, and every reload after that hit the running channel.
+945ed14 checks which channel finished and, out of step, resets the HSTX and
+starts again at a frame (counted in s). Since then: 2 restarts in ~1 h,
+both in vertical blank (DVI line 4) with both channels done, so core 1's
+interrupt was held off for over a line (31.7 us): what holds core 1 that
+long is not known yet. busworst at 6.46 after the flash: ~4,500 rounds, T1-T5
+no new errors (snapshots by the bench agent's obs; the T4 000B on screen is
+the reflash's own round: the Elf freezes with CLKOUT and resumes on a card
+with no test data).
 
 ## 🟠 Before building hardware
 

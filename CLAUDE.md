@@ -61,7 +61,9 @@ module); the spec is the contract and hardware conforms to it.
   `build/scope/`). Run from the repo folder on the Windows side.
 - The scene bench (Q-27): `tools/bench-agent.ps1`, started once on
   Windows, runs job files dropped in `build/bench/` (`flash FILE`, `scene
-  FILE.scn`, `keys KEYS MS`, `wait MS`; output in `NAME.out`), so the card
+  FILE.scn`, `keys KEYS MS`, `wait MS`, `obs NAME`: a screenshot of the
+  HDMI capture as `NAME.png`, through OBS's WebSocket server, so OBS can stay
+  open to watch; output in `NAME.out`), so the card
   can be flashed and measured from the container unattended (the Elf off,
   or RUN down). Scenes: `node tools/scene-snap.mjs PROGRAM NAME` saves the
   model's card state at each scene change (`build/scenes/`, with PNGs);

@@ -18,14 +18,21 @@ A job, build\bench\NAME.job, is lines (paths relative to the repo):
                                   DEVICE, -Capture, or the first video one;
                                   close any viewer first: a capture device
                                   opens in one program at a time)
+  obs NAME [SOURCE]               a frame of an OBS source (default
+                                  -ObsSource, 'HDMI->USB') to NAME.png, by
+                                  OBS's WebSocket server (Tools > WebSocket
+                                  Server Settings; -ObsPassword if it has one)
   devices                         list the capture devices ffmpeg sees
+  formats [DEVICE]                the sizes and formats a device offers
+  snap NAME DEVICE | OPTIONS      ffmpeg input options too, e.g.
+                                  | -video_size 1920x1080 -vcodec mjpeg
 The record goes to NAME.out, then the job is renamed NAME.done.
 build\bench\agent.alive holds the time of the agent's last look.
 
 usage (from the repo folder):
   powershell -ExecutionPolicy Bypass -File tools\bench-agent.ps1 [-Port COM6]
 #>
-param([string]$Port = 'COM6', [string]$Capture = '')
+param([string]$Port = 'COM6', [string]$Capture = '', [string]$ObsSource = 'HDMI->USB', [string]$ObsPassword = '', [int]$ObsPort = 4455)
 $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path $PSScriptRoot -Parent
@@ -86,20 +93,83 @@ function Capture-Devices($ff) {
     return $t
 }
 
-function Snap($name, $want, $sb) {
+function Snap($name, $want, $sb, $opt = '') {
     $ff = Find-Ffmpeg
     if (-not $ff) { [void]$sb.Append("snap: no ffmpeg (winget install Gyan.FFmpeg)`r`n"); return }
-    $dev = if ($want) { $want } else { $Capture }
-    if (-not $dev) {
-        $m = [regex]::Matches((Capture-Devices $ff), '"([^"]+)" \(video\)')
-        if ($m.Count -gt 0) { $dev = $m[0].Groups[1].Value }
-    }
-    if (-not $dev) { [void]$sb.Append("snap: no video capture device`r`n"); return }
+    $want = if ($want) { $want } else { $Capture }
+    # names in the video section of the list (newer ffmpeg tags them "(video)",
+    # older ones list them under "DirectShow video devices")
+    $list = Capture-Devices $ff
+    $vid = $list
+    $i = $list.IndexOf('DirectShow audio devices')
+    if ($i -ge 0) { $vid = $list.Substring(0, $i) }
+    $names = @([regex]::Matches($vid, '\]\s+"([^"@]+)"(\s*\(video\))?') | ForEach-Object { $_.Groups[1].Value })
+    $names += @([regex]::Matches($list, '"([^"@]+)" \(video\)') | ForEach-Object { $_.Groups[1].Value })
+    $names = @($names | Select-Object -Unique)
+    $dev = if ($want) { $names | Where-Object { $_ -ieq $want } | Select-Object -First 1 } else { $names | Select-Object -First 1 }
+    if (-not $dev -and $want) { $dev = $want }      # try the name as given
+    if (-not $dev) { [void]$sb.Append("snap: no video device (have: $($names -join ', '))`r`n"); return }
     $out = Join-Path $dir "$name.png"
-    $ErrorActionPreference = 'Continue'
-    $log = & $ff -hide_banner -loglevel error -y -f dshow -i "video=$dev" -frames:v 1 $out 2>&1 | Out-String
+    if (Test-Path $out) { Remove-Item $out }
+    # a capture device in use elsewhere can hang ffmpeg: 15 s at most
+    $pr = Start-Process -FilePath $ff -NoNewWindow -PassThru -RedirectStandardError (Join-Path $dir "$name.ffmpeg.txt") `
+        -ArgumentList (@('-hide_banner', '-nostdin', '-loglevel', 'verbose', '-y', '-f', 'dshow', '-rtbufsize', '64M') + @($opt -split '\s+' | Where-Object { $_ }) + @('-i', "video=`"$dev`"", '-frames:v', '1', '-update', '1', "`"$out`""))
+    if (-not $pr.WaitForExit(15000)) {
+        try { $pr.Kill() } catch {}
+        [void]$sb.Append("snap: $dev timed out after 15 s (in use by another program?)`r`n"); return
+    }
     if (Test-Path $out) { [void]$sb.Append("snap: $dev to $out`r`n") }
-    else { [void]$sb.Append("snap: $dev failed: $log`r`n") }
+    else { [void]$sb.Append("snap: $dev failed: $(Get-Content -Raw (Join-Path $dir "$name.ffmpeg.txt"))`r`n") }
+}
+
+function Ws-Send($ws, $obj) {
+    $b = [Text.Encoding]::UTF8.GetBytes(($obj | ConvertTo-Json -Depth 8 -Compress))
+    $ws.SendAsync([ArraySegment[byte]]::new($b), [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait(5000) | Out-Null
+}
+
+function Ws-Recv($ws, $ms) {
+    $buf = New-Object byte[] 65536
+    $all = New-Object IO.MemoryStream
+    do {
+        $t = $ws.ReceiveAsync([ArraySegment[byte]]::new($buf), [Threading.CancellationToken]::None)
+        if (-not $t.Wait($ms)) { throw "OBS: no answer in $ms ms" }
+        $all.Write($buf, 0, $t.Result.Count)
+    } while (-not $t.Result.EndOfMessage)
+    return ([Text.Encoding]::UTF8.GetString($all.ToArray()) | ConvertFrom-Json)
+}
+
+function Sha64($text) {
+    $h = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($text))
+    return [Convert]::ToBase64String($h)
+}
+
+# A frame of OBS's source (obs-websocket 5, built into OBS 28 and later):
+# OBS keeps the capture device, so it can stay open to watch
+function Obs-Snap($name, $src, $sb) {
+    if (-not $src) { $src = $ObsSource }
+    $ws = New-Object Net.WebSockets.ClientWebSocket
+    try {
+        if (-not $ws.ConnectAsync([Uri]"ws://127.0.0.1:$ObsPort", [Threading.CancellationToken]::None).Wait(5000)) { throw "OBS: no WebSocket server on port $ObsPort" }
+        $hello = Ws-Recv $ws 5000
+        $id = @{ op = 1; d = @{ rpcVersion = 1 } }
+        if ($hello.d.authentication) {
+            if (-not $ObsPassword) { throw "OBS wants a password (-ObsPassword)" }
+            $secret = Sha64 ($ObsPassword + $hello.d.authentication.salt)
+            $id.d.authentication = Sha64 ($secret + $hello.d.authentication.challenge)
+        }
+        Ws-Send $ws $id
+        $ok = Ws-Recv $ws 5000
+        if ($ok.op -ne 2) { throw "OBS: not identified ($($ok | ConvertTo-Json -Compress))" }
+        Ws-Send $ws @{ op = 6; d = @{ requestType = 'GetSourceScreenshot'; requestId = 'snap'; requestData = @{ sourceName = $src; imageFormat = 'png' } } }
+        $r = Ws-Recv $ws 15000
+        if (-not $r.d.requestStatus.result) { throw "OBS: $($r.d.requestStatus.code) $($r.d.requestStatus.comment)" }
+        $data = $r.d.responseData.imageData
+        $out = Join-Path $dir "$name.png"
+        [IO.File]::WriteAllBytes($out, [Convert]::FromBase64String($data.Substring($data.IndexOf(',') + 1)))
+        [void]$sb.Append("obs: $src to $out`r`n")
+    } catch {
+        [void]$sb.Append("obs: $_`r`n")
+    } finally { $ws.Dispose() }
 }
 
 Write-Host "bench agent: watching $dir (Ctrl+C stops)"
@@ -139,7 +209,22 @@ while ($true) {
                         } finally { $p.Close() }
                     }
                     'wait' { Start-Sleep -Milliseconds ([int]$w[1]) }
-                    'snap' { Snap $w[1] $(if ($w.Count -gt 2) { $w[2] } else { '' }) $sb }
+                    'snap' {
+                        $rest = if ($w.Count -gt 2) { $w[2] } else { '' }
+                        $opt = ''
+                        if ($rest.Contains('|')) { $opt = $rest.Substring($rest.IndexOf('|') + 1).Trim(); $rest = $rest.Substring(0, $rest.IndexOf('|')).Trim() }
+                        Snap $w[1] $rest $sb $opt
+                    }
+                    'obs' { Obs-Snap $w[1] $(if ($w.Count -gt 2) { $w[2] } else { '' }) $sb }
+                    'formats' {
+                        $ff = Find-Ffmpeg
+                        $ErrorActionPreference = 'Continue'
+                        $dev = if ($w.Count -gt 1) { ($w[1..($w.Count - 1)] -join ' ') } else { $Capture }
+                        $pr = Start-Process -FilePath $ff -NoNewWindow -PassThru -RedirectStandardError (Join-Path $dir 'formats.txt') `
+                            -ArgumentList @('-hide_banner', '-list_options', 'true', '-f', 'dshow', '-i', "video=`"$dev`"")
+                        if (-not $pr.WaitForExit(15000)) { try { $pr.Kill() } catch {}; [void]$sb.Append("formats: timed out`r`n") }
+                        [void]$sb.Append((Get-Content -Raw (Join-Path $dir 'formats.txt')))
+                    }
                     'devices' {
                         $ff = Find-Ffmpeg
                         if ($ff) { [void]$sb.Append((Capture-Devices $ff)) } else { [void]$sb.Append("no ffmpeg`r`n") }
