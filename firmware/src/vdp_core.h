@@ -52,6 +52,7 @@ struct vdp {
     uint8_t prefetch[2];
     uint8_t sel, pal_sub;
     bool commit, line_seen;
+    bool shadow_dirty;      // a shadowed register (BACKDROP, 0x28-0x4F) written since the last commit (an optimisation)
     uint32_t dot;           // position in the frame, 0 .. VDP_FRAME_DOTS - 1
     uint32_t frames;
     uint32_t resets;        // vdp_reset calls, watched by the Q terminal (screen.c, SPEC §3.5)

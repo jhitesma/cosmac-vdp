@@ -51,6 +51,7 @@ typedef struct {
     // Where core 0's time goes (Q-27). The longest ones are since the last
     // bus_stats call; cycles are clk_sys cycles.
     uint32_t service_max;       // the longest service() call, in cycles
+    uint32_t service_max_kind, service_max_words;  // ... its path (0 bus, 1 doorbell, 3 service()) and words applied
     uint32_t tick_lag_max;      // the longest a line's doorbell waited for service(), us
     uint32_t line_jumps;        // services that moved the raster over 8 lines (not cleared by c)
     uint32_t line_jump_max;     // the most lines one service moved it (since boot)
@@ -83,6 +84,7 @@ typedef struct {
     uint32_t wrong_first, wrong_after_ours, wrong_late, wrong_never;
     uint32_t wrong_after[6];
     uint32_t stream_fast;               // stream INPs the short way (vdp_read_stream)
+    uint32_t raster_lock_max, raster_lock_line;   // the longest line start with interrupts off (cycles), its line
     uint32_t ahead_n;                   // stream answers staged ahead (read_ahead, Q-28)
     uint32_t fp_n;                      // the fast path's first word, profiled (P): entry->svc_begin done, ->drain's loop, ->written+staged, ->handler end
     uint64_t fp_sum[4];

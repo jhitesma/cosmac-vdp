@@ -90,6 +90,8 @@ static bool lat_held;               // the last service left cycles behind a bli
 // while the service ran), or by another caller (a blit's end, a lend).
 enum { PATH_PIO, PATH_BELL, PATH_TRAIL, PATH_OTHER };
 static uint8_t svc_path = PATH_OTHER;   // the path of the drain running now
+static uint8_t svc_kind;                // the path a service started on, and its words (the longest's, s)
+static uint32_t svc_words;
 static uint32_t svc_t;                  // service()'s entry stamp
 static uint32_t wait_bound[6];          // TPB -> entry bins in ticks (lag taken off)
 static uint32_t work_bound[6];          // entry -> staged bins in ticks
@@ -707,7 +709,9 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
             }
         }
     }
-    while (rd != wr) {
+    // (wr again before leaving: a word that landed meanwhile goes on here, not
+    // after a return and a new drain, ~1 us later, Q-28)
+    while (rd != wr || (wr = ring_wr()) != rd) {
         uint32_t i = rd;
         uint32_t w = ring[i];
 #if VDP_SEL_DMA && VDP_READ_AHEAD
@@ -746,6 +750,7 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
                 prev_kind = 1;
                 blit_just_started = false;
                 drain_applied++;
+        svc_words++;
                 drain_ours = true;
                 st.cycles++;
                 st.ours++;
@@ -763,13 +768,18 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         if (BUS_N(w) == port && BUS_MRD(w) && (v->sel == 0x15 || v->sel == 0x1D) && !v->busy && inp_on) {
             uint32_t meant = staged;
             uint8_t d = vdp_read_stream(v, sel_tab);
-            if (rd == ring_wr()) stage_data(d);
+            {                                   // the next byte, or past INPs that landed meanwhile
+                uint32_t now_wr = ring_wr();    // (a burst once stayed one INP late throughout,
+                if (rd == now_wr) stage_data(d);    // its read-ahead each time just past the deadline)
+                else if (now_wr != ahead_wr) read_ahead(v, now_wr);
+            }
             if (meant != 0xFFFFFFFF) check_inp(w, meant, i);
             applied_gen++;
             prev2_kind = prev_kind;
             prev_kind = 2;
             blit_just_started = false;
             drain_applied++;
+        svc_words++;
             drain_ours = true;
             st.cycles++;
             st.ours++;
@@ -825,6 +835,7 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
         if (inp_on && BUS_MRD(w) && BUS_N(w) == port + 1 && blit_just_started) check_status(w, meant, i);
         if (ours) blit_just_started = starts;
         drain_applied++;
+        svc_words++;
         if (ours) {
             applied_gen++;
             // /INT and /FLAG follow IRQ_ENABLE, IRQ_STATUS, FLAG_SRC and BUSY
@@ -897,9 +908,14 @@ static void __not_in_flash_func(raster)(vdp_t *v, uint32_t now) {
     // clearing them); the bus interrupt can come in between lines
     for (;;) {
         uint32_t save = save_and_disable_interrupts();
+        uint32_t lc = m33_hw->dwt_cyccnt;
         bool more = vdp_line(v) != target;
         if (more) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
+        lc = m33_hw->dwt_cyccnt - lc;
         restore_interrupts(save);
+        if (vdp_line(v) == VDP_VBLANK_LINE) {
+            if (lc > st.raster_lock_max) st.raster_lock_max = lc;
+        } else if (lc > st.raster_lock_line) st.raster_lock_line = lc;
         if (!more) break;
     }
 }
@@ -949,11 +965,17 @@ static inline void __not_in_flash_func(svc_begin)(uint8_t path) {
     prof_on = prof_enabled;
     if (meters_on) svc_t = stamp_now();
     svc_path = path;
+    svc_kind = path;
+    svc_words = 0;
 }
 
 static inline void __not_in_flash_func(svc_end)(void) {
     uint32_t c = m33_hw->dwt_cyccnt - svc_c0;
-    if (c > st.service_max) st.service_max = c;
+    if (c > st.service_max) {
+        st.service_max = c;
+        st.service_max_kind = svc_kind;
+        st.service_max_words = svc_words;
+    }
     svc_path = PATH_OTHER;
 #if VDP_SERVICE_PIN >= 0
     gpio_put(VDP_SERVICE_PIN, 0);
@@ -1062,15 +1084,29 @@ static void __not_in_flash_func(on_bell)(void) {
     if (inp_on) {
         // a line start changes STATUS, and the data port's answer only if a
         // raster register is selected
-        uint32_t save = save_and_disable_interrupts();
-        uint32_t s = bus_stage(v);
-        if (vdp_raster_reg(v->sel)) stage(s);
-        else {
-            PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = (s >> 8) & 0xFF;
-            staged = (staged & 0xFF) | (s & 0xFF00);
-            TRACE_ST(s >> 8, 3);
+        if (vdp_raster_reg(v->sel)) {
+            uint32_t save = save_and_disable_interrupts();
+            stage(bus_stage(v));
+            restore_interrupts(save);
+        } else {
+            // STATUS alone: worked out with interrupts on, written with them off
+            // only if no cycle was applied meanwhile (Q-28: the whole restage
+            // locked, ~200 cycles a line, made INPs late at 5.04 MHz, where a
+            // line is 160 host clocks and busworst keeps step with it)
+            for (int n = 0; n < 8; n++) {
+                uint32_t g = applied_gen;
+                uint8_t sv = vdp_read_status(v);
+                uint32_t save = save_and_disable_interrupts();
+                bool same = g == applied_gen;
+                if (same) {
+                    PIO_INP->rxf_putget[SM_INP][(port + 1) & 3] = sv;
+                    staged = (staged & 0xFF) | (uint32_t)sv << 8;
+                    TRACE_ST(sv, 3);
+                }
+                restore_interrupts(save);
+                if (same) break;
+            }
         }
-        restore_interrupts(save);
     }
     if (p) bell_prof(2, &pc);
     trace(TR_BELL_UNLOCK);
@@ -1194,6 +1230,18 @@ void bus_init(vdp_t *v) {
     irq_set_enabled((uint)rescue_irq, true);
 }
 
+// A blit the main loop finished (interrupts off): BUSY off and /INT at once.
+// The cycles that waited behind it are the bus interrupt's, raised now, and
+// the raster the doorbell's: service() here held interrupts off for all of
+// it, up to 44 us with nothing held (Q-28: a T4 burst of 16 INPs at 6.46 MHz
+// answered stale, 2026-12-28)
+static void __not_in_flash_func(blit_done)(vdp_t *v) {
+    if (inp_on && rd == ring_wr()) stage(bus_stage(v));
+    pins(v);
+    note_held(false, time_us_32());
+    irq_set_pending(PIO1_IRQ_0);
+}
+
 bool __not_in_flash_func(bus_blit_task)(void) {
     uint32_t t0 = time_us_32();
     blit_task_at = t0;
@@ -1202,7 +1250,7 @@ bool __not_in_flash_func(bus_blit_task)(void) {
         // interrupts get in between the steps; a reset there ends the blit
         uint32_t save = save_and_disable_interrupts();
         trace(TR_STEP_IN);
-        if (card->busy && !blit_step(card, false)) service();  // done: the held cycles, BUSY off
+        if (card->busy && !blit_step(card, false)) blit_done(card);   // done: BUSY off, the held cycles next
         trace(TR_STEP_OUT);
         restore_interrupts(save);
         uint32_t t = time_us_32();
@@ -1329,6 +1377,7 @@ void bus_clear_stats(void) {
     st.cycles = st.ours = st.clears = st.ring_max = 0;
     st.inp_checked = st.inp_wrong = 0;
     st.ahead_n = st.stream_fast = 0;
+    st.raster_lock_max = st.raster_lock_line = 0;
     st.clear_blips = st.pwr_blips = st.host_offs = 0;
     st.blits = 0;
     st.blit_bytes = st.blit_cycles = 0;

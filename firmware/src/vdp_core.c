@@ -80,6 +80,9 @@ void vdp_set_pal_at_vblank(vdp_t *v, int i, uint8_t r, uint8_t g, uint8_t b) {
 }
 
 void vdp_latch_pal(vdp_t *v) {
+    uint32_t any = 0;                           // (none waiting, as nearly always: a quick look)
+    for (int w = 0; w < 8; w++) any |= v->pal_pend[w];
+    if (!any) return;
     for (int w = 0; w < 8; w++) {
         uint32_t m = v->pal_pend[w];
         v->pal_pend[w] = 0;
@@ -400,6 +403,7 @@ bool vdp_write_plain(vdp_t *v, uint8_t value) {
     uint8_t a = v->sel;
     if (v->busy || !plain_reg(a)) return false;
     v->regs[a] = value;
+    if (a == 0x0E || (a >= 0x28 && a < 0x50)) v->shadow_dirty = true;
     v->sel = (uint8_t)(a + 1);
     return true;
 }
@@ -485,6 +489,7 @@ static void write_reg(vdp_t *v, uint8_t a, uint8_t b) {
         return;
     }
     g[a] = b;
+    if (a == 0x0E || (a >= 0x28 && a < 0x50)) v->shadow_dirty = true;
     if (a >= R_ADDR0 && a <= R_ADDR0 + 2) fetch(v, 0);   // §4.3: restart and prefetch
     else if (a >= R_ADDR1 && a <= R_ADDR1 + 2) fetch(v, 1);
     else if (a == R_BLT_OP) blit(v, b);
@@ -664,8 +669,13 @@ static void line_start(vdp_t *v, uint32_t line) {
             // L0 and L1 in one run. Not a walk over all 256: on the card
             // this runs in the bus service, which an INP right after an
             // OUT waits on (SPEC 3.2, Q-28)
-            v->active[0x0E] = g[0x0E];
-            memcpy(&v->active[0x28], &g[0x28], 0x50 - 0x28);
+            // (only if one was written: active already equals regs otherwise;
+            // ~80 CPU cycles a frame with interrupts off on the card, Q-28)
+            if (v->shadow_dirty) {
+                v->active[0x0E] = g[0x0E];
+                memcpy(&v->active[0x28], &g[0x28], 0x50 - 0x28);
+                v->shadow_dirty = false;
+            }
             v->commit = false;
         }
         vdp_latch_pal(v);

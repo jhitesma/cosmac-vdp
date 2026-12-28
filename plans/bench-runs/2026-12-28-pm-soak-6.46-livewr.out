@@ -1,0 +1,488 @@
+== flash build/fw/cosmac_vdp_live.uf2
+flash: COM6 at 1200 baud: Exception calling "Open" with "0" argument(s): "A device attached to the system is not functioning.
+"
+flash: copied D:\gits\cosmac-vdp\build\fw\cosmac_vdp_live.uf2 to I:
+flash: COM6 is back
+== wait 8000
+== keys +++++++++++ 2500
+host clock out: 2000000 Hz (clk_sys / 126; CLKOUT 20)
+host clock out: 2495049 Hz (clk_sys / 101; CLKOUT 25)
+COSMAC VDP console: s status, m bus monitor on/off, d answer INP (drive D0-D7) on/off,
+  r reset the card's registers, p power-on state (clears VRAM; Elf idle),
+  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,
+  b load test (lines drawn 0-3 more times),
+  k what the screen on show costs to draw, line by line,
+  P the bus profile on / off, T the staging meters on / off, C core 1 held 2 s then s (Q-28),
+  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),
+  + / - the host clock out (GPIO 0, Q-13) a step faster / slower,
+  M test the PSRAM nothing uses (holds the main loop ~2.7 s; Elf idle),
+  c clear the counters, h help
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 661
+  main loop: longest pass 198 us (USB 17, loaders and Q 196, console 39)
+  video: 316800 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 34835 / 281971, a line 15 / 13 us on average, the slowest 26 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 5.4 us (path 0, 1 words), line tick waited 28 us at most, cycles waited 0 us behind a blit; 272 blits, 8704 KB in 66 ms of CPU, longest 404 us, longest step 1.7 us
+  blit steps: 46512, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 1536 ms, in the main loop: op 0 (fill), 256 x 128, from row 9 column 192, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 271051 I/O cycles, 270983 ours, 0 resets, ring peak 1
+  INP 2: 104484 read, 0 not what the card meant
+    stream INPs the short way: 69668; answers staged ahead (read-ahead): 69668
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 25): 2495 kHz (+ / -); measured (HOSTCLK) 2157 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FFDA2FF1, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+host clock out: 3000000 Hz (clk_sys / 84; CLKOUT 30)
+host clock out: 3189873 Hz (clk_sys / 79; CLKOUT 32)
+host clock out: 3600000 Hz (clk_sys / 70; CLKOUT 36)
+host clock out: 4000000 Hz (clk_sys / 63; CLKOUT 40)
+host clock out: 4500000 Hz (clk_sys / 56; CLKOUT 45)
+host clock out: 5040000 Hz (clk_sys / 50; CLKOUT 50)
+host clock out: 5600000 Hz (clk_sys / 45; CLKOUT 56)
+host clock out: 6000000 Hz (clk_sys / 42; CLKOUT 60)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 1656
+  main loop: longest pass 57 us (USB 56, loaders and Q 56, console 56)
+  video: 309441 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28975 / 280467, a line 19 / 13 us on average, the slowest 76 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 17.9 us (path 0, 8 words), line tick waited 41 us at most, cycles waited 0 us behind a blit; 912 blits, 29184 KB in 222 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 155952, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 21318 ms, in the main loop: op 0 (fill), 256 x 128, from row 31 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969619 I/O cycles, 969390 ours, 0 resets, ring peak 1
+  INP 2: 351219 read, 2 not what the card meant (last: bus 22, meant DD, staged DD)
+    stream INPs the short way: 233971; answers staged ahead (read-ahead): 233971
+    the last wrong data INP: cycles before it (N, D, OUT/INP, ns before its TPB): 2:A5i@101523 3:10o@61904 2:00o@59428 2:00o@49523 2:03o@39619 3:15o@12380 2:11i@7428 2:11i@4952 2:22i@2476 2:22i@0
+      staged by the CPU (data/STATUS@ns from its TPB): 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0; bus_sel's channel at entry -1
+  wrong INPs: 0 late (the bus had what was staged as it was driven), 0 never staged then; 0 first in their drain, 2 after a cycle of ours in it
+    by the card's cycles before: a select 0 (T1), a data OUT then a select 0 (T2), a data INP 2 (T3, T4), a STATUS INP 0 (T5), a data OUT 0, none 0
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6461 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FF12010A, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 2529
+  main loop: longest pass 57 us (USB 56, loaders and Q 56, console 56)
+  video: 309732 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28913 / 280818, a line 19 / 13 us on average, the slowest 76 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 39 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 609 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 39255 ms, in the main loop: op 0 (fill), 256 x 128, from row 22 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 970552 I/O cycles, 970323 ours, 0 resets, ring peak 1
+  INP 2: 351600 read, 0 not what the card meant
+    stream INPs the short way: 234352; answers staged ahead (read-ahead): 234352
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FE5E923E, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 3405
+  main loop: longest pass 58 us (USB 55, loaders and Q 56, console 56)
+  video: 309505 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28853 / 280651, a line 19 / 13 us on average, the slowest 78 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 47 us at most, cycles waited 0 us behind a blit; 912 blits, 29184 KB in 222 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 155952, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 49865 ms, in the main loop: op 0 (fill), 256 x 128, from row 55 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969699 I/O cycles, 969471 ours, 0 resets, ring peak 1
+  INP 2: 351248 read, 0 not what the card meant
+    stream INPs the short way: 234000; answers staged ahead (read-ahead): 234000
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FDAA86C7, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 4280
+  main loop: longest pass 58 us (USB 57, loaders and Q 56, console 56)
+  video: 309651 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29006 / 280645, a line 19 / 13 us on average, the slowest 79 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 40 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 61367 ms, in the main loop: op 0 (fill), 256 x 128, from row 85 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 970249 I/O cycles, 970021 ours, 0 resets, ring peak 1
+  INP 2: 351544 read, 0 not what the card meant
+    stream INPs the short way: 234496; answers staged ahead (read-ahead): 234496
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6461 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FCF6ACFC, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 5154
+  main loop: longest pass 57 us (USB 55, loaders and Q 56, console 56)
+  video: 309554 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28888 / 280666, a line 19 / 13 us on average, the slowest 77 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 23.1 us (path 0, 10 words), line tick waited 40 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 78273 ms, in the main loop: op 0 (fill), 256 x 128, from row 34 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969740 I/O cycles, 969511 ours, 0 resets, ring peak 1
+  INP 2: 351493 read, 3 not what the card meant (last: bus 33, meant CC, staged CC)
+    stream INPs the short way: 234245; answers staged ahead (read-ahead): 234245
+    the last wrong data INP: cycles before it (N, D, OUT/INP, ns before its TPB): 2:00o@64380 2:00o@54476 2:03o@44571 3:15o@17333 2:11i@12380 2:11i@9904 2:22i@7428 2:22i@4952 2:33i@2476 2:33i@0
+      staged by the CPU (data/STATUS@ns from its TPB): 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0; bus_sel's channel at entry -1
+  wrong INPs: 0 late (the bus had what was staged as it was driven), 0 never staged then; 0 first in their drain, 3 after a cycle of ours in it
+    by the card's cycles before: a select 0 (T1), a data OUT then a select 0 (T2), a data INP 3 (T3, T4), a STATUS INP 0 (T5), a data OUT 0, none 0
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FC430B5D, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 6031
+  main loop: longest pass 57 us (USB 56, loaders and Q 56, console 56)
+  video: 309577 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29250 / 280327, a line 19 / 13 us on average, the slowest 76 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.2 us (path 0, 5 words), line tick waited 42 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 609 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 90573 ms, in the main loop: op 0 (fill), 256 x 128, from row 15 column 192, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969827 I/O cycles, 969598 ours, 0 resets, ring peak 1
+  INP 2: 351479 read, 0 not what the card meant
+    stream INPs the short way: 234231; answers staged ahead (read-ahead): 234231
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FB8EC69A, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 6907
+  main loop: longest pass 57 us (USB 56, loaders and Q 56, console 56)
+  video: 311409 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29196 / 282212, a line 19 / 13 us on average, the slowest 79 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 37 us at most, cycles waited 0 us behind a blit; 920 blits, 29440 KB in 224 ms of CPU, longest 609 us, longest step 1.8 us
+  blit steps: 157320, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 110956 ms, in the main loop: op 0 (fill), 256 x 128, from row 118 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 975705 I/O cycles, 975475 ours, 0 resets, ring peak 1
+  INP 2: 353453 read, 0 not what the card meant
+    stream INPs the short way: 235693; answers staged ahead (read-ahead): 235693
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6461 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FADABA82, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 7783
+  main loop: longest pass 58 us (USB 55, loaders and Q 56, console 56)
+  video: 310037 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29115 / 280923, a line 19 / 13 us on average, the slowest 76 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 46 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 606 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 125747 ms, in the main loop: op 0 (fill), 256 x 128, from row 91 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 971285 I/O cycles, 971056 ours, 0 resets, ring peak 1
+  INP 2: 351876 read, 0 not what the card meant
+    stream INPs the short way: 234628; answers staged ahead (read-ahead): 234628
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6461 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x FA26ADA9, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 8659
+  main loop: longest pass 58 us (USB 56, loaders and Q 56, console 57)
+  video: 309465 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29100 / 280366, a line 19 / 13 us on average, the slowest 78 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 39 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 134806 ms, in the main loop: op 0 (fill), 256 x 128, from row 85 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969562 I/O cycles, 969333 ours, 0 resets, ring peak 1
+  INP 2: 351421 read, 0 not what the card meant
+    stream INPs the short way: 234173; answers staged ahead (read-ahead): 234173
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 2, x F972A0F0, rx 0, gpiobase 16, TPB pin 1, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 9534
+  main loop: longest pass 57 us (USB 56, loaders and Q 56, console 56)
+  video: 309592 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29155 / 280437, a line 19 / 13 us on average, the slowest 76 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 47 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 604 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 151711 ms, in the main loop: op 0 (fill), 256 x 128, from row 34 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969784 I/O cycles, 969555 ours, 0 resets, ring peak 1
+  INP 2: 351505 read, 0 not what the card meant
+    stream INPs the short way: 234258; answers staged ahead (read-ahead): 234258
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6461 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F8BEC906, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 10408
+  main loop: longest pass 57 us (USB 56, loaders and Q 56, console 56)
+  video: 309661 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28716 / 280946, a line 19 / 13 us on average, the slowest 79 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.2 us (path 0, 5 words), line tick waited 39 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 606 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 163071 ms, in the main loop: op 0 (fill), 256 x 128, from row 37 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 970183 I/O cycles, 969954 ours, 0 resets, ring peak 1
+  INP 2: 351488 read, 0 not what the card meant
+    stream INPs the short way: 234470; answers staged ahead (read-ahead): 234470
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6461 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F80B264B, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 11281
+  main loop: longest pass 57 us (USB 55, loaders and Q 56, console 56)
+  video: 309721 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29065 / 280657, a line 19 / 13 us on average, the slowest 79 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 8.9 us (path 0, 4 words), line tick waited 38 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 608 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 181949 ms, in the main loop: op 0 (fill), 256 x 128, from row 22 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 970455 I/O cycles, 970226 ours, 0 resets, ring peak 1
+  INP 2: 351603 read, 0 not what the card meant
+    stream INPs the short way: 234496; answers staged ahead (read-ahead): 234496
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F757B763, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 12160
+  main loop: longest pass 58 us (USB 56, loaders and Q 57, console 56)
+  video: 310082 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28723 / 281358, a line 19 / 13 us on average, the slowest 79 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 40 us at most, cycles waited 0 us behind a blit; 920 blits, 29440 KB in 224 ms of CPU, longest 604 us, longest step 1.8 us
+  blit steps: 157320, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 200731 ms, in the main loop: op 0 (fill), 256 x 128, from row 118 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 971664 I/O cycles, 971434 ours, 0 resets, ring peak 1
+  INP 2: 352038 read, 0 not what the card meant
+    stream INPs the short way: 234704; answers staged ahead (read-ahead): 234704
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F6A30E21, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 13032
+  main loop: longest pass 57 us (USB 55, loaders and Q 56, console 56)
+  video: 309303 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28818 / 280485, a line 19 / 13 us on average, the slowest 79 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 23.0 us (path 0, 10 words), line tick waited 38 us at most, cycles waited 0 us behind a blit; 912 blits, 29184 KB in 222 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 155952, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 207347 ms, in the main loop: op 0 (fill), 256 x 128, from row 124 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969288 I/O cycles, 969060 ours, 0 resets, ring peak 1
+  INP 2: 351127 read, 3 not what the card meant (last: bus 33, meant CC, staged CC)
+    stream INPs the short way: 233934; answers staged ahead (read-ahead): 233934
+    the last wrong data INP: cycles before it (N, D, OUT/INP, ns before its TPB): 2:00o@64380 2:00o@54476 2:03o@44571 3:15o@17333 2:11i@12380 2:11i@9904 2:22i@7428 2:22i@4952 2:33i@2476 2:33i@0
+      staged by the CPU (data/STATUS@ns from its TPB): 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0 00/00@0; bus_sel's channel at entry -1
+  wrong INPs: 0 late (the bus had what was staged as it was driven), 0 never staged then; 0 first in their drain, 3 after a cycle of ours in it
+    by the card's cycles before: a select 0 (T1), a data OUT then a select 0 (T2), a data INP 3 (T3, T4), a STATUS INP 0 (T5), a data OUT 0, none 0
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F5EFD38A, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 13908
+  main loop: longest pass 57 us (USB 55, loaders and Q 56, console 56)
+  video: 310461 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29078 / 281382, a line 19 / 13 us on average, the slowest 76 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.2 us (path 0, 5 words), line tick waited 40 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 604 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 224111 ms, in the main loop: op 0 (fill), 256 x 128, from row 28 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 972798 I/O cycles, 972569 ours, 0 resets, ring peak 1
+  INP 2: 352435 read, 0 not what the card meant
+    stream INPs the short way: 234845; answers staged ahead (read-ahead): 234845
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6461 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F53BC75F, rx 0, gpiobase 16, TPB pin 1, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 14780
+  main loop: longest pass 57 us (USB 56, loaders and Q 56, console 56)
+  video: 309357 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28910 / 280448, a line 19 / 13 us on average, the slowest 79 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 36 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 236133 ms, in the main loop: op 0 (fill), 256 x 128, from row 88 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969158 I/O cycles, 968929 ours, 0 resets, ring peak 1
+  INP 2: 351205 read, 0 not what the card meant
+    stream INPs the short way: 234235; answers staged ahead (read-ahead): 234235
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F4888E15, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 15656
+  main loop: longest pass 57 us (USB 56, loaders and Q 56, console 56)
+  video: 309590 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 28992 / 280598, a line 19 / 13 us on average, the slowest 74 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.2 us (path 0, 5 words), line tick waited 47 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 1 us by the timer, at 250265 ms, in the main loop: op 0 (fill), 256 x 128, from row 79 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 969870 I/O cycles, 969641 ours, 0 resets, ring peak 1
+  INP 2: 351309 read, 0 not what the card meant
+    stream INPs the short way: 234496; answers staged ahead (read-ahead): 234496
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6462 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F3D481AD, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024
+== keys +- 800
+host clock out: 7000000 Hz (clk_sys / 36; CLKOUT 70)
+host clock out: 6461538 Hz (clk_sys / 39; CLKOUT 64)
+== wait 500
+== keys c 300
+counters cleared
+== wait 10000
+== keys s 1500
+COSMAC VDP v0.3, 256 KB VRAM, clk_sys 252 MHz, frame 16531
+  main loop: longest pass 57 us (USB 55, loaders and Q 56, console 56)
+  video: 310555 lines sent, 0 late (claimed by core 0: 0, by core 1: 0, by neither: 0); drawn by core 0 / 1: 29292 / 281264, a line 19 / 13 us on average, the slowest 79 / 14 (of 31.7)
+  frame count resyncs: 0; raster jumps over 8 lines: 1, the most 483 lines (since boot)
+  core 0: longest service 11.1 us (path 0, 5 words), line tick waited 36 us at most, cycles waited 0 us behind a blit; 916 blits, 29312 KB in 223 ms of CPU, longest 605 us, longest step 1.8 us
+  blit steps: 156636, 0 over 20 us, 0 runs while the main loop was held; the longest 2 us by the timer, at 268111 ms, in the main loop: op 0 (fill), 256 x 128, from row 49 column 128, 192 bytes
+  bus: ports 2/3, host on, INP answers on, 972780 I/O cycles, 972551 ours, 0 resets, ring peak 1
+  INP 2: 352387 read, 0 not what the card meant
+    stream INPs the short way: 235140; answers staged ahead (read-ahead): 235140
+  /CLEAR and host power: filter on (f), 0 and 0 blips under 100 us, host off 0 times; DOUT zeroed after 31 PIO cycles after an INP (z)
+  INP: known by its opcode at the fetch, driven ~40 ns after N
+  DMA loader: idle
+  host clock out (GPIO 0, CLKOUT 64): 6462 kHz (+ / -); measured (HOSTCLK) 6461 kHz
+    TPB counter: PIO1 SM 2, init 0, pc 1, x F320AA15, rx 0, gpiobase 16, TPB pin 0, enabled 1
+  memory: PSRAM 8192 KB (65536 bytes in use), SRAM 39652 bytes left over
+  Q terminal: 0 bytes, 1200 baud, 0 framing errors, edge ring peak 0 of 1024

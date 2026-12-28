@@ -172,10 +172,10 @@ static void status(void) {
            (unsigned long)(vs.max_cycles[0] / mhz), (unsigned long)(vs.max_cycles[1] / mhz));
     printf("  frame count resyncs: %lu; raster jumps over 8 lines: %lu, the most %lu lines (since boot)\n",
            (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max);
-    printf("  core 0: longest service %lu.%lu us, line tick waited %lu us at most, cycles waited %lu us behind"
+    printf("  core 0: longest service %lu.%lu us (path %lu, %lu words), line tick waited %lu us at most, cycles waited %lu us behind"
            " a blit; %lu blits, %lu KB in %lu ms of CPU, longest %lu us, longest step %lu.%lu us\n",
            (unsigned long)(b.service_max / mhz), (unsigned long)(b.service_max * 10 / mhz % 10),
-           (unsigned long)b.tick_lag_max, (unsigned long)b.hold_max_us, (unsigned long)b.blits,
+           (unsigned long)b.service_max_kind, (unsigned long)b.service_max_words, (unsigned long)b.tick_lag_max, (unsigned long)b.hold_max_us, (unsigned long)b.blits,
            (unsigned long)(b.blit_bytes / 1024), (unsigned long)(b.blit_cycles / mhz / 1000),
            (unsigned long)b.blit_max_us, (unsigned long)(b.blit_step_max / mhz),
            (unsigned long)(b.blit_step_max * 10 / mhz % 10));
@@ -203,6 +203,8 @@ static void status(void) {
     if (b.ahead_n || b.stream_fast)
         printf("    stream INPs the short way: %lu; answers staged ahead (read-ahead): %lu\n", (unsigned long)b.stream_fast,
                (unsigned long)b.ahead_n);
+    printf("    a line start with interrupts off, cycles at most: line 480 %lu, the others %lu\n", (unsigned long)b.raster_lock_max,
+           (unsigned long)b.raster_lock_line);
     if (b.lat_n) {
         // Q-28: TPB of a cycle of ours to the next answer staged. The budget
         // is the time to the next INP's N: ~1.4 us at 6.4 MHz, ~5 at 1.79.
@@ -392,7 +394,23 @@ static void xbench(void) {
     XTIME(3, sink += timer_hw->timerawl);
     XTIME(4, sink += sio_hw->gpio_hi_in);
     XTIME(5, sink += r[j]);
+    // line 480's start (the commit, the palette, HOSTCLK) on a copy of the card,
+    // and an ordinary line's (Q-28: 300 cycles against 100, interrupts off)
+    static vdp_t cc;
+    uint32_t lv[4];
+    for (int k = 0; k < 4; k++) {
+        cc = card;
+        cc.line_fn = NULL;
+        uint32_t line = k < 2 ? VDP_VBLANK_LINE - 1 : 100;
+        cc.dot = line * VDP_LINE_DOTS + VDP_LINE_DOTS - 1;
+        if (k & 1) cc.commit = false, cc.regs[0x08] &= (uint8_t)~0x02;   // (CTRL.AUTO off: no commit)
+        uint32_t q0 = m33_hw->dwt_cyccnt;
+        vdp_advance(&cc, 1);
+        lv[k] = m33_hw->dwt_cyccnt - q0;
+    }
     restore_interrupts(save);
+    printf("line starts (X), CPU cycles: 480 %lu (no commit %lu), line 101 %lu (%lu)\n", (unsigned long)lv[0],
+           (unsigned long)lv[1], (unsigned long)lv[2], (unsigned long)lv[3]);
     printf("register access (X), CPU cycles each: DMA read %lu.%02lu, PIO write %lu.%02lu, PWM read %lu.%02lu,"
            " timer read %lu.%02lu, SIO GPIO read %lu.%02lu, SRAM read %lu.%02lu\n",
            (unsigned long)(pa[0] / 64), (unsigned long)(pa[0] % 64 * 100 / 64), (unsigned long)(pa[1] / 64),
