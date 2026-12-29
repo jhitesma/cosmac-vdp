@@ -99,9 +99,11 @@ bool __not_in_flash_func(video_render_one)(uint32_t ahead) {
     who[t % NBUF] = (uint8_t)core;
     claimed[t % NBUF] = t;
     spin_unlock(lock, save);
+    if (core == 0) core0_at = CORE0_RENDER;
     uint32_t c0 = m33_hw->dwt_cyccnt;
     vdp_render_565(card, t % DVI_HEIGHT, ring[t % NBUF]);
     uint32_t c = m33_hw->dwt_cyccnt - c0;                   // (with core 0's interrupts in it)
+    if (core == 0) core0_at = CORE0_IDLE;
     done[t % NBUF] = t;
     for (uint32_t k = burn; k; k--) vdp_render_565(card, t % DVI_HEIGHT, ring[t % NBUF]);
     if (c > max_cycles[core]) max_cycles[core] = c;

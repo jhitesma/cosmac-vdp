@@ -176,8 +176,17 @@ static void status(void) {
     printf("  DVI out of step, started again: %lu times (since boot)", (unsigned long)rn);
     dvi_timing_t dt;
     dvi_timing(&dt);
-    if (rn) printf(", the last at DVI line %lu, channels %lu, core 1 at pc %08lx lr %08lx", (unsigned long)rl,
-                   (unsigned long)rh, (unsigned long)dt.restart_pc, (unsigned long)dt.restart_lr);
+    static const char *const c0n[] = {"idle", "bus", "line", "blit", "drawing", "service", "rescue"};
+#define C0N(x) ((x) < sizeof c0n / sizeof *c0n ? c0n[x] : "?")
+    if (rn) printf(", the last at DVI line %lu, channels %lu, core 1 at pc %08lx lr %08lx, %lu us after the one"
+                   " before, FIFO %lu, core 0 %s", (unsigned long)rl,
+                   (unsigned long)rh, (unsigned long)dt.restart_pc, (unsigned long)dt.restart_lr,
+                   (unsigned long)dt.r_gap_us, (unsigned long)dt.r_fifo, C0N(dt.r_core0));
+    if (dt.m_rem != ~0u)
+        printf("\n  DVI pixel reload: least of the line's command list left %lu of 9 words, FIFO %lu of 8, at DVI line"
+               " %lu, %lu us after the one before, core 1 at pc %08lx, core 0 %s", (unsigned long)dt.m_rem,
+               (unsigned long)dt.m_fifo, (unsigned long)dt.m_line, (unsigned long)dt.m_gap_us,
+               (unsigned long)dt.m_pc, C0N(dt.m_core0));
     printf("\n  DVI interrupt: longest gap %lu us (a line is 31.7), at DVI line %lu, core 1 at pc %08lx lr %08lx\n",
            (unsigned long)dt.gap_us, (unsigned long)dt.gap_line, (unsigned long)dt.gap_pc, (unsigned long)dt.gap_lr);
     printf("  core 0: longest service %lu.%lu us (path %lu, %lu words), line tick waited %lu us at most, cycles waited %lu us behind"

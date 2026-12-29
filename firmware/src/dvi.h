@@ -31,7 +31,15 @@ uint32_t dvi_restarts(uint32_t *line, uint32_t *how);
 // core 1 was at the last restart.
 typedef struct {
     uint32_t gap_us, gap_line, gap_pc, gap_lr, restart_pc, restart_lr;
+    // the least of the command list left when the pixel channel was
+    // reloaded (words of 9; ~0 none yet), the HSTX FIFO's level then, the
+    // line, core 0's doing (core0_at), the gap since the interrupt before
+    // and core 1's PC; at the last restart: the gap, FIFO level, core 0
+    uint32_t m_rem, m_fifo, m_line, m_core0, m_gap_us, m_pc, r_gap_us, r_fifo, r_core0;
 } dvi_timing_t;
+// What core 0 is doing, set by it (CORE0_*), read at the DVI interrupt
+enum { CORE0_IDLE, CORE0_BUS, CORE0_BELL, CORE0_BLIT, CORE0_RENDER, CORE0_SERVICE, CORE0_RESCUE };
+extern volatile uint8_t core0_at;
 void dvi_timing(dvi_timing_t *t);
 void dvi_timing_clear(void);     // the longest gap starts again (the console's c)
 

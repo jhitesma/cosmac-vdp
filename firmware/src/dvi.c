@@ -102,6 +102,15 @@ static void dvi_restart(uint32_t ints);
 // between two interrupts and for the last restart (Q-28).
 static bool timed;                          // last_cyc is from this run
 static volatile uint32_t last_cyc, gap_max, gap_line, gap_pc, gap_lr, restart_pc, restart_lr;
+// The tight spot (Q-28, out2 at 6.46 MHz): in the active area the pixel
+// channel is reloaded while the other sends the short command list (9
+// words, the HSTX FIFO holding 8); this is how much of it was left then
+// (the least since the last clear), with the FIFO's level and core 0's
+// doing; and the same for the last restart, with the gap since the
+// interrupt before.
+volatile uint8_t core0_at;
+static volatile uint32_t m_rem = ~0u, m_fifo, m_line, m_core0, m_gap, m_pc;
+static volatile uint32_t r_gap, r_fifo, r_core0;
 
 static void __scratch_x("") dma_irq_body(const uint32_t *frame);
 
@@ -128,7 +137,11 @@ static void __attribute__((used)) __scratch_x("") dma_irq_body(const uint32_t *f
     uint ch_num = dma_pong ? dmach_pong : dmach_ping;
     uint32_t ints = dma_hw->ints0 & ((1u << dmach_ping) | (1u << dmach_pong));
     if (!ints) return;
+    uint32_t fifo = hstx_fifo_hw->stat & HSTX_FIFO_STAT_LEVEL_BITS;
     if (ints != 1u << ch_num) {
+        r_gap = gap;
+        r_fifo = fifo;
+        r_core0 = core0_at;
         restart_pc = frame[6];
         restart_lr = frame[5];
         // Out of step: both channels done (this interrupt came over a whole
@@ -139,6 +152,17 @@ static void __attribute__((used)) __scratch_x("") dma_irq_body(const uint32_t *f
         // (bench 2026-12-28, 167 frames a second). Start again cleanly.
         dvi_restart(ints);
         return;
+    }
+    if (vactive_cmdlist_posted && v_scanline >= V_BLANK) {    // pixels next, the list running
+        uint32_t rem = dma_hw->ch[dma_pong ? dmach_ping : dmach_pong].transfer_count & 0x0fffffffu;
+        if (rem < m_rem || (rem == m_rem && fifo < m_fifo)) {
+            m_rem = rem;
+            m_fifo = fifo;
+            m_line = v_scanline;
+            m_core0 = core0_at;
+            m_gap = gap;
+            m_pc = frame[6];
+        }
     }
     dma_channel_hw_t *ch = &dma_hw->ch[ch_num];
     dma_hw->intr = 1u << ch_num;
@@ -271,9 +295,22 @@ void dvi_timing(dvi_timing_t *t) {
     t->gap_lr = gap_lr;
     t->restart_pc = restart_pc;
     t->restart_lr = restart_lr;
+    uint32_t mhz = clock_get_hz(clk_sys) / 1000000;
+    t->m_rem = m_rem;
+    t->m_fifo = m_fifo;
+    t->m_line = m_line;
+    t->m_core0 = m_core0;
+    t->m_gap_us = m_gap / mhz;
+    t->m_pc = m_pc;
+    t->r_gap_us = r_gap / mhz;
+    t->r_fifo = r_fifo;
+    t->r_core0 = r_core0;
 }
 
-void dvi_timing_clear(void) { gap_max = 0; }
+void dvi_timing_clear(void) {
+    gap_max = 0;
+    m_rem = ~0u;
+}
 
 uint32_t dvi_restarts(uint32_t *line, uint32_t *how) {
     if (line) *line = restart_line;

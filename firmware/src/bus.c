@@ -17,6 +17,7 @@
 
 #include "bus.pio.h"
 #include "bus_core.h"
+#include "dvi.h"
 #include "dmaload.h"
 #include "pins.h"
 
@@ -987,6 +988,8 @@ static inline void __not_in_flash_func(svc_end)(void) {
 // the slow side, the ring again.
 static void __not_in_flash_func(service)(void) {
     vdp_t *v = card;
+    uint8_t at0 = core0_at;
+    core0_at = CORE0_SERVICE;
     trace(TR_SVC_IN);
     svc_begin(PATH_OTHER);
     uint32_t now = time_us_32();
@@ -1000,6 +1003,7 @@ static void __not_in_flash_func(service)(void) {
     pins(v);
     svc_end();
     trace(TR_SVC_OUT);
+    core0_at = at0;
 }
 
 // The bus (PIO1's IRQ 0, the highest priority): the cycles that have landed,
@@ -1007,6 +1011,8 @@ static void __not_in_flash_func(service)(void) {
 // the raster and the slow side are the doorbell's, below it.
 static void __not_in_flash_func(on_pio)(void) {
     fp_c0 = m33_hw->dwt_cyccnt;
+    uint8_t at0 = core0_at;
+    core0_at = CORE0_BUS;
     pio_interrupt_clear(PIO_MON, 0);
     // BUSY before anything else: the next word to apply writes BLT_OP and
     // starts a blit, and the host may read STATUS 9.4 host clocks after its
@@ -1044,6 +1050,7 @@ static void __not_in_flash_func(on_pio)(void) {
     }
     svc_end();
     trace(TR_PIO_OUT);
+    core0_at = at0;
     if (fp_on && fp_hit) {
         fp_c[3] = m33_hw->dwt_cyccnt;
         uint32_t prev = fp_c0;
@@ -1068,6 +1075,8 @@ static inline void __not_in_flash_func(bell_prof)(int k, uint32_t *at) {
 
 static void __not_in_flash_func(on_bell)(void) {
     multicore_doorbell_clear_current_core((uint)doorbell);
+    uint8_t at0 = core0_at;
+    core0_at = CORE0_BELL;
     vdp_t *v = card;
     // No drain here (Q-28: holding the bus interrupt off for one was the
     // longest wait an INP had): the bus interrupt is above this one, so the
@@ -1120,6 +1129,7 @@ static void __not_in_flash_func(on_bell)(void) {
     if (p) bell_prof(3, &pc);
     slow_side(v, now);
     trace(TR_BELL_OUT);
+    core0_at = at0;
     if (p) {
         bell_prof(4, &pc);
         st.bell_n++;
@@ -1249,9 +1259,12 @@ bool __not_in_flash_func(bus_blit_task)(void) {
     while (card->busy) {
         // interrupts get in between the steps; a reset there ends the blit
         uint32_t save = save_and_disable_interrupts();
+        uint8_t at0 = core0_at;
+        core0_at = CORE0_BLIT;
         trace(TR_STEP_IN);
         if (card->busy && !blit_step(card, false)) blit_done(card);   // done: BUSY off, the held cycles next
         trace(TR_STEP_OUT);
+        core0_at = at0;
         restore_interrupts(save);
         uint32_t t = time_us_32();
         blit_task_at = t;
@@ -1261,8 +1274,11 @@ bool __not_in_flash_func(bus_blit_task)(void) {
 }
 
 static void __not_in_flash_func(on_rescue)(void) {
+    uint8_t at0 = core0_at;
+    core0_at = CORE0_RESCUE;
     st.blit_rescues++;
     bus_blit_task();
+    core0_at = at0;
 }
 
 void bus_task(void) {
