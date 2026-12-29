@@ -364,6 +364,24 @@ gap still 31 us. The user flipped RUN after ~15 h: the card counted 1 reset
 and 2 host-power blips under 100 us (filtered, host off 0 times), so a RUN
 flip on this Elf makes short blips on the power sense. busworst then ran
 ~6 h from zero with T1-T5 clean on screen.
+**2026-12-29 (bench): restarts again, rare and not from the lock.** out2 at
+6.46 (DMA-loaded, the bench app open) then LIFE-4 at 8.13: 8, then 12 more
+DVI restarts in ~10 min each, every one with core 1 asleep in WFE
+(interrupts on), so nothing on core 1 held them off. 985e9d8 meters the
+active line's tight spot (the pixel channel reloaded while the 9-word
+command list runs; FIFO 8 words): LIFE-4 at 8.13 for 36 min, 0 restarts,
+the least left 3 of 9 words with the FIFO full, core 0 idle. Tried as
+triggers (bench agent, LIFE-4 running): `H` x5, `k` (1,411 late lines,
+its own doing), 40 `s` in a row: none; `p` once: 1 restart (DVI line 3,
+75 us after the interrupt before: over a line late, FIFO 7, core 0 in the
+main loop), then `p` x4: none; `+` at the top of the range: 1 (line 4, 0
+us after the one before, core 0 in its line interrupt). Both at the start
+of vertical blank, where the earlier ones were too. What delays core 1's
+interrupt by a line or more while it sleeps is not found; the bus fabric
+(core 0 writing, DMA at high priority) is the suspect, not proven. Also
+seen in out2 at 6.46, separate: core 0 in one bus service up to 11 ms (4,359
+words, the host streaming as fast as they are applied), so its raster and
+the lines it had claimed waited: 35 late lines, ring peak 111.
 
 ## 🟠 Before building hardware
 
