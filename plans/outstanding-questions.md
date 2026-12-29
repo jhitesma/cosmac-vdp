@@ -348,6 +348,16 @@ long is not known yet. busworst at 6.46 after the flash: ~4,500 rounds, T1-T5
 no new errors (snapshots by the bench agent's obs; the T4 000B on screen is
 the reflash's own round: the Elf freezes with CLKOUT and resumes on a card
 with no test data).
+**Resolved 2026-12-28 (bench): what held core 1.** A build recording the
+interrupted PC put it just after `msr PRIMASK` in `video_render_one`:
+core 1 spun on the video ring's lock with interrupts off while core 0 held
+it, and in vertical blank both cores poll the ring nonstop. 1c81687 checks
+whether a line can be claimed without the lock and waits for the lock with
+interrupts on. Soak at 6.46 MHz under busworst, 22:33-00:02 UTC (~1.5 h,
+146 M lines, 166 M INP reads): 0 DVI restarts (13 in the 2 h before it),
+longest gap between DVI interrupts 31 us (a line is 31.7), 0 wrong, 0
+late lines; busworst's T rows unchanged between snapshots from 22:47 to
+00:01 (the counts on them are earlier reflashes' rounds).
 
 ## 🟠 Before building hardware
 
