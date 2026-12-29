@@ -358,6 +358,12 @@ interrupts on. Soak at 6.46 MHz under busworst, 22:33-00:02 UTC (~1.5 h,
 longest gap between DVI interrupts 31 us (a line is 31.7), 0 wrong, 0
 late lines; busworst's T rows unchanged between snapshots from 22:47 to
 00:01 (the counts on them are earlier reflashes' rounds).
+**2026-12-29 (bench, user): ~21 h on the same flash.** 2,162 M lines (0
+late), 2,460 M INP reads (0 wrong), 0 DVI restarts, longest DVI interrupt
+gap still 31 us. The user flipped RUN after ~15 h: the card counted 1 reset
+and 2 host-power blips under 100 us (filtered, host off 0 times), so a RUN
+flip on this Elf makes short blips on the power sense. busworst then ran
+~6 h from zero with T1-T5 clean on screen.
 
 ## 🟠 Before building hardware
 
