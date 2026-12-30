@@ -425,6 +425,17 @@ meant 00" (bd98d7c shows that too, once per load, in out2's first reads).
 Inconclusive on one load; the card was put back on bd98d7c. Open: the
 vertical-blank restarts (console `W`, core 1 kept awake, is ready to try)
 and cutting the bus handler's cost per word.
+**2026-12-30 (user):** out2 on bd98d7c at 6.46 MHz overnight, after a full
+reboot and a DMA load, ~9.5 h (frame 2047635): 0 DVI restarts (not even the
+vertical-blank kind), 0 resyncs, 60 late lines in 983 million, the margin
+320 of 329 words all night. The cost per word is unchanged: 1.7 million
+raster jumps (the most 483 lines), the longest service 11.0 ms, and 6432 of
+8.6 million INP 2 not what the card meant (0.075 %, the same rate as a
+single load: "bus 06, meant 07, staged 00", all but one first in their
+drain after a select). The 245344 Q framing errors are out2 switching Q in
+time with the plasma scene's scroller, read as 1200 baud: harmless. Still
+unexplained: "STATUS right after a blit started, BUSY clear" (1088; earlier
+runs 120-3252).
 
 ## 🟠 Before building hardware
 

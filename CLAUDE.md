@@ -150,7 +150,7 @@ module); the spec is the contract and hardware conforms to it.
   against `model/test/fractalref.js` (the same arithmetic), the zooms, the
   Julia sets, the gasket pixel for pixel against the chaos game, and the
   commands. At 1.79 MHz the first view to 4 x 4 takes ~5 min, every pixel
-  ~80 min; ~3.6 times faster at 6.46 MHz.
+  ~80 min; on the Elf at 6.46 MHz every pixel took 23:04 (2026-12-30).
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
