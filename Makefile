@@ -179,6 +179,7 @@ demo:
 	$(PY) tools/asm1802.py web/examples/lander.asm $(BUILD)/lander.hex
 	$(PY) tools/asm1802.py web/examples/artillery.asm $(BUILD)/artillery.hex
 	$(PY) tools/asm1802.py web/examples/vaults.asm $(BUILD)/vaults.hex
+	$(PY) tools/asm1802.py web/examples/fractal.asm $(BUILD)/fractal.hex
 	$(PY) tools/asm1802.py bringup/hwtest/vdatatest.asm $(BUILD)/vdatatest.hex
 	$(PY) tools/asm1802.py bringup/hwtest/irqshow.asm $(BUILD)/irqshow.hex
 	$(PY) tools/asm1802.py bringup/hwtest/busworst.asm $(BUILD)/busworst.hex

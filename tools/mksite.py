@@ -41,10 +41,10 @@ for f in sorted((root / 'model').glob('*.js')):
 
 order = {'out2.asm': 0, 'out2-pe-copper.asm': 1, 'out2-pe.asm': 2, 'bounce.asm': 3, 'elf-panel.asm': 4,
          'snake.asm': 5, 'gems.asm': 6, 'lander.asm': 7, 'artillery.asm': 8,
-         'vaults.asm': 9}
+         'vaults.asm': 9, 'fractal.asm': 10}
 examples = []
 for group, folder in (('Demos', root / 'web' / 'examples'), ('Conformance suite', root / 'conformance')):
-    files = sorted(folder.glob('*.asm'), key=lambda f: (order.get(f.name, 10), f.name))
+    files = sorted(folder.glob('*.asm'), key=lambda f: (order.get(f.name, 11), f.name))
     for f in files:
         # the first sentence of the header comment, past any rule of = or -
         words = []

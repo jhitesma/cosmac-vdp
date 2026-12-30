@@ -136,6 +136,21 @@ module); the spec is the contract and hardware conforms to it.
   `model/test/vaults.test.js` plays every solution through the keypad
   against a reference of the rules, move by move, never pressing a key
   the keypad would not show.
+- `web/examples/fractal.asm` is FRACTAL for the same Elf II: the
+  Mandelbrot set, Julia sets and the Sierpinski gasket (the chaos game),
+  drawn coarse to fine (16 x 16 blocks by blitter fills down to every
+  pixel, or stopping at 2 x 2 or 4 x 4) with a clock and the status on
+  the card's text layer; two keys then IN (INP 4 holds both, so repeats
+  are no trouble): a column and row zoom in x4 on that cell of a 16 x 15
+  grid, a key then F is a command (0-2 the set, 3 zoom out, 5-7 how far
+  the passes go, 8 / 9 the card's clock, A iterations, B-D the colour
+  cycle, E status lines, F help). 24-bit fixed point (4.20), squares by
+  quarter-square tables. Tables from `tools/fractal.py` (a test fails if
+  stale); `model/test/fractal.test.js` checks every block of the passes
+  against `model/test/fractalref.js` (the same arithmetic), the zooms, the
+  Julia sets, the gasket pixel for pixel against the chaos game, and the
+  commands. At 1.79 MHz the first view to 4 x 4 takes ~5 min, every pixel
+  ~80 min; ~3.6 times faster at 6.46 MHz.
 - `make fonts` regenerates `model/fonts.js` from unscii (pinned, hashed).
 - `make emma` checks `model/cpu1802.js` step by step against Emma 02's CPU,
   fetched at a pinned commit (network on first run). Run it after any CPU
