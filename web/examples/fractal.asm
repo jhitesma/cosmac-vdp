@@ -47,7 +47,10 @@
 ;  all but m0 m0, and keeps bits 20-43.  One iteration is three squares:
 ;  x x, y y and (x + y)(x + y), whose difference makes 2 x y.  z escapes
 ;  when x or y leaves [-2, 2) or x x + y y reaches 4.  The Mandelbrot set
-;  skips its main cardioid and the disc left of it.
+;  skips its main cardioid and the disc left of it, and a point whose z
+;  comes back exactly to where it was at iteration 2^k is in a cycle,
+;  so inside (Brent's way; the colour is the one iterating on would give,
+;  but points near the edge take hundreds of iterations to settle).
 ;  model/test/fractal.test.js has the same arithmetic and checks every
 ;  point drawn.
 ; ---------------------------------------------------------------------
@@ -128,6 +131,7 @@ V_V     = 100               ;   the corner chosen
 V_VP    = 101               ;   the corner before (V_V + 1)
 V_INL   = 102               ; IN pressed (went down) since POLL last acted
 V_JPICK = 103               ; 1 F given: the next cell is a Julia set's c
+V_PZ    = 104               ; z saved at iteration 2^k (6 bytes)
 
         .org 0x0000
         DIS
@@ -1314,10 +1318,13 @@ IN1:    LDI 1
 ITER:   LDI HIGH(VARS)
         PHI R7
         PHI R8
+        PHI RA
         LDI V_N
         PLO RD
         LDI 0
         STR RD
+        SEP R4
+        .db HIGH(ZSAVE), LOW(ZSAVE)
 IT1:    LDI V_ZX                ; x in [-2, 2)?  (its high byte + 0x20 < 0x40)
         PLO RD
         LDN RD
@@ -1482,11 +1489,73 @@ IT1:    LDI V_ZX                ; x in [-2, 2)?  (its high byte + 0x20 < 0x40)
         LDN R7
         ADC
         STR R7
-        SEX R2
+        LDI V_ZX                ; z as it was at iteration 2^k: a cycle, inside
+        PLO RA                  ; (a repeat never escapes: the colour is the same
+        LDI V_PZ                ; as iterating on to the most)
+        PLO R8
+        LDA RA
+        XOR
+        LBNZ ITP
+        INC R8
+        LDA RA
+        XOR
+        LBNZ ITP
+        INC R8
+        LDA RA
+        XOR
+        LBNZ ITP
+        INC R8
+        LDA RA
+        XOR
+        LBNZ ITP
+        INC R8
+        LDA RA
+        XOR
+        LBNZ ITP
+        INC R8
+        LDA RA
+        XOR
+        LBNZ ITP
+ITCYC:  SEX R2
+        LDI V_MAXIT
+        PLO RD
+        LDN RD
+        PLO RE
+        LDI V_N
+        PLO RD
+        GLO RE
+        STR RD
+        LBR ITX
+ITP:    SEX R2                  ; n a power of two: z saved
+        LDI V_N
+        PLO RD
+        LDN RD
+        SMI 1
+        STR R2
+        LDN RD
+        AND
+        LBNZ ITQ
         SEP R4
+        .db HIGH(ZSAVE), LOW(ZSAVE)
+ITQ:    SEP R4
         .db HIGH(FPOLL), LOW(FPOLL)
         LBR IT1
 ITX:    SEX R2
+        SEP R5
+
+; V_PZ = z (6 bytes)
+ZSAVE:  LDI V_ZX
+        PLO RA
+        LDI V_PZ
+        PLO RD
+        LDI 6
+        PLO RE
+ZS1:    LDA RA
+        STR RD
+        INC RD
+        DEC RE
+        GLO RE
+        BNZ ZS1
         SEP R5
 
         .page
