@@ -400,6 +400,24 @@ their DMA early, so the gap stretches where blank meets picture. Still to
 do: core 0's long bus services at 6.46 (up to 11 ms, 4,358 words, around
 the load; ~1.2 ms in the show), which make the raster jumps (28,562 after
 the four loads) and late lines (41, 26 of them core 0's).
+**2026-12-30 (bench): the long services, measured and one fix tried.**
+The bus profile (`P`) with out2 at 6.46: the handler costs ~826 CPU cycles
+(3.3 us) a word on average, the plain-write path ~600, while the host sends
+a word every 2.48 us: core 0 can't keep up with a stream, and everything
+below the bus interrupt waits. Not memory contention (`C`, core 1 held:
+the same costs). 51dbafe did the doorbell's line work from the drain,
+between words, once two lines behind: out2 drew wrong (no checkerboard,
+stars, plasma or first ship; the wipes another colour), with 391 resyncs
+(the doorbell's raster loop, cut into, went round the frame: ead4247) and
+then, with that fixed, 25 wrong INPs that were not the STATUS race ("bus
+04, meant 00"): the line work restaged STATUS and the select table over
+answers staged for words still waiting, the read-ahead's among them. Taken
+out again; kept: a line whose slot is still being drawn 8 lines on is
+skipped (it went out late anyway, and drawing over the slot mixed two
+lines), and the raster loop follows the line now. `make test` cannot see
+any of this: bus.c and video.c run only on the card. What remains is the
+cost per word; until it is cut, out2 at 6.46 has late lines and the raster
+lags behind long services, as on bd98d7c (which draws out2 right).
 
 ## 🟠 Before building hardware
 

@@ -678,8 +678,6 @@ static void __not_in_flash_func(check_inp)(uint32_t w, uint32_t meant, uint32_t 
 // Each cycle's answer is staged as soon as it is applied, before anything
 // else (Q-28: the host's next INP can come 10 host clocks after its TPB,
 // 1.6 us at 6.4 MHz); the checks and the meters come after.
-static void catch_up(vdp_t *v);
-
 static bool __not_in_flash_func(drain)(vdp_t *v) {
     uint32_t wr = ring_wr();
     drain_applied = 0;
@@ -727,7 +725,6 @@ static bool __not_in_flash_func(drain)(vdp_t *v) {
             if (now_wr != ahead_wr) read_ahead(v, now_wr);
         }
 #endif
-        if (tick_line != seen_line) catch_up(v);     // (cheap unless a line is due)
         if (v->busy && !bus_event_now(v, w)) return true;
         rd = (i + 1) % RING_N;
         // The short way for the commonest cycle: a data OUT to a register that only
@@ -913,9 +910,9 @@ static void __not_in_flash_func(raster)(vdp_t *v, uint32_t now) {
     for (;;) {
         uint32_t save = save_and_disable_interrupts();
         uint32_t lc = m33_hw->dwt_cyccnt;
-        // (the line now, not `target`: the bus interrupt's catch_up can come
-        // in between two lines and take the raster past it, and this loop
-        // would then go round the whole frame to get back to it)
+        // (the line now, not `target`: if anything else took the raster past
+        // `target` in between two lines, this loop would go round the whole
+        // frame to get back to it)
         bool more = vdp_line(v) != tick_line;
         if (more) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
         lc = m33_hw->dwt_cyccnt - lc;
@@ -1080,8 +1077,7 @@ static inline void __not_in_flash_func(bell_prof)(int k, uint32_t *at) {
 }
 
 // A line's work: the raster, STATUS restaged, the select table, the pins.
-// From the doorbell, or from the bus interrupt when the doorbell has been
-// held off two lines or more (catch_up).
+// From the doorbell.
 static void __not_in_flash_func(line_work)(vdp_t *v, uint32_t now, bool p, uint32_t *pcp) {
     uint32_t pc = *pcp;
     // No drain here (Q-28: holding the bus interrupt off for one was the
@@ -1130,17 +1126,11 @@ static void __not_in_flash_func(line_work)(vdp_t *v, uint32_t now, bool p, uint3
     *pcp = pc;
 }
 
-// The doorbell held off by a long run of the bus's own work (Q-28: out2 at
-// 6.46 MHz kept core 0 in the bus interrupt up to 11 ms, 4,358 words: the
-// raster, the IRQ latches and the frame's commit waited): its line work
-// here, between the words, once two lines behind.
-static void __not_in_flash_func(catch_up)(vdp_t *v) {
-    uint32_t behind = (tick_line + VDP_FRAME_LINES - vdp_line(v)) % VDP_FRAME_LINES;
-    if (behind < 2 || behind > VDP_FRAME_LINES / 2) return;
-    uint32_t pc = 0;
-    st.catch_ups++;
-    line_work(v, time_us_32(), false, &pc);
-}
+// (Tried 2026-12-30 and taken out: this line work done from the drain,
+// between words, when the doorbell was held off two lines. It restaged
+// STATUS and the select table over answers the drain had staged for words
+// still waiting, the read-ahead's among them: out2 read wrong bytes and
+// drew wrong, Q-28.)
 
 static void __not_in_flash_func(on_bell)(void) {
     multicore_doorbell_clear_current_core((uint)doorbell);
@@ -1417,7 +1407,7 @@ bool bus_profile(void) { return prof_enabled; }
 
 void bus_clear_stats(void) {
     uint32_t save = save_and_disable_interrupts();
-    st.cycles = st.ours = st.clears = st.ring_max = st.catch_ups = 0;
+    st.cycles = st.ours = st.clears = st.ring_max = 0;
     st.inp_checked = st.inp_wrong = 0;
     st.ahead_n = st.stream_fast = 0;
     st.raster_lock_max = st.raster_lock_line = 0;

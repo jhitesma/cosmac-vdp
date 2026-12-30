@@ -170,10 +170,8 @@ static void status(void) {
            (unsigned long)(vs.sum_cycles[0] / mhz / (vs.drawn[0] ? vs.drawn[0] : 1)),
            (unsigned long)(vs.sum_cycles[1] / mhz / (vs.drawn[1] ? vs.drawn[1] : 1)),
            (unsigned long)(vs.max_cycles[0] / mhz), (unsigned long)(vs.max_cycles[1] / mhz));
-    printf("  frame count resyncs: %lu; raster jumps over 8 lines: %lu, the most %lu lines (since boot); line work"
-           " done by the bus interrupt, its doorbell held off: %lu\n",
-           (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max,
-           (unsigned long)b.catch_ups);
+    printf("  frame count resyncs: %lu; raster jumps over 8 lines: %lu, the most %lu lines (since boot)\n",
+           (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max);
     uint32_t rl, rh, rn = dvi_restarts(&rl, &rh);
     printf("  DVI out of step, started again: %lu times (since boot; core 1 %s between lines)", (unsigned long)rn,
            video_awake ? "polls" : "sleeps");

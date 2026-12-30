@@ -55,7 +55,6 @@ typedef struct {
     uint32_t tick_lag_max;      // the longest a line's doorbell waited for service(), us
     uint32_t line_jumps;        // services that moved the raster over 8 lines (not cleared by c)
     uint32_t line_jump_max;     // the most lines one service moved it (since boot)
-    uint32_t catch_ups;         // line work done in the bus interrupt, the doorbell held off (Q-28)
     uint32_t hold_max_us;       // the longest that cycles waited in the ring behind a blit
     uint32_t blits;             // blits started
     uint64_t blit_bytes;        // their W x H
