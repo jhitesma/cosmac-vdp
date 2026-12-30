@@ -913,7 +913,10 @@ static void __not_in_flash_func(raster)(vdp_t *v, uint32_t now) {
     for (;;) {
         uint32_t save = save_and_disable_interrupts();
         uint32_t lc = m33_hw->dwt_cyccnt;
-        bool more = vdp_line(v) != target;
+        // (the line now, not `target`: the bus interrupt's catch_up can come
+        // in between two lines and take the raster past it, and this loop
+        // would then go round the whole frame to get back to it)
+        bool more = vdp_line(v) != tick_line;
         if (more) vdp_advance(v, VDP_LINE_DOTS - v->dot % VDP_LINE_DOTS);
         lc = m33_hw->dwt_cyccnt - lc;
         restore_interrupts(save);
