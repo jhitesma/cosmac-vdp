@@ -382,6 +382,24 @@ interrupt by a line or more while it sleeps is not found; the bus fabric
 seen in out2 at 6.46, separate: core 0 in one bus service up to 11 ms (4,359
 words, the host streaming as fast as they are applied), so its raster and
 the lines it had claimed waited: 35 late lines, ring peak 111.
+**Resolved 2026-12-30 (bench): the trigger was a DMA load, the weakness
+the split line.** The count, read before and after each load (the bench
+app open for the load only): 51 -> 60 in one out2 load, and 49 overnight
+had come with the load before. The last of those came mid-picture 31 us
+after the interrupt before, about 1 us late: an active line went as two
+blocks (the 9-word command list, then the pixels), and the pixels' channel
+had to be reloaded while the list ran, ~1 us with the FIFO 8 words deep;
+the DMA loader reads its image from PSRAM through the XIP cache, so any
+stall of that order restarted the output. bd98d7c sends each visible line
+as one block (the commands kept in front of each ring slot): the margin
+meter went from 3 of 9 words left to 320 of 329 (~30 us). Since: four out2
+loads by DMA (the bench app, RUN, as the user always does), each followed
+by 2 min at 6.46 MHz: 0 restarts, 0 resyncs. The 62 us "longest gap" at
+DVI line 47 is not lateness: a blank line's few command words finish
+their DMA early, so the gap stretches where blank meets picture. Still to
+do: core 0's long bus services at 6.46 (up to 11 ms, 4,358 words, around
+the load; ~1.2 ms in the show), which make the raster jumps (28,562 after
+the four loads) and late lines (41, 26 of them core 0's).
 
 ## 🟠 Before building hardware
 
