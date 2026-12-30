@@ -22,7 +22,12 @@
 
 #define NBUF 8
 
-static uint16_t ring[NBUF][DVI_WIDTH] __attribute__((aligned(4)));
+// each slot a line's whole DMA block: the HSTX commands, then the pixels
+static struct {
+    uint32_t cmd[DVI_LINE_CMD_WORDS];
+    uint16_t px[DVI_WIDTH];
+} slot[NBUF] __attribute__((aligned(4)));
+#define ring(i) (slot[i].px)
 static volatile uint32_t done[NBUF];        // the ticket last rendered into each slot
 static volatile uint32_t shown;             // the ticket being sent (starts at -1)
 static uint32_t next;                       // the next ticket to claim (under the lock)
@@ -62,9 +67,9 @@ static const void *__not_in_flash_func(line_src)(uint32_t y) {
         n_late[claimed[t % NBUF] == t ? who[t % NBUF] : 2]++;
         // Late: send the line above again if it was drawn (its slot is the
         // one renderers may not claim yet), not this slot's line of 8 ago
-        if (done[(t - 1) % NBUF] == t - 1) return ring[(t - 1) % NBUF];
+        if (done[(t - 1) % NBUF] == t - 1) return &slot[(t - 1) % NBUF];
     }
-    return ring[t % NBUF];
+    return &slot[t % NBUF];
 }
 
 // Whether a ticket could be claimed now (the test under the lock below)
@@ -101,11 +106,11 @@ bool __not_in_flash_func(video_render_one)(uint32_t ahead) {
     spin_unlock(lock, save);
     if (core == 0) core0_at = CORE0_RENDER;
     uint32_t c0 = m33_hw->dwt_cyccnt;
-    vdp_render_565(card, t % DVI_HEIGHT, ring[t % NBUF]);
+    vdp_render_565(card, t % DVI_HEIGHT, ring(t % NBUF));
     uint32_t c = m33_hw->dwt_cyccnt - c0;                   // (with core 0's interrupts in it)
     if (core == 0) core0_at = CORE0_IDLE;
     done[t % NBUF] = t;
-    for (uint32_t k = burn; k; k--) vdp_render_565(card, t % DVI_HEIGHT, ring[t % NBUF]);
+    for (uint32_t k = burn; k; k--) vdp_render_565(card, t % DVI_HEIGHT, ring(t % NBUF));
     if (c > max_cycles[core]) max_cycles[core] = c;
     sum_cycles[core] += c;
     n_drawn[core]++;
@@ -131,7 +136,10 @@ void video_init(vdp_t *v) {
     card = v;
     shown = (uint32_t)-1;
     next = 0;
-    for (int i = 0; i < NBUF; i++) done[i] = claimed[i] = (uint32_t)-1;
+    for (int i = 0; i < NBUF; i++) {
+        done[i] = claimed[i] = (uint32_t)-1;
+        dvi_line_init(slot[i].cmd);
+    }
     lock = spin_lock_init((uint)spin_lock_claim_unused(true));
     cycle_counter_on();
 }

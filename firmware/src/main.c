@@ -184,7 +184,7 @@ static void status(void) {
                    (unsigned long)rh, (unsigned long)dt.restart_pc, (unsigned long)dt.restart_lr,
                    (unsigned long)dt.r_gap_us, (unsigned long)dt.r_fifo, C0N(dt.r_core0));
     if (dt.m_rem != ~0u)
-        printf("\n  DVI pixel reload: least of the line's command list left %lu of 9 words, FIFO %lu of 8, at DVI line"
+        printf("\n  DVI margin: least of the next line's block left when the interrupt came %lu of 329 words, FIFO %lu of 8, at DVI line"
                " %lu, %lu us after the one before, core 1 at pc %08lx, core 0 %s", (unsigned long)dt.m_rem,
                (unsigned long)dt.m_fifo, (unsigned long)dt.m_line, (unsigned long)dt.m_gap_us,
                (unsigned long)dt.m_pc, C0N(dt.m_core0));

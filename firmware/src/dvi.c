@@ -73,7 +73,7 @@ static uint32_t vblank_line_vsync_on[] = {
     HSTX_CMD_NOP
 };
 
-static uint32_t vactive_line[] = {
+static const uint32_t vactive_line[DVI_LINE_CMD_WORDS] = {
     HSTX_CMD_RAW_REPEAT | H_FRONT_PORCH, SYNC_V1_H1, HSTX_CMD_NOP,
     HSTX_CMD_RAW_REPEAT | H_SYNC_WIDTH,  SYNC_V1_H0, HSTX_CMD_NOP,
     HSTX_CMD_RAW_REPEAT | H_BACK_PORCH,  SYNC_V1_H1,
@@ -88,8 +88,6 @@ static bool dma_pong = false;
 // A ping and a pong are queued at start, so the first interrupt queues the
 // third scanline (zero-based 2).
 static uint v_scanline = 2;
-// In the active area each line takes two interrupts: command list, then pixels.
-static bool vactive_cmdlist_posted = false;
 static dvi_line_fn line_src;
 static dvi_tick_fn tick;
 static volatile uint32_t frames;
@@ -102,12 +100,10 @@ static void dvi_restart(uint32_t ints);
 // between two interrupts and for the last restart (Q-28).
 static bool timed;                          // last_cyc is from this run
 static volatile uint32_t last_cyc, gap_max, gap_line, gap_pc, gap_lr, restart_pc, restart_lr;
-// The tight spot (Q-28, out2 at 6.46 MHz): in the active area the pixel
-// channel is reloaded while the other sends the short command list (9
-// words, the HSTX FIFO holding 8); this is how much of it was left then
-// (the least since the last clear), with the FIFO's level and core 0's
-// doing; and the same for the last restart, with the gap since the
-// interrupt before.
+// The margin in the active area: how much of the running line's block (the
+// next line) was left when the interrupt came (the least since the last
+// clear), with the FIFO's level and core 0's doing; and the same for the
+// last restart, with the gap since the interrupt before (Q-28).
 volatile uint8_t core0_at;
 static volatile uint32_t m_rem = ~0u, m_fifo, m_line, m_core0, m_gap, m_pc;
 static volatile uint32_t r_gap, r_fifo, r_core0;
@@ -153,7 +149,7 @@ static void __attribute__((used)) __scratch_x("") dma_irq_body(const uint32_t *f
         dvi_restart(ints);
         return;
     }
-    if (vactive_cmdlist_posted && v_scanline >= V_BLANK) {    // pixels next, the list running
+    if (v_scanline > V_BLANK) {             // a line's block running (the first is queued in blank)
         uint32_t rem = dma_hw->ch[dma_pong ? dmach_ping : dmach_pong].transfer_count & 0x0fffffffu;
         if (rem < m_rem || (rem == m_rem && fifo < m_fifo)) {
             m_rem = rem;
@@ -174,23 +170,20 @@ static void __attribute__((used)) __scratch_x("") dma_irq_body(const uint32_t *f
     } else if (v_scanline < V_BLANK) {
         ch->read_addr = (uintptr_t)vblank_line_vsync_off;
         ch->transfer_count = count_of(vblank_line_vsync_off);
-    } else if (!vactive_cmdlist_posted) {
-        ch->read_addr = (uintptr_t)vactive_line;
-        ch->transfer_count = count_of(vactive_line);
-        vactive_cmdlist_posted = true;
     } else {
         ch->read_addr = (uintptr_t)line_src(v_scanline - V_BLANK);
-        ch->transfer_count = H_ACTIVE * 2 / sizeof(uint32_t);
-        vactive_cmdlist_posted = false;
+        ch->transfer_count = DVI_LINE_CMD_WORDS + H_ACTIVE * 2 / sizeof(uint32_t);
     }
 
-    if (!vactive_cmdlist_posted) {
-        v_scanline = (v_scanline + 1) % V_TOTAL;
-        if (v_scanline == 0)
-            frames++;
-        // in the card's numbering: 0-479 visible, 480-524 blank (SPEC §2.3)
-        tick((v_scanline + V_TOTAL - V_BLANK) % V_TOTAL);
-    }
+    v_scanline = (v_scanline + 1) % V_TOTAL;
+    if (v_scanline == 0)
+        frames++;
+    // in the card's numbering: 0-479 visible, 480-524 blank (SPEC §2.3)
+    tick((v_scanline + V_TOTAL - V_BLANK) % V_TOTAL);
+}
+
+void dvi_line_init(uint32_t *cmd) {
+    for (int i = 0; i < DVI_LINE_CMD_WORDS; i++) cmd[i] = vactive_line[i];
 }
 
 uint32_t dvi_frame_count(void) {
@@ -261,7 +254,6 @@ static void dma_setup(void) {
 
     dma_pong = false;
     v_scanline = 2;
-    vactive_cmdlist_posted = false;
 }
 
 static volatile uint32_t restarts, restart_line, restart_ints;
