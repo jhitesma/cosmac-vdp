@@ -162,16 +162,18 @@ static void status(void) {
     printf("  main loop: longest pass %lu us (USB %lu, loaders and Q %lu, console %lu)\n", (unsigned long)(loop_max / mhz),
            (unsigned long)(loop_part_max[0] / mhz), (unsigned long)(loop_part_max[1] / mhz), (unsigned long)(loop_part_max[2] / mhz));
     loop_max = loop_part_max[0] = loop_part_max[1] = loop_part_max[2] = 0;
-    printf("  video: %lu lines sent, %lu late (claimed by core 0: %lu, by core 1: %lu, by neither: %lu);"
+    printf("  video: %lu lines sent, %lu late (claimed by core 0: %lu, by core 1: %lu, by neither: %lu, of them %lu skipped: their slot still being drawn);"
            " drawn by core 0 / 1: %lu / %lu, a line %lu / %lu us on average, the slowest %lu / %lu (of 31.7)\n",
            (unsigned long)vs.lines, (unsigned long)(vs.late[0] + vs.late[1] + vs.late[2]),
-           (unsigned long)vs.late[0], (unsigned long)vs.late[1], (unsigned long)vs.late[2],
+           (unsigned long)vs.late[0], (unsigned long)vs.late[1], (unsigned long)vs.late[2], (unsigned long)vs.skipped,
            (unsigned long)vs.drawn[0], (unsigned long)vs.drawn[1],
            (unsigned long)(vs.sum_cycles[0] / mhz / (vs.drawn[0] ? vs.drawn[0] : 1)),
            (unsigned long)(vs.sum_cycles[1] / mhz / (vs.drawn[1] ? vs.drawn[1] : 1)),
            (unsigned long)(vs.max_cycles[0] / mhz), (unsigned long)(vs.max_cycles[1] / mhz));
-    printf("  frame count resyncs: %lu; raster jumps over 8 lines: %lu, the most %lu lines (since boot)\n",
-           (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max);
+    printf("  frame count resyncs: %lu; raster jumps over 8 lines: %lu, the most %lu lines (since boot); line work"
+           " done by the bus interrupt, its doorbell held off: %lu\n",
+           (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max,
+           (unsigned long)b.catch_ups);
     uint32_t rl, rh, rn = dvi_restarts(&rl, &rh);
     printf("  DVI out of step, started again: %lu times (since boot; core 1 %s between lines)", (unsigned long)rn,
            video_awake ? "polls" : "sleeps");

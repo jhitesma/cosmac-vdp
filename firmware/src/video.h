@@ -34,6 +34,7 @@ typedef struct {
     // late, or both cores were busy elsewhere)
     uint32_t late[3];
     uint32_t resyncs;       // frame count put right at a frame's top (a lost commit; since boot)
+    uint32_t skipped;       // lines not drawn: their slot still being drawn 8 lines before
     // each core's slowest line since the last call, in clk_sys cycles, with
     // whatever interrupted it
     uint32_t max_cycles[2];

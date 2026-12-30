@@ -48,7 +48,7 @@ static volatile uint32_t burn;
 // short), and then no line could be claimed in time again: every line late
 // until a restart (bench, 2026-12-27). At each frame's first line,
 // card->frames + frame_off must be the frame shown + 1.
-static volatile uint32_t frame_off, n_resyncs;
+static volatile uint32_t frame_off, n_resyncs, n_skipped;
 
 static const void *__not_in_flash_func(line_src)(uint32_t y) {
     uint32_t t = shown + 1;
@@ -100,6 +100,15 @@ bool __not_in_flash_func(video_render_one)(uint32_t ahead) {
         return false;
     }
     next = t + 1;
+    // The slot still being drawn for its ticket of 8 ago: that renderer was
+    // held up over 6 lines (core 0 under a long bus burst, Q-28), and the line
+    // went out late without it. Drawing over it would mix two lines; this one
+    // is skipped (sent late too).
+    if (claimed[t % NBUF] != done[t % NBUF]) {
+        n_skipped++;
+        spin_unlock(lock, save);
+        return false;
+    }
     uint core = get_core_num();
     who[t % NBUF] = (uint8_t)core;
     claimed[t % NBUF] = t;
@@ -154,6 +163,7 @@ void video_stats(video_stats_t *s) {
     }
     for (int i = 0; i < 3; i++) s->late[i] = n_late[i];
     s->resyncs = n_resyncs;
+    s->skipped = n_skipped;
 }
 
 void video_clear_stats(void) {
@@ -163,6 +173,7 @@ void video_clear_stats(void) {
         sum_cycles[i] = 0;
     }
     for (int i = 0; i < 3; i++) n_late[i] = 0;
+    n_skipped = 0;
 }
 
 void video_set_burn(uint32_t n) { burn = n; }
