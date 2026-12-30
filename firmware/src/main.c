@@ -173,7 +173,8 @@ static void status(void) {
     printf("  frame count resyncs: %lu; raster jumps over 8 lines: %lu, the most %lu lines (since boot)\n",
            (unsigned long)vs.resyncs, (unsigned long)b.line_jumps, (unsigned long)b.line_jump_max);
     uint32_t rl, rh, rn = dvi_restarts(&rl, &rh);
-    printf("  DVI out of step, started again: %lu times (since boot)", (unsigned long)rn);
+    printf("  DVI out of step, started again: %lu times (since boot; core 1 %s between lines)", (unsigned long)rn,
+           video_awake ? "polls" : "sleeps");
     dvi_timing_t dt;
     dvi_timing(&dt);
     static const char *const c0n[] = {"idle", "bus", "line", "blit", "drawing", "service", "rescue"};
@@ -553,7 +554,7 @@ static void help(void) {
     printf("COSMAC VDP console: s status, m bus monitor on/off, d answer INP (drive D0-D7) on/off,\n"
            "  r reset the card's registers, p power-on state (clears VRAM; Elf idle),\n"
            "  f /CLEAR and host-power filter on/off, z how D0-D7 are let go after an INP,\n"
-           "  b load test (lines drawn 0-3 more times),\n"
+           "  b load test (lines drawn 0-3 more times), W core 1 polls instead of sleeping (Q-28),\n"
            "  k what the screen on show costs to draw, line by line,\n"
            "  P the bus profile on / off, T the staging meters on / off, C core 1 held 2 s then s (Q-28),\n"
            "  U load a scene (tools/scene-bench.ps1), then k, H hold the main loop 100 ms (a test),\n"
@@ -645,6 +646,10 @@ static void console_task(void) {
         bus_clear_stats();
         video_hold = true;
         hold_until = make_timeout_time_ms(2000);
+        break;
+    case 'W':
+        video_awake = !video_awake;
+        printf("core 1 between lines: %s\n", video_awake ? "polls (awake)" : "sleeps (WFE, the default)");
         break;
     case 'h': case '?': help(); break;
     default: break;

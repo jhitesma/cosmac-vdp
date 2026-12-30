@@ -117,13 +117,13 @@ static void cycle_counter_on(void) {
     m33_hw->dwt_ctrl |= M33_DWT_CTRL_CYCCNTENA_BITS;
 }
 
-volatile bool video_hold;
+volatile bool video_hold, video_awake;
 
 void video_core1_main(void (*tick)(uint32_t line)) {
     cycle_counter_on();
     dvi_start(line_src, tick);
     while (true)
-        if (video_hold || !video_render_one(0))
+        if ((video_hold || !video_render_one(0)) && !video_awake)
             __wfe();                        // the next DVI interrupt wakes us
 }
 

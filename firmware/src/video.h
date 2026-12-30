@@ -49,3 +49,7 @@ uint32_t video_burn(void);
 // Core 1 draws no lines while set (the console's draw-cost benchmark: to
 // see what core 0's drawing costs with core 1 not drawing at the same time).
 extern volatile bool video_hold;
+// Core 1 polls for work instead of sleeping in WFE between lines (the
+// console's W; Q-28: the DVI interrupt comes over a line late while core 1
+// sleeps, cause not found)
+extern volatile bool video_awake;
