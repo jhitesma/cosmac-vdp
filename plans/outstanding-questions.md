@@ -418,6 +418,13 @@ lines), and the raster loop follows the line now. `make test` cannot see
 any of this: bus.c and video.c run only on the card. What remains is the
 cost per word; until it is cut, out2 at 6.46 has late lines and the raster
 lags behind long services, as on bd98d7c (which draws out2 right).
+On the card, 1a4b19a with an out2 load at 6.46: 1 DVI restart (DVI line 4,
+core 1 asleep: the vertical-blank kind, unexplained, seen twice the day
+before with `p` and `+`), its resync and 524-line jump, and 1 "bus 04,
+meant 00" (bd98d7c shows that too, once per load, in out2's first reads).
+Inconclusive on one load; the card was put back on bd98d7c. Open: the
+vertical-blank restarts (console `W`, core 1 kept awake, is ready to try)
+and cutting the bus handler's cost per word.
 
 ## 🟠 Before building hardware
 
